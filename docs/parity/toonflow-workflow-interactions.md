@@ -210,3 +210,22 @@ apps/workspace/src/domains/generation/
 
 **仍未做**：`NodeShell` 抽取（步骤 2）与插件注册表（步骤 4）。当前 `WorkflowNodeView` 仍是唯一渲染器且已无类型分支，壳的物理拆分属于可选的进一步整理。
 
+## 2026-10-19：逻辑层也改由能力表派生（提交 9695213）
+
+上一轮只清了视图层。复查发现逻辑层还有 5 处按节点类型判断，本质上都是能力表已有事实的手抄副本，同样收敛掉。
+
+| 位置 | 原实现 | 现实现 |
+| --- | --- | --- |
+| `workflow-node-generation.ts` `workflowNodeRequest` | 四层三元把类型映射到生成种类 | 读 `settingsKind` |
+| `workflow-node-generation.ts` 结果收敛 | `node.type === "textNode"` | 读 `textual` |
+| `workflow-run-plan.ts` `isWorkflowGenerator` | 三个生成类型数组 + `textNode` 特判 | 读 `settingsKind`；文本种类仍需先选模型 |
+| `workflow-node-output.ts` `isMediaRelay` | `["imageNode","videoNode","audioNode"]` | 读 `dropMedia` |
+| `workflow-node-output.ts` `withMediaInputs` | `!isMediaRelay && type !== "director3D"` | 「只接收引用、无生成参数」的节点（素材节点 + 导演台） |
+| `node-connection.ts` 音频引用约束 | `targetNode.type === "audioGeneration"` + 写死 `["IMAGE","AUDIO"]` | 新声明 `singleReferenceOf: ["IMAGE","AUDIO"]` |
+
+**补齐的缺口**：`textNode` 原先没有 `settingsKind`，若直接切换到 `settingsKind` 会让文本生成失去模型目录。既然 `workflowNodeRequest` 本来就按 `textNode → "text"` 处理，说明文本节点确实有生成种类，因此补上 `settingsKind: "text"`，行为与改造前一致。
+
+**新增声明**：`NodeCapability.singleReferenceOf`——「这些类型的引用最多只能连一条」。原来写在连线校验里的 `audioGeneration` 特判，以及提示文案里写死的「图片或音频」，都由这一行派生。
+
+**验证**：`tsc -b` 通过、`pnpm lint` 0 error、`pnpm format` 通过、`pnpm build` 成功；全量 1895 个测试中 1877 通过，新增 5 个能力测试全过，仍失败的 18 个与上一轮同源。剩余 `.type ===` 匹配经逐条核对，均为端口类型、事件类型、参数类型或分组容器，不是节点类型分支。
+
