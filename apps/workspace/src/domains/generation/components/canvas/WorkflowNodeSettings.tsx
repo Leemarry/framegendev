@@ -1,5 +1,6 @@
 import useSWR from "swr";
 import { generationModelsKey, getGenerationModels } from "../../api/generation";
+import { getNodeCapability } from "../../lib/workflow-node-capabilities";
 import type { WorkflowNode } from "../../lib/workflow-schema-v4";
 import { Button } from "@/shared/components/ui/button";
 import { Input } from "@/shared/components/ui/input";
@@ -8,22 +9,11 @@ type Config = NonNullable<WorkflowNode["data"]["config"]>;
 const selectClass = "h-9 w-full rounded-md border border-input bg-background px-2 text-foreground";
 
 /**
- * Params rendered by a dedicated canvas panel instead of the generic list.
- * Video layout params live in `WorkflowVideoSettings`, which adds the
- * generation-mode and first/last-frame affordances.
+ * 通用参数列表。
+ *
+ * 节点对应的媒体种类、以及由专属面板接管的参数名，都从能力表
+ * `workflow-node-capabilities.ts` 读取，这里不再判断节点类型。
  */
-const panelOwnedParams: Record<string, ReadonlySet<string>> = {
-	videoGeneration: new Set([
-		"aspectRatio",
-		"ratio",
-		"resolution",
-		"duration",
-		"generateAudio",
-		"videoMode",
-	]),
-};
-
-/** Use the generation catalog's parameter definitions rather than inventing model options. */
 export function WorkflowNodeSettings({
 	type,
 	config,
@@ -34,17 +24,14 @@ export function WorkflowNodeSettings({
 	onChange: (config: Config) => void;
 }) {
 	const catalog = useSWR(generationModelsKey, getGenerationModels);
-	const kind =
-		type === "videoGeneration"
-			? "video"
-			: type === "audioGeneration"
-				? "audio"
-				: type === "textNode"
-					? "text"
-					: "image";
-	const models = catalog.data?.routes?.some((route) => route.kind === kind)
-		? catalog.data.routes.filter((route) => route.kind === kind)
-		: (catalog.data?.models ?? []).filter((model) => model.kind === kind);
+	const capability = getNodeCapability(type);
+	const kind = capability.settingsKind;
+	const models = kind
+		? catalog.data?.routes?.some((route) => route.kind === kind)
+			? catalog.data.routes.filter((route) => route.kind === kind)
+			: (catalog.data?.models ?? []).filter((model) => model.kind === kind)
+		: [];
+	const panelOwned = new Set(capability.panelOwnedParams ?? []);
 	const selected = models.find((model) => model.id === config.modelId);
 	const setParam = (name: string, value: unknown) =>
 		onChange({ ...config, params: { ...config.params, [name]: value } });
@@ -99,7 +86,7 @@ export function WorkflowNodeSettings({
 				<p className="text-xs text-muted-foreground">暂无可用模型，请先在生成设置中配置模型。</p>
 			)}
 			{selected?.params
-				.filter((param) => !panelOwnedParams[type]?.has(param.name))
+				.filter((param) => !panelOwned.has(param.name))
 				.map((param) => {
 					const value = config.params?.[param.name] ?? param.default ?? "";
 					return (

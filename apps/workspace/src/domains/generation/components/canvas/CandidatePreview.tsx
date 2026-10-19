@@ -18,7 +18,7 @@ interface CandidatePreviewProps {
 }
 
 /**
- * 候选结果预览区（底部展开，在 NodeConfigPanel 下方）
+ * 候选结果预览区（底部展开）
  * 显示工作流执行完成后的所有输出节点结果
  */
 export function CandidatePreview({ results, onAdoptCandidate, onDismiss }: CandidatePreviewProps) {

@@ -1,5 +1,7 @@
 // WorkflowGraph v4 - 兼容 Toonflow 端口类型系统
 
+import { getNodeCapability } from "./workflow-node-capabilities";
+
 /**
  * 节点数据类型（端口类型）
  * 参考 Toonflow: packages/nodeScaffold/src/connection.ts
@@ -123,113 +125,10 @@ export const emptyWorkflowGraphV4 = (): WorkflowGraph => ({
 });
 
 /**
- * 节点类型到默认端口的映射
+ * 节点类型到默认端口的映射。
+ *
+ * 端口定义存放在能力表 `workflow-node-capabilities.ts`，这里只做查表包装，
+ * 保持既有调用点不变。
  */
-export const getDefaultHandles = (nodeType: string): NodeHandle[] => {
-	switch (nodeType) {
-		case "director3D":
-			return [
-				{
-					id: "in",
-					type: "target",
-					dataType: ["TEXT", "STRING", "IMAGE", "VIDEO"],
-					label: "文本、图片、视频参考",
-					multiple: true,
-				},
-			];
-		case "imageNode":
-			return [
-				{ id: "in", type: "target", dataType: "IMAGE", label: "来源图片" },
-				{ id: "output", type: "source", dataType: "IMAGE", label: "图像" },
-			];
-
-		case "videoNode":
-			return [
-				{ id: "in", type: "target", dataType: "VIDEO", label: "来源视频" },
-				{ id: "output", type: "source", dataType: "VIDEO", label: "视频" },
-			];
-
-		case "audioNode":
-			return [
-				{ id: "in", type: "target", dataType: "AUDIO", label: "来源音频" },
-				{ id: "output", type: "source", dataType: "AUDIO", label: "音频" },
-			];
-
-		case "textNode":
-			return [
-				{
-					id: "in",
-					type: "target",
-					dataType: ["TEXT", "STRING", "IMAGE", "VIDEO"],
-					label: "文本、图片、视频输入",
-					multiple: true,
-				},
-				{ id: "output", type: "source", dataType: "TEXT", label: "文本" },
-			];
-
-		case "videoGeneration":
-			return [
-				{
-					id: "in",
-					type: "target",
-					dataType: ["IMAGE", "VIDEO", "AUDIO", "TEXT"],
-					label: "图片、视频、音频、文本输入",
-					multiple: true,
-				},
-				{ id: "output", type: "source", dataType: "VIDEO", label: "生成视频" },
-			];
-
-		case "imageGeneration":
-			return [
-				{
-					id: "in",
-					type: "target",
-					dataType: ["IMAGE", "TEXT"],
-					label: "图片、文本输入",
-					multiple: true,
-				},
-				{ id: "image", type: "source", dataType: "IMAGE", label: "生成图像" },
-			];
-
-		case "audioGeneration":
-			return [
-				{
-					id: "in",
-					type: "target",
-					dataType: ["IMAGE", "AUDIO", "TEXT"],
-					label: "图片或音频限1个，文本不限",
-					multiple: true,
-				},
-				{ id: "audio", type: "source", dataType: "AUDIO", label: "生成音频" },
-			];
-
-		case "imageInpaint":
-			return [
-				{ id: "image-input", type: "target", dataType: "IMAGE", label: "原图" },
-				{ id: "mask-input", type: "target", dataType: "MASK", label: "蒙版" },
-				{ id: "text-input", type: "target", dataType: "TEXT", label: "提示词" },
-				{ id: "output", type: "source", dataType: "IMAGE", label: "重绘结果" },
-			];
-
-		case "videoTrim":
-			return [
-				{ id: "video-input", type: "target", dataType: "VIDEO", label: "原视频" },
-				{ id: "output", type: "source", dataType: "VIDEO", label: "裁剪结果" },
-			];
-
-		case "videoExtractFrame":
-			return [
-				{ id: "video-input", type: "target", dataType: "VIDEO", label: "视频" },
-				{ id: "output", type: "source", dataType: "IMAGE", label: "截图" },
-			];
-
-		case "videoExtractAudio":
-			return [
-				{ id: "video-input", type: "target", dataType: "VIDEO", label: "视频" },
-				{ id: "output", type: "source", dataType: "AUDIO", label: "音频" },
-			];
-
-		default:
-			return [];
-	}
-};
+export const getDefaultHandles = (nodeType: string): NodeHandle[] =>
+	getNodeCapability(nodeType).handles.map((handle) => ({ ...handle }));

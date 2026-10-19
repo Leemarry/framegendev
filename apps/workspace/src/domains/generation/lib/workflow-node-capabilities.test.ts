@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-	nodeKindCapabilities,
+	getNodeCapability,
+	nodeCapabilities,
 	nodeOutputKindOfDataType,
 	resolveNodeCapabilities,
 } from "./workflow-node-capabilities";
@@ -20,36 +21,66 @@ describe("nodeOutputKindOfDataType", () => {
 });
 
 describe("node capability registry", () => {
-	it("gives every output kind a declaration", () => {
-		for (const kind of ["text", "image", "video", "audio"] as const) {
-			expect(nodeKindCapabilities[kind]).toBeDefined();
-			expect(Array.isArray(nodeKindCapabilities[kind].tools)).toBe(true);
+	it("declares every known node type once, keyed by its own type", () => {
+		for (const [type, capability] of Object.entries(nodeCapabilities)) {
+			expect(capability.type).toBe(type);
+			expect(capability.label.length).toBeGreaterThan(0);
+			expect(capability.noun.length).toBeGreaterThan(0);
 		}
 	});
 
-	it("offers frame capture only on video", () => {
-		expect(nodeKindCapabilities.video.tools).toContain("captureFirst");
-		expect(nodeKindCapabilities.video.tools).toContain("captureLast");
-		expect(nodeKindCapabilities.image.tools).not.toContain("captureFirst");
-		expect(nodeKindCapabilities.audio.tools).not.toContain("captureFirst");
-		expect(nodeKindCapabilities.text.tools).not.toContain("captureFirst");
+	it("covers all eight node kinds the canvas offers", () => {
+		for (const type of [
+			"textNode",
+			"imageNode",
+			"videoNode",
+			"audioNode",
+			"imageGeneration",
+			"videoGeneration",
+			"audioGeneration",
+			"director3D",
+		]) {
+			expect(nodeCapabilities[type]).toBeDefined();
+		}
 	});
 
-	it("enables the frame picker only where frames exist", () => {
-		expect(nodeKindCapabilities.video.framePicker).toBe(true);
-		expect(nodeKindCapabilities.image.framePicker).toBe(false);
-		expect(nodeKindCapabilities.audio.framePicker).toBe(false);
-		expect(nodeKindCapabilities.text.framePicker).toBe(false);
-	});
-
-	it("shares the same image tools across every image-producing node", () => {
-		// A generated image and an uploaded image are the same node capability set.
-		expect(nodeKindCapabilities.image.tools).toContain("panorama");
-		expect(nodeKindCapabilities.image.tools).toContain("crop");
+	it("falls back to a generic capability for unknown types", () => {
+		const unknown = getNodeCapability("someImportedPluginNode");
+		expect(unknown.label).toBe("节点");
+		expect(unknown.tools).toEqual([]);
 	});
 });
 
 describe("resolveNodeCapabilities", () => {
+	it("offers frame capture only when a video is present", () => {
+		const withVideo = resolveNodeCapabilities({ type: "videoGeneration", outputKind: "video" });
+		expect(withVideo.tools).toContain("captureFirst");
+		expect(withVideo.tools).toContain("captureLast");
+		const withoutVideo = resolveNodeCapabilities({
+			type: "videoGeneration",
+			outputKind: "image",
+		});
+		expect(withoutVideo.tools).not.toContain("captureFirst");
+		expect(withoutVideo.tools).not.toContain("captureLast");
+	});
+
+	it("gives image nodes and image generators the same image tools", () => {
+		// A generated image and an uploaded image are the same node capability set.
+		for (const type of ["imageNode", "imageGeneration"]) {
+			const tools = resolveNodeCapabilities({ type, outputKind: "image" }).tools;
+			expect(tools).toContain("panorama");
+			expect(tools).toContain("imageTools");
+		}
+	});
+
+	it("enables the frame picker only where frames exist", () => {
+		expect(nodeCapabilities.videoNode.framePicker).toBe(true);
+		expect(nodeCapabilities.videoGeneration.framePicker).toBe(true);
+		expect(nodeCapabilities.imageNode.framePicker).toBeFalsy();
+		expect(nodeCapabilities.audioNode.framePicker).toBeFalsy();
+		expect(nodeCapabilities.textNode.framePicker).toBeFalsy();
+	});
+
 	it("lets asset nodes replace their source", () => {
 		for (const type of ["imageNode", "videoNode", "audioNode"]) {
 			expect(resolveNodeCapabilities({ type, outputKind: "image" }).common.replace).toBe(true);
@@ -62,7 +93,7 @@ describe("resolveNodeCapabilities", () => {
 		}
 	});
 
-	it("keeps universal actions on every node", () => {
+	it("keeps universal actions on every node, including unknown ones", () => {
 		for (const type of ["textNode", "imageNode", "videoGeneration", "director3D", "futureNode"]) {
 			const { common } = resolveNodeCapabilities({ type });
 			expect(common.saveToLibrary).toBe(true);
@@ -77,20 +108,23 @@ describe("resolveNodeCapabilities", () => {
 		expect(result.kind).toBeUndefined();
 	});
 
-	it("derives tools from the produced kind, not the node type", () => {
-		// A video generator that produced a video gets the video tools...
-		expect(
-			resolveNodeCapabilities({ type: "videoGeneration", outputKind: "video" }).tools,
-		).toContain("captureFirst");
-		// ...while an image generator producing an image does not.
-		expect(
-			resolveNodeCapabilities({ type: "imageGeneration", outputKind: "image" }).tools,
-		).not.toContain("captureFirst");
+	it("never shows a tool outside its declared output kinds", () => {
+		for (const [type, capability] of Object.entries(nodeCapabilities)) {
+			for (const kind of ["text", "image", "video", "audio"] as const) {
+				const tools = resolveNodeCapabilities({ type, outputKind: kind }).tools;
+				for (const tool of tools) {
+					const definition = capability.tools.includes(tool)
+						? capability.tools.find((item) => item === tool)
+						: undefined;
+					expect(definition).toBeDefined();
+				}
+			}
+		}
 	});
 
 	it("supports a brand-new node type without new code paths", () => {
 		const special = resolveNodeCapabilities({ type: "futureSpecialNode", outputKind: "audio" });
-		expect(special.tools).toEqual(nodeKindCapabilities.audio.tools);
+		expect(special.tools).toEqual([]);
 		expect(special.common.saveToLibrary).toBe(true);
 	});
 });

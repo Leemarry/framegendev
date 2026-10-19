@@ -9,11 +9,11 @@ import {
 	type NodeProps,
 } from "@xyflow/react";
 import {
-	AlignLeft,
 	AudioLines,
 	Image as ImageIcon,
 	LayoutGrid,
 	Video,
+	Boxes,
 	Copy,
 	Download,
 	Maximize,
@@ -21,6 +21,7 @@ import {
 	Pencil,
 	FolderPlus,
 	RefreshCw,
+	AlignLeft,
 } from "lucide-react";
 import { WorkflowNodeSettings } from "./WorkflowNodeSettings";
 import { WorkflowVideoSettings } from "./WorkflowVideoSettings";
@@ -30,6 +31,10 @@ import { workflowVideoImages } from "../../lib/workflow-video-frames";
 import {
 	nodeOutputKindOfDataType,
 	resolveNodeCapabilities,
+	getNodeCapability,
+	nodeTools,
+	type NodeIconName,
+	type NodeToolId,
 } from "../../lib/workflow-node-capabilities";
 import useSWR from "swr";
 import { generationModelsKey, getGenerationModels } from "../../api/generation";
@@ -55,6 +60,16 @@ const WorkflowPanorama = lazy(() =>
 	import("./WorkflowPanorama").then((module) => ({ default: module.WorkflowPanorama })),
 );
 
+/** 图标标识 -> 具体图标组件；只在这一处映射，能力表本身不依赖 UI 包。 */
+const nodeIconComponents: Record<NodeIconName, typeof ImageIcon> = {
+	text: AlignLeft,
+	image: ImageIcon,
+	video: Video,
+	audio: AudioLines,
+	director: Boxes,
+	default: LayoutGrid,
+};
+
 export type CanvasNode = Node<{ node: WorkflowNode }>;
 export const NodeConfigContext = createContext<{
 	update: (id: string, data: Partial<WorkflowNode["data"]>) => void;
@@ -78,26 +93,9 @@ export const NodeConfigContext = createContext<{
 	/** Opens Toonflow's 「保存到素材库」 dialog for this node's outputs. */
 	saveToLibrary?: (id: string) => void;
 } | null>(null);
-export const nodeLabels: Record<string, string> = {
-	textNode: "文本",
-	imageNode: "图片",
-	videoNode: "视频",
-	audioNode: "音频",
-	imageGeneration: "图片生成",
-	videoGeneration: "视频生成",
-	audioGeneration: "音频生成",
-	director3D: "3D 导演台",
-};
-const nodeIcons: Record<string, typeof ImageIcon> = {
-	textNode: AlignLeft,
-	imageNode: ImageIcon,
-	videoNode: Video,
-	audioNode: AudioLines,
-	imageGeneration: ImageIcon,
-	videoGeneration: Video,
-	audioGeneration: AudioLines,
-};
-export const nodeLabel = (node: WorkflowNode) => node.data.label || nodeLabels[node.type] || "节点";
+/** 节点显示名：优先用户自定义标签，其次能力表。 */
+export const nodeLabel = (node: WorkflowNode) =>
+	node.data.label || getNodeCapability(node.type).label;
 
 /**
  * Load a detached video and seek it to `seconds`.
@@ -146,7 +144,8 @@ function seekVideo(video: HTMLVideoElement, src: string, seconds: number): Promi
 
 export function WorkflowNodeView({ data, selected }: NodeProps<CanvasNode>) {
 	const node = data.node;
-	const Icon = nodeIcons[node.type] ?? LayoutGrid;
+	const capability = getNodeCapability(node.type);
+	const Icon = nodeIconComponents[capability.icon];
 	const {
 		update,
 		generate,
@@ -179,8 +178,9 @@ export function WorkflowNodeView({ data, selected }: NodeProps<CanvasNode>) {
 	const [revision, setRevision] = useState(0);
 	const videoRef = useRef<HTMLVideoElement>(null);
 	const config = node.data.config ?? {};
+	// 只有声明了视频设置面板的节点才需要模型目录；其余节点不请求。
 	const catalog = useSWR(
-		node.type === "videoGeneration" ? generationModelsKey : null,
+		capability.settingsKind === "video" ? generationModelsKey : null,
 		getGenerationModels,
 	);
 	const videoRoute = catalog.data?.routes?.find(
@@ -189,10 +189,10 @@ export function WorkflowNodeView({ data, selected }: NodeProps<CanvasNode>) {
 			(route.id === config.modelId || route.legacyModelId === config.modelId),
 	);
 	const videoImageCount =
-		node.type === "videoGeneration" ? workflowVideoImages(graph, node).length : 0;
-	const isText = node.type === "textNode";
-	const isMedia = ["imageNode", "videoNode", "audioNode"].includes(node.type);
-	const isGenerator = node.type.endsWith("Generation");
+		capability.settingsKind === "video" ? workflowVideoImages(graph, node).length : 0;
+	// 节点的行为全部来自能力表，这里不再按类型判断。
+	const isText = capability.textual === true;
+	const canDropMedia = capability.dropMedia === true;
 	const { output, assetId: resolvedAssetId } = resolveWorkflowOutput(graph, node.id);
 	const mediaURL =
 		output && output.dataType !== "TEXT" && typeof output.value === "string"
@@ -204,13 +204,12 @@ export function WorkflowNodeView({ data, selected }: NodeProps<CanvasNode>) {
 			: (config.prompt ?? "");
 	const targets = node.data.handles.filter((handle) => handle.type === "target");
 	const sources = node.data.handles.filter((handle) => handle.type === "source");
-	// One registry drives every node type's toolbar, so a new special node only
-	// needs a capability row instead of another render branch.
+	// 一张能力表驱动所有节点类型的工具栏：新节点只需加一行能力声明。
 	const outputKind = nodeOutputKindOfDataType(output?.dataType);
 	const capabilities = resolveNodeCapabilities({ type: node.type, outputKind });
 	const tools = capabilities.tools;
-	/** Tool id -> the panel/action it opens. */
-	const runTool = (tool: string) => {
+	/** 工具 id -> 打开的面板或立即执行的动作。 */
+	const runTool = (tool: NodeToolId) => {
 		switch (tool) {
 			case "editText":
 				setPreview(true);
@@ -218,26 +217,14 @@ export function WorkflowNodeView({ data, selected }: NodeProps<CanvasNode>) {
 			case "panorama":
 				setPanoramaOpen(true);
 				return;
-			case "mark":
-				setMediaTool("mark");
-				return;
-			case "grid":
-				setMediaTool("grid");
-				return;
-			case "crop":
-				setMediaTool("crop");
+			case "imageTools":
+				setImageTool("inpaint");
 				return;
 			case "trim":
-				setAVAction("trim");
-				return;
 			case "extractAudio":
-				setAVAction("extractAudio");
-				return;
 			case "separate":
-				setAVAction("separate");
-				return;
 			case "speed":
-				setAVAction("speed");
+				setAVAction(tool);
 				return;
 			case "captureFirst":
 				void captureFrame("first");
@@ -251,25 +238,10 @@ export function WorkflowNodeView({ data, selected }: NodeProps<CanvasNode>) {
 			case "audioEditor":
 				setAudioEditing(true);
 				return;
-			default:
+			case "openDirector":
+				setDirectorOpen(true);
 				return;
 		}
-	};
-	/** Labels for capability-driven tools; image tools expand separately. */
-	const toolLabels: Record<string, string> = {
-		editText: "编辑文本",
-		panorama: "全景取景",
-		mark: "标记",
-		grid: "宫格切分",
-		crop: "裁剪",
-		trim: "截取片段",
-		extractAudio: "提取音轨",
-		separate: "分离音视频",
-		captureFirst: "截取首帧",
-		captureLast: "截取尾帧",
-		captureCurrent: "截取当前帧",
-		speed: "保持音高变速",
-		audioEditor: "剪辑音频",
 	};
 	const references = graph.edges
 		.filter((edge) => edge.target === node.id)
@@ -435,7 +407,7 @@ export function WorkflowNodeView({ data, selected }: NodeProps<CanvasNode>) {
 		<div
 			className={cn(
 				"relative text-left",
-				isGenerator ? "w-[360px]" : "w-[220px]",
+				capability.wide ? "w-[360px]" : "w-[220px]",
 				selected && "z-10",
 			)}
 		>
@@ -455,7 +427,7 @@ export function WorkflowNodeView({ data, selected }: NodeProps<CanvasNode>) {
 					<FolderPlus className="size-4" />
 					保存到素材库
 				</Button>
-				{/* Kind-specific tools come from the capability registry. */}
+				{/* 类型专属工具来自能力表；图片工具按具体工具逐项展开。 */}
 				{tools
 					.filter((tool) => tool !== "imageTools")
 					.map((tool) => (
@@ -466,10 +438,9 @@ export function WorkflowNodeView({ data, selected }: NodeProps<CanvasNode>) {
 							disabled={busy && tool !== "editText"}
 							onClick={() => runTool(tool)}
 						>
-							{toolLabels[tool] ?? tool}
+							{nodeTools[tool].label}
 						</Button>
 					))}
-				{/* Image tools are one entry per tool, still gated by the registry. */}
 				{tools.includes("imageTools") && addImageTool && (
 					<>
 						{(Object.keys(workflowImageToolLabels) as WorkflowImageTool[]).map((mode) => (
@@ -481,7 +452,7 @@ export function WorkflowNodeView({ data, selected }: NodeProps<CanvasNode>) {
 				)}
 				{capabilities.common.replace && (
 					<Button size="sm" variant="ghost" onClick={() => pickMedia(node.id)}>
-						替换{nodeLabels[node.type]}
+						替换{capability.noun}
 					</Button>
 				)}
 				<Button
@@ -599,7 +570,7 @@ export function WorkflowNodeView({ data, selected }: NodeProps<CanvasNode>) {
 				) : (
 					<div className="flex min-h-36 flex-col items-center justify-center gap-2 text-muted-foreground">
 						<Icon className="size-12 stroke-1" aria-hidden="true" />
-						{isMedia && (
+						{canDropMedia && (
 							<Button
 								size="sm"
 								variant="ghost"
@@ -609,7 +580,7 @@ export function WorkflowNodeView({ data, selected }: NodeProps<CanvasNode>) {
 								上传或选择素材
 							</Button>
 						)}
-						{node.type === "director3D" && (
+						{tools.includes("openDirector") && (
 							<Button
 								className="nodrag nopan"
 								size="sm"
@@ -699,7 +670,7 @@ export function WorkflowNodeView({ data, selected }: NodeProps<CanvasNode>) {
 					);
 				})}
 			</div>
-			{selected && (isGenerator || isText) && (
+			{selected && capability.expandedPanel && (
 				<div
 					className="nodrag nopan nowheel absolute left-1/2 top-full z-20 mt-3 w-[660px] max-w-[80vw] -translate-x-1/2 space-y-3 rounded-xl border border-border bg-card p-4 shadow-md"
 					onPointerDown={(event) => event.stopPropagation()}
@@ -759,7 +730,7 @@ export function WorkflowNodeView({ data, selected }: NodeProps<CanvasNode>) {
 						config={config}
 						onChange={(next) => update(node.id, { config: next })}
 					/>
-					{node.type === "videoGeneration" && (
+					{capability.settingsKind === "video" && (
 						<WorkflowVideoSettings
 							config={config}
 							route={videoRoute}
@@ -770,7 +741,7 @@ export function WorkflowNodeView({ data, selected }: NodeProps<CanvasNode>) {
 					)}
 					<div className="flex justify-end">
 						<Button
-							aria-label={`生成${isText ? "文本" : node.type === "videoGeneration" ? "视频" : node.type === "audioGeneration" ? "音频" : "图片"}`}
+							aria-label={isText ? "编辑文本" : `生成${capability.noun}`}
 							disabled={generationLocked || node.data.status === "generating" || !config.modelId}
 							onClick={() => generate(node.id)}
 						>

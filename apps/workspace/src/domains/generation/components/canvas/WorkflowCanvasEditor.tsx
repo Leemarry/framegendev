@@ -22,12 +22,12 @@ import {
 import { workflowNodeRequest, workflowNodeResult } from "../../lib/workflow-node-generation";
 import { finishWorkflowImageTool } from "../../lib/workflow-image-tools";
 import { MaterialLibraryImportDialog } from "../MaterialLibraryImportDialog";
+import { NodeConfigContext, WorkflowNodeView, type CanvasNode } from "./WorkflowNodeView";
 import {
-	NodeConfigContext,
-	WorkflowNodeView,
-	nodeLabels,
-	type CanvasNode,
-} from "./WorkflowNodeView";
+	creatableNodeTypes,
+	getNodeCapability,
+	nodeMediaKindOf,
+} from "../../lib/workflow-node-capabilities";
 import {
 	arrangeWorkflowNodes,
 	groupWorkflowNodes,
@@ -113,7 +113,7 @@ function makeNode(type: string, position: { x: number; y: number }): WorkflowNod
 		type,
 		position,
 		data: {
-			label: nodeLabels[type] ?? "节点",
+			label: getNodeCapability(type).label,
 			handles: getDefaultHandles(type),
 			config: {},
 			outputs: {},
@@ -888,12 +888,8 @@ function WorkflowCanvasEditorInner({ workflow, onUpdate }: WorkflowCanvasEditorP
 					const node = nodes.find((item) => item.id === id);
 					if (node)
 						setPicker({
-							kind:
-								node.data.node.type === "videoNode"
-									? "video"
-									: node.data.node.type === "audioNode"
-										? "audio"
-										: "image",
+							// 素材种类由能力表的端口定义推导，不猜测节点类型名。
+							kind: nodeMediaKindOf(node.data.node.type),
 							nodeId: id,
 							position: node.position,
 						});
@@ -1637,7 +1633,7 @@ function WorkflowCanvasEditorInner({ workflow, onUpdate }: WorkflowCanvasEditorP
 						onDeleteSelection={removeSelection}
 						compatibleTypes={
 							contextMenu.connection
-								? Object.keys(nodeLabels).filter(
+								? creatableNodeTypes.filter(
 										(type) =>
 											!!connectionToNewNode(
 												graphRef.current,
@@ -1767,16 +1763,7 @@ function CanvasContextMenu({
 	onOpenNodes: () => void;
 	onBack: () => void;
 }) {
-	const types = [
-		"textNode",
-		"imageNode",
-		"videoNode",
-		"audioNode",
-		"audioGeneration",
-		"director3D",
-		"imageGeneration",
-		"videoGeneration",
-	];
+	const types = creatableNodeTypes;
 	return (
 		<div
 			data-workflow-popup=""
@@ -1836,7 +1823,11 @@ function CanvasContextMenu({
 					{types
 						.filter((type) => !compatibleTypes || compatibleTypes.includes(type))
 						.map((type) => (
-							<MenuButton key={type} label={nodeLabels[type] ?? type} onClick={() => onAdd(type)} />
+							<MenuButton
+								key={type}
+								label={getNodeCapability(type).label}
+								onClick={() => onAdd(type)}
+							/>
 						))}
 				</>
 			)}
