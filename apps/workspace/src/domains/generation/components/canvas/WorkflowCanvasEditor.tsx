@@ -60,6 +60,7 @@ import {
 	X,
 	Undo2,
 	Redo2,
+	Unlink,
 } from "lucide-react";
 import type { WorkflowDocument } from "../../api/workflow";
 import {
@@ -407,6 +408,7 @@ function WorkflowCanvasEditorInner({ workflow, onUpdate }: WorkflowCanvasEditorP
 		setContextMenu(null);
 	};
 	const arrangeSelection = (layout: SelectionLayout) => {
+		setLayoutSnapshot(graphRef.current);
 		applyGraph(
 			arrangeWorkflowSelection(
 				graphRef.current,
@@ -419,6 +421,7 @@ function WorkflowCanvasEditorInner({ workflow, onUpdate }: WorkflowCanvasEditorP
 		setContextMenu(null);
 	};
 	const groupSelection = () => {
+		setLayoutSnapshot(graphRef.current);
 		applyGraph(
 			groupWorkflowNodes(
 				graphRef.current,
@@ -430,6 +433,7 @@ function WorkflowCanvasEditorInner({ workflow, onUpdate }: WorkflowCanvasEditorP
 		setContextMenu(null);
 	};
 	const ungroupSelection = (id?: string) => {
+		setLayoutSnapshot(graphRef.current);
 		applyGraph(
 			ungroupWorkflowNodes(graphRef.current, id ? [id] : selection().nodes.map((node) => node.id)),
 			"解组",
@@ -915,6 +919,9 @@ function WorkflowCanvasEditorInner({ workflow, onUpdate }: WorkflowCanvasEditorP
 					snapToGrid={snapEnabled}
 					snapGrid={[16, 16]}
 					panOnScroll
+					// Toonflow: wheel pans; Ctrl/⌘ + wheel (and trackpad pinch, which Chromium
+					// reports as ctrlKey + wheel) zooms around the pointer. xyflow's
+					// pan-on-scroll handler gives exactly that once zoomOnScroll is off.
 					zoomOnScroll={false}
 					selectionOnDrag
 					panOnDrag={[1, 2]}
@@ -1096,10 +1103,6 @@ function WorkflowCanvasEditorInner({ workflow, onUpdate }: WorkflowCanvasEditorP
 						aria-label="缩放菜单"
 						aria-expanded={zoomOpen}
 						onClick={() => setZoomOpen(!zoomOpen)}
-						onWheel={(event) => {
-							event.stopPropagation();
-							setZoom(viewport.zoom * (event.deltaY < 0 ? 1.1 : 1 / 1.1));
-						}}
 						className="min-w-12 text-center text-xs text-muted-foreground"
 					>
 						{Math.round(viewport.zoom * 100)}%
@@ -1272,34 +1275,39 @@ function WorkflowCanvasEditorInner({ workflow, onUpdate }: WorkflowCanvasEditorP
 						</div>
 						<p>双击空白处：添加节点；右键：操作菜单。</p>
 						<p>左键拖动空白处框选；中键 / 右键或空格拖动画布；滚轮平移，Ctrl / ⌘ + 滚轮缩放。</p>
-						<p>拖动端口连接；点击连线后选择断开。</p>
+						<p>拖动端口连接；点击连线弹出「断开连接」，移开即关闭。</p>
 						<p>Ctrl / ⌘ + C、V、D：复制、粘贴、创建副本。</p>
-						<p>Ctrl / ⌘ + Z：撤销；Shift + Z：重做。</p>
+						<p>Ctrl / ⌘ + G：打组；Shift + G：解组。</p>
+						<p>Ctrl / ⌘ + F：搜索节点。</p>
+						<p>Ctrl / ⌘ + Z：撤销；Shift + Z 或 Ctrl + Y：重做。</p>
 						<p>Delete / Backspace：删除选中的节点或连线。</p>
 					</div>
 				)}
 				{edgeMenu && (
 					<Button
-						size="sm"
+						size="icon"
 						variant="destructive"
 						data-workflow-popup=""
-						className="absolute z-30"
+						aria-label="断开连接"
+						title="断开连接"
+						className="absolute z-30 size-8 rounded-full"
 						style={{
-							left: Math.max(0, Math.min(edgeMenu.x, (canvasRef.current?.clientWidth ?? 0) - 130)),
+							left: Math.max(0, Math.min(edgeMenu.x, (canvasRef.current?.clientWidth ?? 0) - 40)),
 							top: Math.max(0, Math.min(edgeMenu.y, (canvasRef.current?.clientHeight ?? 0) - 40)),
 						}}
+						onMouseLeave={() => setEdgeMenu(null)}
 						onClick={() => {
 							applyGraph(
 								{
 									...graphRef.current,
 									edges: graphRef.current.edges.filter((edge) => edge.id !== edgeMenu.id),
 								},
-								"断开连线",
+								"断开连接",
 							);
 							setEdgeMenu(null);
 						}}
 					>
-						断开连线
+						<Unlink className="size-4" />
 					</Button>
 				)}
 				{libraryOpen && (
