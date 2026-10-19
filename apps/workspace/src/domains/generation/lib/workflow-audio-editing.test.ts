@@ -1,7 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { audioClipsWav, splitAudioClip } from "./workflow-audio-editing";
+import { audioClipsWav, audioWaveformPeaks, splitAudioClip } from "./workflow-audio-editing";
 
 describe("audio clip editing", () => {
+	it("includes peaks from either channel and retains silence", () => {
+		expect(
+			audioWaveformPeaks([new Float32Array([0, 0, 0.2, 0]), new Float32Array([0, 0, 0, -0.8])], 2),
+		).toEqual([0, expect.closeTo(0.8)]);
+		expect(audioWaveformPeaks([new Float32Array([0, 0])], 512)).toEqual([0, 0]);
+		expect(audioWaveformPeaks([], 512)).toEqual([]);
+	});
 	it("splits joined clips without filling a deleted gap", () => {
 		const clips = [
 			{ start: 0, end: 1 },

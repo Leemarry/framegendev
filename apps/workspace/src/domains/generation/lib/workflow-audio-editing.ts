@@ -1,6 +1,24 @@
 export type AudioRange = { start: number; end: number };
 export type AudioClip = AudioRange[];
 
+/** Peak envelope across all channels; silence remains zero. */
+export function audioWaveformPeaks(channels: Float32Array[], count = 512): number[] {
+	if (!channels.length || !channels[0].length || count < 1 || !Number.isInteger(count)) return [];
+	const length = channels[0].length;
+	return Array.from({ length: Math.min(count, length) }, (_, bin) => {
+		const bins = Math.min(count, length);
+		let peak = 0;
+		for (const channel of channels)
+			for (
+				let sample = Math.floor((bin * length) / bins);
+				sample < Math.floor(((bin + 1) * length) / bins);
+				sample++
+			)
+				peak = Math.max(peak, Math.abs(channel[sample] || 0));
+		return Math.min(1, peak);
+	});
+}
+
 export const clipDuration = (clip: AudioClip) =>
 	clip.reduce((sum, range) => sum + range.end - range.start, 0);
 

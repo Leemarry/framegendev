@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { GenerationModalShell } from "@/domains/documents/components/GenerationModalShell";
 import { uploadMediaAsset, type MediaAsset } from "@/domains/workspace/api/media";
 import { Button } from "@/shared/components/ui/button";
 import {
 	audioClipsWav,
+	audioWaveformPeaks,
 	clipDuration,
 	splitAudioClip,
 	type AudioClip,
@@ -29,6 +30,18 @@ export function WorkflowAudioEditor({
 	const [error, setError] = useState("");
 	const [busy, setBusy] = useState(false);
 	const [preview, setPreview] = useState("");
+	const player = useRef<HTMLAudioElement>(null);
+	const peaks = useMemo(
+		() =>
+			audio
+				? audioWaveformPeaks(
+						Array.from({ length: audio.numberOfChannels }, (_, index) =>
+							audio.getChannelData(index),
+						),
+					)
+				: [],
+		[audio],
+	);
 	const undo = useRef<AudioClip[][]>([]),
 		redo = useRef<AudioClip[][]>([]);
 	const mounted = useRef(true);
@@ -69,7 +82,13 @@ export function WorkflowAudioEditor({
 	);
 	const duration = clips.reduce((sum, clip) => sum + clipDuration(clip), 0);
 	const offset = clips.slice(0, selected).reduce((sum, clip) => sum + clipDuration(clip), 0);
+	const seek = (time: number) => {
+		const next = Math.max(0, Math.min(duration, time));
+		setCursor(next);
+		if (player.current?.readyState) player.current.currentTime = next;
+	};
 	const invalidate = () => {
+		player.current?.pause();
 		setPreview("");
 		setError("");
 		setCursor(0);
@@ -103,6 +122,7 @@ export function WorkflowAudioEditor({
 		}
 	};
 	const save = async () => {
+		player.current?.pause();
 		setBusy(true);
 		setError("");
 		try {
@@ -191,27 +211,79 @@ export function WorkflowAudioEditor({
 							删除选中片段
 						</Button>
 					</div>
+					<div className="flex justify-between text-xs text-muted-foreground" aria-hidden="true">
+						{Array.from({ length: 6 }, (_, index) => (
+							<span key={index}>{((duration * index) / 5).toFixed(2)}s</span>
+						))}
+					</div>
 					<div
 						role="group"
 						aria-label="音频剪辑轨道"
-						className="flex min-h-24 gap-1 rounded border border-border bg-muted p-2"
+						className="relative flex min-h-28 rounded border border-border bg-muted"
 					>
+						{duration > 0 && (
+							<span
+								aria-hidden="true"
+								className="pointer-events-none absolute inset-y-0 z-10 w-px bg-primary"
+								style={{ left: `${(cursor / duration) * 100}%` }}
+							/>
+						)}
 						{clips.map((clip, index) => (
 							<button
 								key={index}
 								aria-pressed={selected === index}
-								className={`min-w-16 rounded border p-2 text-sm ${selected === index ? "border-primary bg-primary/10" : "border-border bg-card"}`}
+								aria-label={`片段 ${index + 1}，时长 ${clipDuration(clip).toFixed(2)} 秒`}
+								className={`relative min-w-0 overflow-hidden rounded border text-xs ${selected === index ? "border-primary bg-primary/10" : "border-border bg-card"}`}
 								style={{ flexGrow: clipDuration(clip), flexBasis: 0 }}
-								onClick={() => {
+								onClick={(event) => {
 									setSelected(index);
-									setCursor(
-										clips.slice(0, index).reduce((sum, item) => sum + clipDuration(item), 0),
+									const rect = event.currentTarget.getBoundingClientRect();
+									const fraction = event.detail
+										? Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width))
+										: 0;
+									seek(
+										clips.slice(0, index).reduce((sum, item) => sum + clipDuration(item), 0) +
+											fraction * clipDuration(clip),
 									);
 								}}
+								onKeyDown={(event) => {
+									if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+										event.preventDefault();
+										seek(cursor + (event.key === "ArrowLeft" ? -0.1 : 0.1));
+									}
+									if (event.key === "Delete") {
+										event.preventDefault();
+										edit(clips.filter((_, item) => item !== index));
+									}
+								}}
 							>
-								片段 {index + 1}
-								<br />
-								{clipDuration(clip).toFixed(2)} 秒
+								<span className="relative z-10">片段 {index + 1}</span>
+								<div className="pointer-events-none flex h-16 text-primary" aria-hidden="true">
+									{audio &&
+										clip.map((range, part) => (
+											<svg
+												key={part}
+												className="h-full min-w-0"
+												style={{
+													width: `${((range.end - range.start) / clipDuration(clip)) * 100}%`,
+												}}
+												viewBox={`${(range.start / audio.duration) * peaks.length} 0 ${((range.end - range.start) / audio.duration) * peaks.length} 100`}
+												preserveAspectRatio="none"
+											>
+												{peaks.map((peak, bar) => (
+													<rect
+														key={bar}
+														x={bar}
+														y={50 - Math.max(2, peak * 90) / 2}
+														width={0.7}
+														height={Math.max(2, peak * 90)}
+														fill="currentColor"
+													/>
+												))}
+											</svg>
+										))}
+								</div>
+								<span>{clipDuration(clip).toFixed(2)} 秒</span>
 							</button>
 						))}
 					</div>
@@ -225,7 +297,7 @@ export function WorkflowAudioEditor({
 							max={duration || 1}
 							step={0.01}
 							value={cursor}
-							onChange={(event) => setCursor(Number(event.target.value))}
+							onChange={(event) => seek(Number(event.target.value))}
 						/>
 					</label>
 					<div className="flex gap-2">
@@ -243,11 +315,17 @@ export function WorkflowAudioEditor({
 				</fieldset>
 				{preview && (
 					<audio
+						ref={player}
 						key={preview}
 						src={preview}
 						controls
 						className="w-full"
 						aria-label="剪辑结果预览"
+						onLoadedMetadata={(event) => {
+							event.currentTarget.currentTime = cursor;
+						}}
+						onTimeUpdate={(event) => setCursor(event.currentTarget.currentTime)}
+						onError={() => setError("剪辑结果无法播放，请重新生成试听文件")}
 					/>
 				)}
 				{error && (
