@@ -542,7 +542,7 @@ const WorkflowSurface = ({ projectId, section, storageKey }: Props & { storageKe
 				workflowId={document.id}
 				executionId={executionId}
 				onExecutionStart={setExecutionId}
-				disabledReason="工作流执行【待接入】：本地画布尚未同步至服务端"
+				disabledReason="工作流执行【待接入】：服务端执行记录、调度与取消尚未实现；请使用画布内的「逐步运行」"
 			/>
 		</div>
 	);

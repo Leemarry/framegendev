@@ -253,6 +253,7 @@ func NewHandlerWithConfig(staticFS fs.FS, config Config) http.Handler {
 		GenerationPreferences: generationPreferenceHandler,
 		Workflows:             workflowHandler,
 		WorkflowExecution:     workflowExecutionHandler,
+		WorkflowRun:           httphandlers.NewWorkflowRunHandler(api.workflowRuns),
 		InternalEvents:        internalEventHandler,
 		AgentEvents:           agentEventHandler,
 		AgentRuntime:          runtimeHandler,

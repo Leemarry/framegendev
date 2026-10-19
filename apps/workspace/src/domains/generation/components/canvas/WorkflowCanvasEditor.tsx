@@ -1003,9 +1003,14 @@ function WorkflowCanvasEditorInner({ workflow, onUpdate }: WorkflowCanvasEditorP
 					{showMap && <MiniMap pannable zoomable position="bottom-left" style={{ bottom: 56 }} />}
 				</ReactFlow>
 				<WorkflowRunControls
+					workflowId={workflow.id}
+					documentId={workflow.documentId}
 					graph={graphRef.current}
 					generate={generateNode}
 					onActiveChange={setGenerationLocked}
+					onSelectCandidate={(id, slot, outputs) =>
+						updateNodeData(id, { selectedCandidate: slot, outputs })
+					}
 					focus={(id) => {
 						setNodes((current) => current.map((node) => ({ ...node, selected: node.id === id })));
 						void flowRef.current?.fitView({

@@ -49,6 +49,7 @@ type apiHandler struct {
 	selection         *serviceselection.Service
 	workflows         *serviceworkflow.Service
 	workflowExecution *serviceworkflow.ExecutionService
+	workflowRuns      *serviceworkflow.RunService
 	jianyingDraft     *servicejianyingdraft.Service
 	mediaAssets       *servicemedia.MediaAssets
 	previewStreamer   *servicemedia.FFmpegPreviewStreamer

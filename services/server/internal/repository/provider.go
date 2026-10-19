@@ -27,6 +27,7 @@ type WorkspaceRepositories struct {
 	WorkflowOutputBindings  *WorkflowOutputBindingRepository
 	WorkflowAssets          *WorkflowAssetRepository
 	WorkflowNodeTasks       *WorkflowNodeTaskRepository
+	WorkflowRuns            *WorkflowRunRepository
 }
 
 // OpenWorkspaceRepositories opens the workspace DB, runs the workspace
@@ -56,6 +57,7 @@ func OpenWorkspaceRepositories(dbPath string) (WorkspaceRepositories, error) {
 		WorkflowOutputBindings:  NewWorkflowOutputBindingRepository(db),
 		WorkflowAssets:          NewWorkflowAssetRepository(db),
 		WorkflowNodeTasks:       NewWorkflowNodeTaskRepository(db),
+		WorkflowRuns:            NewWorkflowRunRepository(db),
 	}, nil
 }
 

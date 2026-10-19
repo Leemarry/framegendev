@@ -1,132 +1,216 @@
-import { useEffect, useRef, useState } from "react";
-import { Play, Square, X } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Play, RefreshCw, Square, X } from "lucide-react";
 import { Button } from "@/shared/components/ui/button";
-import { workflowRunPlan, workflowTopology } from "../../lib/workflow-run-plan";
+import {
+	cancelWorkflowRun,
+	confirmWorkflowStage,
+	reportWorkflowStage,
+	rerollWorkflowStage,
+	startWorkflowRun,
+	useWorkflowRun,
+	type WorkflowRun,
+	type WorkflowStageRunStatus,
+} from "../../api/workflow-runs";
+import { workflowRunPlan } from "../../lib/workflow-run-plan";
 import type { WorkflowGraph } from "../../lib/workflow-schema-v4";
 
-type Run = {
-	queue: string[];
-	index: number;
-	phase: "queued" | "running" | "awaiting" | "failed" | "completed" | "stopped";
-	topology: string;
-	error?: string;
+const terminalStatuses: WorkflowRun["status"][] = ["completed", "failed", "cancelled"];
+
+const stageStatusText: Record<WorkflowStageRunStatus, string> = {
+	queued: "等待生成",
+	running: "生成中…",
+	awaiting: "等待选择结果",
+	completed: "已确认",
+	failed: "运行失败",
+	cancelled: "已取消",
+	skipped: "已跳过",
 };
 
-/** The next provider request is sent only after the user confirms this step's output. */
+const isTerminal = (run: WorkflowRun | undefined) => !!run && terminalStatuses.includes(run.status);
+
+/**
+ * Runs the canvas as a durable server run. The server owns the step order, the
+ * per-step status, and the accepted candidate; this panel submits the provider
+ * request for the stage the server marks running and reports the real outcome
+ * back. It never fakes a successful step.
+ */
 export function WorkflowRunControls({
+	workflowId,
+	documentId,
 	graph,
 	generate,
 	focus,
 	onActiveChange,
+	onSelectCandidate,
+	refreshInterval,
 }: {
+	workflowId: string;
+	documentId?: string;
 	graph: WorkflowGraph;
-	generate: (id: string) => Promise<void>;
+	generate: (id: string) => Promise<unknown>;
 	focus: (id: string) => void;
 	onActiveChange: (active: boolean) => void;
+	/** Applies the server-accepted candidate to the node so the canvas matches the run. */
+	onSelectCandidate?: (
+		nodeId: string,
+		slot: number,
+		outputs: NonNullable<WorkflowGraph["nodes"][number]["data"]["outputs"]>,
+	) => void;
+	refreshInterval?: number;
 }) {
-	const [run, setRun] = useState<Run | null>(null);
+	const [runId, setRunId] = useState<string | null>(null);
 	const [error, setError] = useState("");
+	const [busy, setBusy] = useState(false);
+	const mounted = useRef(true);
+	const submitting = useRef<string | null>(null);
 	const callbacks = useRef({ generate, focus });
 	callbacks.current = { generate, focus };
-	const submitting = useRef<string | null>(null);
-	const mounted = useRef(true);
+	const graphRef = useRef(graph);
+	graphRef.current = graph;
+
 	useEffect(() => {
 		mounted.current = true;
 		return () => {
 			mounted.current = false;
 		};
 	}, []);
-	const active = !!run && ["queued", "running", "awaiting"].includes(run.phase);
+
+	const { data: run, mutate } = useWorkflowRun(runId, refreshInterval);
+	const active = !!run && !isTerminal(run);
 	useEffect(() => {
 		onActiveChange(active);
 	}, [active, onActiveChange]);
-	const current = graph.nodes.find((node) => node.id === run?.queue[run.index]);
-	useEffect(() => {
-		if (!run || !["queued", "running"].includes(run.phase)) return;
-		if (workflowTopology(graph) !== run.topology || !current) {
-			setRun({ ...run, phase: "failed", error: "节点或连线已改变，请从头开始运行" });
-			return;
-		}
-		if (run.phase === "queued") {
-			if (submitting.current) return;
-			const id = current.id;
-			submitting.current = id;
-			setRun({ ...run, phase: "running", error: undefined });
-			callbacks.current.focus(id);
-			void callbacks.current
-				.generate(id)
-				.catch((failure) => {
-					if (mounted.current)
-						setRun((value) =>
-							value?.phase === "running"
-								? { ...value, phase: "failed", error: String(failure) }
-								: value,
-						);
-				})
-				.finally(() => {
-					submitting.current = null;
-					if (mounted.current) setRun((value) => (value ? { ...value } : value));
-				});
-			return;
-		}
-		if (submitting.current) return;
-		if (current.data.status === "succeeded") setRun({ ...run, phase: "awaiting" });
-		else if (current.data.status === "failed")
-			setRun({ ...run, phase: "failed", error: current.data.error || "节点生成失败" });
-	}, [run, graph, current]);
-	const start = () => {
-		try {
-			const queue = workflowRunPlan(graph);
-			setError("");
-			setRun({ queue, index: 0, phase: "queued", topology: workflowTopology(graph) });
-		} catch (failure) {
-			setError(failure instanceof Error ? failure.message : String(failure));
-		}
-	};
-	const confirm = () => {
-		if (!run || !current) return;
-		if (workflowTopology(graph) !== run.topology) {
-			setRun({ ...run, phase: "failed", error: "节点或连线已改变，请从头开始运行" });
-			return;
-		}
-		if (
-			!Object.values(current.data.outputs ?? {}).some(
-				(output) => typeof output.value === "string" && output.value.trim(),
-			)
-		) {
-			setError("当前节点没有可用输出");
-			return;
-		}
-		setError("");
-		setRun(
-			run.index + 1 === run.queue.length
-				? { ...run, phase: "completed" }
-				: { ...run, index: run.index + 1, phase: "queued" },
+
+	const stages = run?.stages ?? [];
+	const current = stages.find((stage) => stage.status === "running");
+	const awaiting = stages.find((stage) => stage.status === "awaiting");
+	const fail = useCallback((failure: unknown) => {
+		if (!mounted.current) return;
+		setError(
+			typeof failure === "object" && failure && "message" in failure
+				? String((failure as { message: unknown }).message)
+				: String(failure),
 		);
+	}, []);
+
+	// Submit the provider request for the stage the server marked running.
+	const runningNodeId = current?.nodeId;
+	const runningStageId = current?.id;
+	useEffect(() => {
+		if (!run || !runningNodeId || !runningStageId) return;
+		if (submitting.current === runningStageId) return;
+		submitting.current = runningStageId;
+		callbacks.current.focus(runningNodeId);
+		void callbacks.current
+			.generate(runningNodeId)
+			// generate() resolves right after it schedules the canvas update, so wait
+			// one macrotask before reading the node, otherwise the run is reported
+			// as having no candidate while the result is still being rendered.
+			.then(() => new Promise((resolve) => setTimeout(resolve, 0)))
+			.then(async () => {
+				if (!mounted.current) return;
+				const node = graphRef.current.nodes.find((item) => item.id === runningNodeId);
+				const candidates = node?.data.candidates?.length ?? 0;
+				await reportWorkflowStage(
+					run.id,
+					runningStageId,
+					candidates
+						? { status: "awaiting", candidateCount: candidates }
+						: {
+								status: "failed",
+								candidateCount: 0,
+								error: node?.data.error || "节点没有可用输出",
+							},
+				);
+				await mutate();
+			})
+			.catch(fail)
+			.finally(() => {
+				submitting.current = null;
+			});
+	}, [run, runningNodeId, runningStageId, mutate, fail]);
+
+	// Mirror the server-accepted candidate into the canvas selection.
+	const acceptedSignature = stages
+		.map((stage) => `${stage.id}:${stage.acceptedSlot ?? "-"}`)
+		.join("|");
+	useEffect(() => {
+		if (!onSelectCandidate) return;
+		for (const stage of run?.stages ?? []) {
+			if (stage.acceptedSlot === undefined) continue;
+			const node = graphRef.current.nodes.find((item) => item.id === stage.nodeId);
+			const candidate = node?.data.candidates?.[stage.acceptedSlot];
+			if (!node || !candidate) continue;
+			if ((node.data.selectedCandidate ?? 0) === stage.acceptedSlot) continue;
+			const handle = node.data.handles.find((item) => item.type === "source");
+			onSelectCandidate(stage.nodeId, stage.acceptedSlot, {
+				...node.data.outputs,
+				[handle?.id ?? "output"]: { dataType: candidate.dataType, value: candidate.url },
+			});
+		}
+	}, [acceptedSignature, onSelectCandidate, run]);
+
+	const start = async () => {
+		try {
+			setError("");
+			workflowRunPlan(graph);
+			setBusy(true);
+			const created = await startWorkflowRun({ workflowId, documentId });
+			await mutate(created, { revalidate: false });
+			setRunId(created.id);
+		} catch (failure) {
+			fail(failure);
+		} finally {
+			if (mounted.current) setBusy(false);
+		}
 	};
+
+	const act = async (action: () => Promise<unknown>) => {
+		try {
+			setError("");
+			setBusy(true);
+			await action();
+			await mutate();
+		} catch (failure) {
+			fail(failure);
+		} finally {
+			if (mounted.current) setBusy(false);
+		}
+	};
+
+	const confirm = () => {
+		if (!run || !awaiting) return;
+		const node = graphRef.current.nodes.find((item) => item.id === awaiting.nodeId);
+		return act(() => confirmWorkflowStage(run.id, awaiting.id, node?.data.selectedCandidate ?? 0));
+	};
+
+	const reroll = () => {
+		if (!run || !awaiting) return;
+		return act(() => rerollWorkflowStage(run.id, awaiting.id));
+	};
+
+	const cancel = () => {
+		if (!run) return;
+		return act(() => cancelWorkflowRun(run.id));
+	};
+
+	const stale =
+		!!run &&
+		!isTerminal(run) &&
+		run.stages.some((stage) => !graph.nodes.some((node) => node.id === stage.nodeId));
+
 	return (
 		<div className="absolute left-4 top-4 z-20 w-80 max-w-[calc(100%-2rem)] rounded-lg border border-border bg-card/95 p-3 shadow-sm">
 			<div className="flex items-center justify-between gap-2">
 				<strong className="text-sm">工作流执行</strong>
 				{!active && (
-					<Button
-						size="sm"
-						variant="outline"
-						disabled={graph.nodes.some((node) => node.data.status === "generating")}
-						onClick={start}
-					>
+					<Button size="sm" variant="outline" disabled={busy} onClick={start}>
 						<Play className="size-3" />
 						{run ? "从头开始" : "逐步运行"}
 					</Button>
 				)}
 				{active && (
-					<Button
-						size="sm"
-						variant="ghost"
-						onClick={() => {
-							setRun((value) => (value ? { ...value, phase: "stopped" } : value));
-						}}
-					>
+					<Button size="sm" variant="ghost" disabled={busy} onClick={cancel}>
 						<Square className="size-3" />
 						停止后续步骤
 					</Button>
@@ -135,21 +219,26 @@ export function WorkflowRunControls({
 			{run && (
 				<div className="mt-2 space-y-2 text-xs">
 					<p role="status">
-						{run.phase === "completed"
+						{run.status === "completed"
 							? "所有步骤已确认完成"
-							: run.phase === "stopped"
+							: run.status === "cancelled"
 								? "已停止后续步骤，已提交的任务继续运行"
-								: `${run.index + 1} / ${run.queue.length} · ${current?.data.label ?? "节点已删除"} · ${run.phase === "awaiting" ? "等待选择结果" : run.phase === "failed" ? "运行失败" : "生成中…"}`}
+								: run.status === "failed"
+									? "运行失败"
+									: run.status === "awaiting"
+										? `第 ${(awaiting?.index ?? 0) + 1} / ${stages.length} 步 · ${awaiting?.label ?? "节点已删除"} · 等待选择结果`
+										: `第 ${(current?.index ?? 0) + 1} / ${stages.length} 步 · ${current?.label ?? "节点已删除"} · 生成中…`}
 					</p>
 					<ol className="max-h-32 space-y-1 overflow-auto">
-						{run.queue.map((id, index) => (
-							<li key={id}>
+						{stages.map((stage) => (
+							<li key={stage.id}>
 								<button
-									onClick={() => callbacks.current.focus(id)}
+									onClick={() => callbacks.current.focus(stage.nodeId)}
 									className="text-left hover:text-primary"
 								>
-									{index < run.index || run.phase === "completed" ? "✓" : `${index + 1}.`}{" "}
-									{graph.nodes.find((node) => node.id === id)?.data.label ?? "节点已删除"}
+									{stage.status === "completed" ? "✓" : `${stage.index + 1}.`} {stage.label}
+									{stage.attempt > 1 ? ` · 第 ${stage.attempt} 次` : ""}
+									{stage.status === "queued" ? "" : ` · ${stageStatusText[stage.status]}`}
 								</button>
 							</li>
 						))}
@@ -159,37 +248,37 @@ export function WorkflowRunControls({
 							{run.error}
 						</p>
 					)}
-					{run.phase === "awaiting" && (
+					{stale && (
+						<p role="alert" className="text-error-foreground">
+							节点或连线已改变，请从头开始运行
+						</p>
+					)}
+					{awaiting && (
 						<>
 							<p>在节点中选择候选结果，再继续下一步。</p>
 							<div className="flex gap-2">
-								<Button size="sm" onClick={confirm}>
-									使用所选并{run.index + 1 === run.queue.length ? "完成" : "继续"}
+								<Button size="sm" disabled={busy} onClick={confirm}>
+									使用所选并{awaiting.index + 1 === stages.length ? "完成" : "继续"}
 								</Button>
-								<Button
-									size="sm"
-									variant="outline"
-									onClick={() => setRun({ ...run, phase: "queued" })}
-								>
+								<Button size="sm" variant="outline" disabled={busy} onClick={reroll}>
+									<RefreshCw className="size-3" />
 									重新生成
 								</Button>
 							</div>
 						</>
 					)}
-					{run.phase === "failed" && current && workflowTopology(graph) === run.topology && (
-						<Button
-							size="sm"
-							variant="outline"
-							onClick={() => setRun({ ...run, phase: "queued", error: undefined })}
-						>
-							重试当前步骤
-						</Button>
-					)}
 					{active && (
 						<p className="text-muted-foreground">关闭画布会停止后续步骤，已提交任务仍会保留。</p>
 					)}
 					{!active && (
-						<Button size="sm" variant="ghost" onClick={() => setRun(null)}>
+						<Button
+							size="sm"
+							variant="ghost"
+							onClick={() => {
+								setRunId(null);
+								setError("");
+							}}
+						>
 							<X className="size-3" />
 							收起
 						</Button>

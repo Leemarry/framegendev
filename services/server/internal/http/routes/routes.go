@@ -42,6 +42,7 @@ type Handlers struct {
 	GenerationPreferences httphandlers.GenerationPreferences
 	Workflows             httphandlers.Workflows
 	WorkflowExecution     *httphandlers.WorkflowExecutionHandler
+	WorkflowRun           *httphandlers.WorkflowRunHandler
 	InternalEvents        httphandlers.InternalEvents
 	AgentEvents           httphandlers.AgentEvents
 	AgentRuntime          httphandlers.AgentRuntime
@@ -311,6 +312,15 @@ func registerWorkflowRoutes(apiRoutes *gin.RouterGroup, handlers Handlers) {
 	apiRoutes.PUT("/workflows/:id", handlers.Workflows.HandleUpdateWorkflow)
 	apiRoutes.DELETE("/workflows/:id", handlers.Workflows.HandleDeleteWorkflow)
 	apiRoutes.GET("/workflow-templates", handlers.Workflows.HandleListWorkflowTemplates)
+	if handlers.WorkflowRun != nil {
+		apiRoutes.GET("/flow-runs", handlers.WorkflowRun.ListRuns)
+		apiRoutes.POST("/flow-runs", handlers.WorkflowRun.StartRun)
+		apiRoutes.GET("/flow-runs/:runId", handlers.WorkflowRun.GetRun)
+		apiRoutes.POST("/flow-runs/:runId/stages/:stageId/report", handlers.WorkflowRun.ReportStage)
+		apiRoutes.POST("/flow-runs/:runId/stages/:stageId/confirm", handlers.WorkflowRun.ConfirmStage)
+		apiRoutes.POST("/flow-runs/:runId/stages/:stageId/reroll", handlers.WorkflowRun.RerollStage)
+		apiRoutes.POST("/flow-runs/:runId/cancel", handlers.WorkflowRun.CancelRun)
+	}
 	if handlers.WorkflowExecution != nil {
 		apiRoutes.POST("/workflows/:id/execute", handlers.WorkflowExecution.ExecuteWorkflow)
 		apiRoutes.GET("/workflows/:id/executions/:execId", handlers.WorkflowExecution.GetExecution)

@@ -322,6 +322,18 @@ func newAPIHandler(config Config) *apiHandler {
 		workspaceReposErr,
 	)
 
+	// Durable runs persist the plan and the accepted candidate per stage.
+	var workflowRunService *serviceworkflow.RunService
+	if workspaceReposErr != nil {
+		workflowRunService = serviceworkflow.NewRunService(nil, nil, workspaceReposErr)
+	} else {
+		workflowRunService = serviceworkflow.NewRunService(
+			workspaceRepos.Workflows,
+			workspaceRepos.WorkflowRuns,
+			nil,
+		)
+	}
+
 	events := appevents.NewBroker(workspaceState.AppendAgentEvent)
 	workspaceEvents := serviceworkspaceevent.NewBroker()
 	agentSessions := appagent.NewSessionService(workspaceState)
@@ -355,6 +367,7 @@ func newAPIHandler(config Config) *apiHandler {
 		selection:         selectionService,
 		workflows:         workflowService,
 		workflowExecution: workflowExecutionService,
+		workflowRuns:      workflowRunService,
 		jianyingDraft:     jianyingDraft,
 		mediaAssets:       mediaAssets,
 		previewStreamer:   previewStreamer,

@@ -210,6 +210,8 @@ func EnsureWorkspaceSchema(db *gorm.DB) error {
 		&domain.WorkflowOutputBindingModel{},
 		&domain.WorkflowAssetModel{},
 		&domain.WorkflowNodeTaskModel{},
+		&domain.WorkflowRunModel{},
+		&domain.WorkflowStageRunModel{},
 		&domain.EpisodeTimelineModel{},
 		&domain.DocumentOperationLogModel{},
 		&domain.DocumentToolApprovalModel{},
