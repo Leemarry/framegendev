@@ -7,6 +7,7 @@ import type {
 	GenerationTask,
 } from "@/domains/generation/api/generation";
 import type { MediaAsset } from "@/domains/workspace/api/media";
+import { generationKindCopyOf } from "../lib/generation-kind-copy";
 import { providerTypeOf } from "./generationCatalog";
 import type { ChatMessageDetail } from "./generationTypes";
 
@@ -259,11 +260,13 @@ export const routeProviderLabel = (
 	return `${providerLabel(route.provider)} · ${providerTypeLabel(providerTypeOf(route.provider, providers))}`;
 };
 
-export const kindLabel = (kind: GenerationKind) =>
-	kind === "image" ? "图像" : kind === "text" ? "文本" : kind === "audio" ? "音频" : "视频";
+// 词汇统一取自 lib/generation-kind-copy.ts；这里只做类型适配，不再维护第二份映射。
+export const kindLabel = (kind: GenerationKind) => generationKindCopyOf(kind).kindLabel;
 
+// 历史调用方一直把「图像」用作素材类别名（MaterialLibrary 等），保持原词不变，
+// 需要「图片」这种素材实体说法的地方请直接用 generationKindCopyOf(kind).assetLabel。
 export const mediaKindLabel = (kind: MediaAsset["kind"]) =>
-	kind === "image" ? "图像" : kind === "audio" ? "音频" : "视频";
+	generationKindCopyOf(kind as GenerationKind).kindLabel;
 
 export const generationStatusLabel = (status: string) => {
 	const labels: Record<string, string> = {

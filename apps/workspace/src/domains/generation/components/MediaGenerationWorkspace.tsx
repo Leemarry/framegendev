@@ -93,19 +93,18 @@ import {
 import { useToast } from "@/hooks/useToast";
 import { Button } from "@/shared/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger } from "@/shared/components/ui/select";
-import { openExternalUrl } from "@/shared/desktop/actions";
+import {
+	errorMessage,
+	isPlaybackBlockedError,
+	openDocumentationUrl,
+	voicePreviewPlaybackBlockedMessage,
+} from "../lib/generation-surface-helpers";
 import { cn } from "@/shared/lib/utils";
 
 type GenerationExtraValue<T> = T | ((prompt: string) => T);
 export type MediaGenerationWorkspaceViewMode = "edit" | "history";
 
 export type { PromptEditorProps } from "@/domains/generation/components/PromptEditor";
-
-const openDocumentationUrl = async (url: string) => {
-	await openExternalUrl(url);
-};
-
-const voicePreviewPlaybackBlockedMessage = "浏览器拦截了自动播放，请再点一次播放。";
 
 const generationKindCopy: Record<
 	GenerationKind,
@@ -147,11 +146,6 @@ const generationKindCopy: Record<
 	},
 };
 
-const errorMessage = (err: unknown) =>
-	err && typeof err === "object" && "message" in err
-		? String((err as { message?: unknown }).message || "")
-		: "";
-
 const appendPromptOptimizeReference = (currentPrompt: string, referencePrompt: string) => {
 	const current = currentPrompt.trim();
 	const reference = referencePrompt.trim();
@@ -172,13 +166,6 @@ const projectNameFromConversationTitle = (title?: string | null) => {
 
 	return trimmed.slice(0, separatorIndex).trim();
 };
-
-const isPlaybackBlockedError = (err: unknown) =>
-	err instanceof DOMException
-		? err.name === "NotAllowedError"
-		: err && typeof err === "object" && "name" in err
-			? String((err as { name?: unknown }).name || "") === "NotAllowedError"
-			: false;
 
 export interface MediaGenerationWorkspaceProps {
 	assetTitle?: string | null;

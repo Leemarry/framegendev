@@ -51,7 +51,12 @@ import {
 	maxReferenceUrlsForRoute,
 } from "@/domains/generation/hooks/useGenerationWorkspace.helpers";
 import { useToast } from "@/hooks/useToast";
-import { openExternalUrl } from "@/shared/desktop/actions";
+import {
+	errorMessage,
+	isPlaybackBlockedError,
+	openDocumentationUrl,
+	voicePreviewPlaybackBlockedMessage,
+} from "../lib/generation-surface-helpers";
 
 export {
 	generationAssetSelectionKey,
@@ -82,24 +87,6 @@ export interface GenerationWorkspaceProps {
 }
 
 export const Generate: React.FC = () => <GenerationWorkspace />;
-
-const openDocumentationUrl = async (url: string) => {
-	await openExternalUrl(url);
-};
-
-const voicePreviewPlaybackBlockedMessage = "浏览器拦截了自动播放，请再点一次播放。";
-
-const errorMessage = (err: unknown) =>
-	err && typeof err === "object" && "message" in err
-		? String((err as { message?: unknown }).message || "")
-		: "";
-
-const isPlaybackBlockedError = (err: unknown) =>
-	err instanceof DOMException
-		? err.name === "NotAllowedError"
-		: err && typeof err === "object" && "name" in err
-			? String((err as { name?: unknown }).name || "") === "NotAllowedError"
-			: false;
 
 export const GenerationWorkspace: React.FC<GenerationWorkspaceProps> = ({
 	activeEntryId,
