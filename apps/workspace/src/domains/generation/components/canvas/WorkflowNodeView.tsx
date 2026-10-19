@@ -49,6 +49,8 @@ export const NodeConfigContext = createContext<{
 	disconnect: (id: string) => void;
 	projectId: string;
 	insertAssets: (assets: MediaAsset[], position: { x: number; y: number }, nodeId?: string) => void;
+	/** Opens Toonflow's 「保存到素材库」 dialog for this node's outputs. */
+	saveToLibrary?: (id: string) => void;
 } | null>(null);
 export const nodeLabels: Record<string, string> = {
 	textNode: "文本",
@@ -86,6 +88,7 @@ export function WorkflowNodeView({ data, selected }: NodeProps<CanvasNode>) {
 		disconnect,
 		projectId,
 		insertAssets,
+		saveToLibrary,
 	} = useContext(NodeConfigContext)!;
 	const toast = useToast();
 	const connections = useNodeConnections({ id: node.id });
@@ -246,10 +249,10 @@ export function WorkflowNodeView({ data, selected }: NodeProps<CanvasNode>) {
 					size="sm"
 					variant="ghost"
 					disabled={busy || (!mediaURL && !isText)}
-					onClick={() => void outputAction("save")}
+					onClick={() => (saveToLibrary ? saveToLibrary(node.id) : void outputAction("save"))}
 				>
 					<FolderPlus className="size-4" />
-					添加到素材库
+					保存到素材库
 				</Button>
 				{isText && (
 					<Button size="sm" variant="ghost" onClick={() => setPreview(true)}>

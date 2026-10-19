@@ -4,6 +4,7 @@ import {
 	pasteWorkflowNodes,
 	groupWorkflowNodes,
 	ungroupWorkflowNodes,
+	mergeWorkflowGroups,
 	workflowAbsolutePosition,
 	workflowSelectionTree,
 	connectionToNewNode,
@@ -103,6 +104,29 @@ describe("canvas editing", () => {
 		expect(next.edges[2]).toMatchObject({ source: next.nodes[3].id, target: next.nodes[4].id });
 		next.nodes[3].data.config!.prompt = "edited";
 		expect(graph.nodes[0].data.config?.prompt).toBe("a");
+	});
+	it("merges two or more groups and keeps every child in place", () => {
+		const first = groupWorkflowNodes(graph, ["a"]);
+		const second = groupWorkflowNodes(first, ["b", "c"]);
+		// Groups are prepended on creation: the newest group holds "b" and "c".
+		const groups = second.nodes.filter((node) => node.type === "canvasGroup");
+		expect(groups).toHaveLength(2);
+		const groupIds = groups.map((node) => node.id);
+		const before = second.nodes
+			.filter((node) => node.type !== "canvasGroup")
+			.map((node) => ({ id: node.id, position: workflowAbsolutePosition(node, second.nodes) }));
+		const merged = mergeWorkflowGroups(second, groupIds);
+		expect(merged.nodes.filter((node) => node.type === "canvasGroup")).toHaveLength(1);
+		const survivor = merged.nodes.find((node) => node.type === "canvasGroup")!;
+		expect(groupIds).toContain(survivor.id);
+		for (const child of merged.nodes.filter((node) => node.type !== "canvasGroup")) {
+			expect(child.parentId).toBe(survivor.id);
+			const origin = workflowAbsolutePosition(child, merged.nodes);
+			const expected = before.find((item) => item.id === child.id)!.position;
+			expect(origin.x).toBeCloseTo(expected.x);
+			expect(origin.y).toBeCloseTo(expected.y);
+		}
+		expect(() => mergeWorkflowGroups(second, [groupIds[0]])).toThrow("请至少选择两个分组");
 	});
 	it("orders connected nodes left to right and terminates for cyclic legacy graphs", () => {
 		const next = arrangeWorkflowNodes(graph);

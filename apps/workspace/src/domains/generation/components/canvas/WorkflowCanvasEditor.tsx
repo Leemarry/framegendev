@@ -5,6 +5,11 @@ import { useToast } from "@/hooks/useToast";
 import { getMediaAssets, uploadMediaAsset, type MediaAsset } from "@/domains/workspace/api/media";
 import { WorkflowGroupView } from "./WorkflowGroupView";
 import { WorkflowRunControls } from "./WorkflowRunControls";
+import { CanvasAssetLibrary } from "./CanvasAssetLibrary";
+import {
+	CanvasSaveToLibraryDialog,
+	type CanvasSaveToLibraryOptions,
+} from "./CanvasSaveToLibraryDialog";
 import {
 	getGenerationModels,
 	sendGenerationMessage,
@@ -24,6 +29,7 @@ import {
 	arrangeWorkflowNodes,
 	groupWorkflowNodes,
 	ungroupWorkflowNodes,
+	mergeWorkflowGroups,
 	workflowSelectionTree,
 	workflowAbsolutePosition,
 	arrangeWorkflowSelection,
@@ -137,6 +143,44 @@ function WorkflowCanvasEditorInner({ workflow, onUpdate }: WorkflowCanvasEditorP
 	const [searchOpen, setSearchOpen] = useState(false);
 	const [search, setSearch] = useState("");
 	const [layoutSnapshot, setLayoutSnapshot] = useState<WorkflowGraph | null>(null);
+	// "保存到素材库": the node output being written into the project assets.
+	const [saveToLibrary, setSaveToLibrary] = useState<CanvasSaveToLibraryOptions | null>(null);
+	const requestSaveToLibrary = useCallback(
+		(nodeId: string) => {
+			const node = graphRef.current.nodes.find((item) => item.id === nodeId);
+			if (!node) return;
+			const outputs = Object.entries(node.data.outputs ?? {})
+				.filter(([, output]) => typeof output.value === "string" && output.value)
+				.map(([id, output]) => {
+					const handle = node.data.handles.find((item) => item.id === id);
+					return {
+						id,
+						label: handle?.label ?? id,
+						value: output.value as string,
+						dataType: output.dataType,
+						nodeLabel: node.data.label,
+					};
+				});
+			if (!outputs.length) {
+				toast.info("节点还没有可保存的输出");
+				return;
+			}
+			setSaveToLibrary({
+				defaultName: node.data.label,
+				outputs,
+				projectId: workflow.projectId,
+			});
+		},
+		[toast, workflow.projectId],
+	);
+	// Toonflow lights up the edges touching a selected or dragged node.
+	const activeNodeIds = new Set(nodes.filter((node) => node.selected).map((node) => node.id));
+	const highlightActiveEdges = edges.map((edge) => {
+		const active = activeNodeIds.has(edge.source) || activeNodeIds.has(edge.target);
+		return active === !!edge.animated
+			? edge
+			: { ...edge, animated: active, className: active ? "workflow-edge-active" : undefined };
+	});
 	const [edgeMenu, setEdgeMenu] = useState<{ id: string; x: number; y: number } | null>(null);
 	const [history, setHistory] = useState<{ past: CanvasOperation[]; future: CanvasOperation[] }>({
 		past: [],
@@ -440,6 +484,22 @@ function WorkflowCanvasEditorInner({ workflow, onUpdate }: WorkflowCanvasEditorP
 		);
 		setContextMenu(null);
 	};
+	const mergeSelectionGroups = () => {
+		try {
+			setLayoutSnapshot(graphRef.current);
+			applyGraph(
+				mergeWorkflowGroups(
+					graphRef.current,
+					selection().nodes.map((node) => node.id),
+					new Map(nodes.map((node) => [node.id, node.measured ?? {}])),
+				),
+				"合并分组",
+			);
+		} catch (failure) {
+			toast.error(failure instanceof Error ? failure.message : "合并分组失败");
+		}
+		setContextMenu(null);
+	};
 	const setZoom = (value: number) => {
 		if (Number.isFinite(value))
 			void flowRef.current?.zoomTo(Math.max(0.2, Math.min(8, value)), { duration: 150 });
@@ -470,6 +530,36 @@ function WorkflowCanvasEditorInner({ workflow, onUpdate }: WorkflowCanvasEditorP
 			"创建副本",
 		);
 		setContextMenu(null);
+	};
+	/**
+	 * Toonflow copies on drag with a held modifier: Alt copies the nodes, and
+	 * Alt+Ctrl (⌥⌘ on macOS) also brings the internal links, matching
+	 * copyOnDrag / duplicateOnDrag. The original never moves.
+	 */
+	const startDragCopy = (ids: string[], withEdges: boolean, position: { x: number; y: number }) => {
+		const picked = new Set(ids);
+		const selectedNodes = graphRef.current.nodes.filter((node) => picked.has(node.id));
+		if (!selectedNodes.length) return;
+		const snapshot: WorkflowGraph = {
+			...graphRef.current,
+			nodes: selectedNodes,
+			edges: withEdges
+				? graphRef.current.edges.filter(
+						(edge) => picked.has(edge.source) && picked.has(edge.target),
+					)
+				: [],
+		};
+		const before = graphRef.current;
+		const next = pasteWorkflowNodes(graphRef.current, snapshot, position);
+		const clones = next.nodes.slice(before.nodes.length);
+		graphRef.current = next;
+		setNodes((current) => [
+			...current.map((node) => ({ ...node, selected: false })),
+			...clones.map((node) => ({ ...asCanvasNode(node), selected: true })),
+		]);
+		setEdges(next.edges);
+		scheduleSave(next, withEdges ? "创建副本" : "复制节点");
+		editGroup.current = null;
 	};
 	const updateNodeData = (id: string, data: Partial<WorkflowNode["data"]>) => {
 		const nextGraph = {
@@ -747,6 +837,7 @@ function WorkflowCanvasEditorInner({ workflow, onUpdate }: WorkflowCanvasEditorP
 							position: node.position,
 						});
 				},
+				saveToLibrary: requestSaveToLibrary,
 			}}
 		>
 			<div
@@ -816,6 +907,7 @@ function WorkflowCanvasEditorInner({ workflow, onUpdate }: WorkflowCanvasEditorP
 					if (key === "g") {
 						event.preventDefault();
 						if (event.shiftKey) ungroupSelection();
+						else if (event.altKey) mergeSelectionGroups();
 						else groupSelection();
 					}
 					if (key === "f") {
@@ -864,7 +956,7 @@ function WorkflowCanvasEditorInner({ workflow, onUpdate }: WorkflowCanvasEditorP
 				/>
 				<ReactFlow<CanvasNode, CanvasEdge>
 					nodes={nodes}
-					edges={showEdges ? edges : []}
+					edges={showEdges ? highlightActiveEdges : []}
 					nodeTypes={nodeTypes}
 					onNodesChange={onNodesChange}
 					onEdgesChange={onEdgesChange}
@@ -926,9 +1018,18 @@ function WorkflowCanvasEditorInner({ workflow, onUpdate }: WorkflowCanvasEditorP
 					selectionOnDrag
 					panOnDrag={[1, 2]}
 					zoomOnDoubleClick={false}
-					onNodeDragStart={() => {
+					onNodeDragStart={(event) => {
 						editGroup.current = null;
 						setContextMenu(null);
+						if (event.altKey) {
+							const point = "changedTouches" in event ? event.changedTouches[0] : event;
+							startDragCopy(
+								nodes.filter((node) => node.selected).map((node) => node.id),
+								// Alt+Ctrl (⌥⌘) duplicates with the internal links.
+								event.ctrlKey || event.metaKey,
+								canvasPosition(point),
+							);
+						}
 					}}
 					onNodeDoubleClick={(event, node) => {
 						if (
@@ -1276,8 +1377,9 @@ function WorkflowCanvasEditorInner({ workflow, onUpdate }: WorkflowCanvasEditorP
 						<p>双击空白处：添加节点；右键：操作菜单。</p>
 						<p>左键拖动空白处框选；中键 / 右键或空格拖动画布；滚轮平移，Ctrl / ⌘ + 滚轮缩放。</p>
 						<p>拖动端口连接；点击连线弹出「断开连接」，移开即关闭。</p>
+						<p>按住 Alt 拖动节点：复制节点；Alt + Ctrl（⌥⌘）：连副本一起复制连线。</p>
 						<p>Ctrl / ⌘ + C、V、D：复制、粘贴、创建副本。</p>
-						<p>Ctrl / ⌘ + G：打组；Shift + G：解组。</p>
+						<p>Ctrl / ⌘ + G：打组；Alt + G：合并分组；Shift + G：解组。</p>
 						<p>Ctrl / ⌘ + F：搜索节点。</p>
 						<p>Ctrl / ⌘ + Z：撤销；Shift + Z 或 Ctrl + Y：重做。</p>
 						<p>Delete / Backspace：删除选中的节点或连线。</p>
@@ -1311,24 +1413,19 @@ function WorkflowCanvasEditorInner({ workflow, onUpdate }: WorkflowCanvasEditorP
 					</Button>
 				)}
 				{libraryOpen && (
-					<div
-						data-workflow-popup=""
-						className="absolute bottom-16 left-4 z-20 flex gap-2 rounded border border-border bg-card p-2"
-					>
-						{(["image", "video", "audio"] as const).map((kind) => (
-							<Button
-								key={kind}
-								size="sm"
-								variant="outline"
-								onClick={() => {
-									setLibraryOpen(false);
-									setPicker({ kind, position: centerPosition() });
-								}}
-							>
-								{kind === "image" ? "图片" : kind === "video" ? "视频" : "音频"}
-							</Button>
-						))}
-					</div>
+					<CanvasAssetLibrary
+						assets={media.data?.assets ?? []}
+						error={media.error}
+						loading={!media.data && !media.error}
+						projectId={workflow.projectId}
+						onClose={() => setLibraryOpen(false)}
+						onRefresh={() => void media.mutate()}
+						onChanged={() => void media.mutate()}
+						onUse={(asset) => {
+							insertAssets([asset], centerPosition());
+							setLibraryOpen(false);
+						}}
+					/>
 				)}
 				{picker && (
 					<>
@@ -1368,6 +1465,7 @@ function WorkflowCanvasEditorInner({ workflow, onUpdate }: WorkflowCanvasEditorP
 						canRedo={!!history.future.length}
 						selectionCount={selection().nodes.length}
 						onGroup={groupSelection}
+						onMergeGroups={mergeSelectionGroups}
 						onUngroup={() => ungroupSelection(contextMenu.nodeId)}
 						isGroup={
 							nodes.find((node) => node.id === contextMenu.nodeId)?.data.node.type === "canvasGroup"
@@ -1399,6 +1497,16 @@ function WorkflowCanvasEditorInner({ workflow, onUpdate }: WorkflowCanvasEditorP
 					/>
 				)}
 			</div>
+			<CanvasSaveToLibraryDialog
+				options={saveToLibrary}
+				onOpenChange={(open) => {
+					if (!open) setSaveToLibrary(null);
+				}}
+				onSaved={(asset) => {
+					toast.success("已保存到素材库", { description: asset.filename });
+					void media.mutate();
+				}}
+			/>
 		</NodeConfigContext.Provider>
 	);
 }
@@ -1436,6 +1544,7 @@ function ToolButton({
 
 function CanvasContextMenu({
 	onGroup,
+	onMergeGroups,
 	onUngroup,
 	isGroup,
 	selectionCount,
@@ -1458,6 +1567,7 @@ function CanvasContextMenu({
 	onBack,
 }: {
 	onGroup: () => void;
+	onMergeGroups: () => void;
 	onUngroup: () => void;
 	isGroup?: boolean;
 	selectionCount: number;
@@ -1512,6 +1622,7 @@ function CanvasContextMenu({
 			{menu.selection ? (
 				<>
 					<MenuButton label="成组" onClick={onGroup} />
+					<MenuButton label="合并分组" onClick={onMergeGroups} />
 					<MenuButton label="解组" onClick={onUngroup} />
 					<MenuButton label="复制选中节点" onClick={() => onCopy()} />
 					<MenuButton label="创建副本" onClick={() => onDuplicate()} />

@@ -139,6 +139,75 @@ export function ungroupWorkflowNodes(graph: WorkflowGraph, selected: string[]): 
 	};
 }
 
+/**
+ * Merge two or more groups into the newest one, keeping every child's world
+ * position. Mirrors Toonflow's mergeGroups(), which requires at least two
+ * groups and only nests into the shared parent when all groups agree on it.
+ */
+export function mergeWorkflowGroups(
+	graph: WorkflowGraph,
+	selected: string[],
+	sizes: Map<string, { width?: number; height?: number }> = new Map(),
+): WorkflowGraph {
+	const chosen = new Set(selected);
+	const groups = graph.nodes.filter(
+		(node) =>
+			chosen.has(node.id) &&
+			node.type === "canvasGroup" &&
+			(!node.parentId || !chosen.has(node.parentId)),
+	);
+	if (groups.length < 2) throw new Error("请至少选择两个分组");
+	// Groups are prepended on creation, so the last one in document order is the
+	// newest; keeping it preserves the stacking order the user already sees.
+	const first = groups[groups.length - 1];
+	const sharedParent = groups.every((node) => node.parentId === first.parentId)
+		? first.parentId
+		: undefined;
+	const boxes = groups.map((node) => {
+		const origin = workflowAbsolutePosition(node, graph.nodes);
+		return {
+			id: node.id,
+			x: origin.x,
+			y: origin.y,
+			width: sizes.get(node.id)?.width ?? node.width ?? 400,
+			height: sizes.get(node.id)?.height ?? node.height ?? 260,
+		};
+	});
+	const left = Math.min(...boxes.map((box) => box.x));
+	const top = Math.min(...boxes.map((box) => box.y));
+	const right = Math.max(...boxes.map((box) => box.x + box.width));
+	const bottom = Math.max(...boxes.map((box) => box.y + box.height));
+	const parent = graph.nodes.find((node) => node.id === sharedParent);
+	const parentOrigin = parent ? workflowAbsolutePosition(parent, graph.nodes) : { x: 0, y: 0 };
+	const mergedIds = new Set(groups.map((node) => node.id));
+	const merged: WorkflowNode = {
+		...first,
+		parentId: sharedParent,
+		position: { x: left - parentOrigin.x, y: top - parentOrigin.y },
+		width: right - left,
+		height: bottom - top,
+	};
+	// Children move between frames, so rebase them into the surviving group.
+	const inside = new Set(
+		graph.nodes.filter((node) => mergedIds.has(node.parentId ?? "")).map((node) => node.id),
+	);
+	return {
+		...graph,
+		nodes: graph.nodes
+			.filter((node) => node.id === first.id || !mergedIds.has(node.id))
+			.map((node) => {
+				if (node.id === first.id) return merged;
+				if (!inside.has(node.id)) return node;
+				const origin = workflowAbsolutePosition(node, graph.nodes);
+				return {
+					...node,
+					parentId: first.id,
+					position: { x: origin.x - left, y: origin.y - top },
+				};
+			}),
+	};
+}
+
 /** Arrange just the selection using measured card sizes, preserving unrelated nodes. */
 export function arrangeWorkflowSelection(
 	graph: WorkflowGraph,
