@@ -6,6 +6,12 @@ import type {
 import type { WorkflowGraph, WorkflowNode } from "./workflow-schema-v4";
 import { resolveWorkflowOutput } from "./workflow-node-output";
 import { readImageToolConfig } from "./workflow-image-tools";
+import {
+	orderWorkflowVideoReferences,
+	resolveWorkflowVideoFrames,
+	workflowVideoImages,
+	type WorkflowVideoMode,
+} from "./workflow-video-frames";
 
 /** Resolve the configured catalog route and connected values before sending a real request. */
 export function workflowNodeRequest(
@@ -77,6 +83,15 @@ export function workflowNodeRequest(
 	Object.assign(params, node.data.config?.params);
 	delete params.assetId;
 	delete params.imageTool;
+	// Video first/last frames are expressed by reference order, not by a param.
+	let referenceUrls = [...new Set(media.map(({ output }) => String(output.value)))];
+	if (kind === "video") {
+		const mode = (node.data.config?.params?.videoMode as WorkflowVideoMode | undefined) ?? "text";
+		const images = workflowVideoImages(graph, node);
+		const frames = resolveWorkflowVideoFrames(mode, images);
+		referenceUrls = orderWorkflowVideoReferences(referenceUrls, frames);
+	}
+	delete params.videoMode;
 	for (const param of route?.params ?? model?.params ?? [])
 		if (param.required && (params[param.name] === undefined || params[param.name] === ""))
 			throw new Error(`请配置${param.label}`);
@@ -91,7 +106,7 @@ export function workflowNodeRequest(
 		provider: route?.provider ?? model!.provider,
 		prompt,
 		assetTitle: node.data.label,
-		referenceUrls: [...new Set(media.map(({ output }) => String(output.value)))],
+		referenceUrls,
 		referenceAssetIds: [
 			...new Set(
 				media.map(({ assetId }) => (typeof assetId === "string" ? assetId : "")).filter(Boolean),

@@ -7,6 +7,22 @@ import { Input } from "@/shared/components/ui/input";
 type Config = NonNullable<WorkflowNode["data"]["config"]>;
 const selectClass = "h-9 w-full rounded-md border border-input bg-background px-2 text-foreground";
 
+/**
+ * Params rendered by a dedicated canvas panel instead of the generic list.
+ * Video layout params live in `WorkflowVideoSettings`, which adds the
+ * generation-mode and first/last-frame affordances.
+ */
+const panelOwnedParams: Record<string, ReadonlySet<string>> = {
+	videoGeneration: new Set([
+		"aspectRatio",
+		"ratio",
+		"resolution",
+		"duration",
+		"generateAudio",
+		"videoMode",
+	]),
+};
+
 /** Use the generation catalog's parameter definitions rather than inventing model options. */
 export function WorkflowNodeSettings({
 	type,
@@ -82,55 +98,57 @@ export function WorkflowNodeSettings({
 			{!catalog.isLoading && !catalog.error && !models.length && (
 				<p className="text-xs text-muted-foreground">暂无可用模型，请先在生成设置中配置模型。</p>
 			)}
-			{selected?.params.map((param) => {
-				const value = config.params?.[param.name] ?? param.default ?? "";
-				return (
-					<label key={param.name} className="block space-y-1 text-xs text-muted-foreground">
-						{param.label}
-						{param.required ? " *" : ""}
-						{param.options?.length ? (
-							<select
-								aria-label={param.label}
-								className={selectClass}
-								value={String(value)}
-								onChange={(event) => setParam(param.name, event.target.value)}
-							>
-								<option value="">请选择</option>
-								{param.options.map((option) => (
-									<option key={option.value} value={option.value}>
-										{option.label}
-									</option>
-								))}
-							</select>
-						) : param.type === "boolean" ? (
-							<input
-								type="checkbox"
-								className="ml-2 accent-primary"
-								checked={value === true}
-								onChange={(event) => setParam(param.name, event.target.checked)}
-							/>
-						) : (
-							<Input
-								type={
-									["number", "integer", "int", "float"].includes(param.type) ? "number" : "text"
-								}
-								min={param.min}
-								max={param.max}
-								step={["integer", "int"].includes(param.type) ? 1 : "any"}
-								value={String(value)}
-								onChange={(event) => {
-									const input = event.target;
-									if (input.type === "number" && input.value !== "") {
-										if (!input.validity.valid || !Number.isFinite(input.valueAsNumber)) return;
-										setParam(param.name, input.valueAsNumber);
-									} else setParam(param.name, input.value);
-								}}
-							/>
-						)}
-						{param.help && <span className="block">{param.help}</span>}
-					</label>
-				);
-			})}
+			{selected?.params
+				.filter((param) => !panelOwnedParams[type]?.has(param.name))
+				.map((param) => {
+					const value = config.params?.[param.name] ?? param.default ?? "";
+					return (
+						<label key={param.name} className="block space-y-1 text-xs text-muted-foreground">
+							{param.label}
+							{param.required ? " *" : ""}
+							{param.options?.length ? (
+								<select
+									aria-label={param.label}
+									className={selectClass}
+									value={String(value)}
+									onChange={(event) => setParam(param.name, event.target.value)}
+								>
+									<option value="">请选择</option>
+									{param.options.map((option) => (
+										<option key={option.value} value={option.value}>
+											{option.label}
+										</option>
+									))}
+								</select>
+							) : param.type === "boolean" ? (
+								<input
+									type="checkbox"
+									className="ml-2 accent-primary"
+									checked={value === true}
+									onChange={(event) => setParam(param.name, event.target.checked)}
+								/>
+							) : (
+								<Input
+									type={
+										["number", "integer", "int", "float"].includes(param.type) ? "number" : "text"
+									}
+									min={param.min}
+									max={param.max}
+									step={["integer", "int"].includes(param.type) ? 1 : "any"}
+									value={String(value)}
+									onChange={(event) => {
+										const input = event.target;
+										if (input.type === "number" && input.value !== "") {
+											if (!input.validity.valid || !Number.isFinite(input.valueAsNumber)) return;
+											setParam(param.name, input.valueAsNumber);
+										} else setParam(param.name, input.value);
+									}}
+								/>
+							)}
+							{param.help && <span className="block">{param.help}</span>}
+						</label>
+					);
+				})}
 		</>
 	);
 }

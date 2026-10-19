@@ -23,7 +23,16 @@ import {
 	RefreshCw,
 } from "lucide-react";
 import { WorkflowNodeSettings } from "./WorkflowNodeSettings";
+import { WorkflowVideoSettings } from "./WorkflowVideoSettings";
+import { WorkflowVideoFramePicker } from "./WorkflowVideoFramePicker";
 import { resolveWorkflowOutput } from "../../lib/workflow-node-output";
+import { workflowVideoImages } from "../../lib/workflow-video-frames";
+import {
+	nodeOutputKindOfDataType,
+	resolveNodeCapabilities,
+} from "../../lib/workflow-node-capabilities";
+import useSWR from "swr";
+import { generationModelsKey, getGenerationModels } from "../../api/generation";
 import { WorkflowAudioEditor } from "./WorkflowAudioEditor";
 import { WorkflowAVTools, type AVAction } from "./WorkflowAVTools";
 import { WorkflowMediaTools, type MediaTool } from "./WorkflowMediaTools";
@@ -90,6 +99,51 @@ const nodeIcons: Record<string, typeof ImageIcon> = {
 };
 export const nodeLabel = (node: WorkflowNode) => node.data.label || nodeLabels[node.type] || "节点";
 
+/**
+ * Load a detached video and seek it to `seconds`.
+ *
+ * `Number.MAX_SAFE_INTEGER` means "the last frame": the browser clamps the
+ * seek to the media duration, and seeking to exactly `duration` can resolve
+ * one frame past the end, so clamp just inside it.
+ */
+function seekVideo(video: HTMLVideoElement, src: string, seconds: number): Promise<void> {
+	return new Promise((resolve, reject) => {
+		const cleanup = () => {
+			video.removeEventListener("loadedmetadata", onMeta);
+			video.removeEventListener("loadeddata", onData);
+			video.removeEventListener("seeked", onSeeked);
+			video.removeEventListener("error", onError);
+		};
+		const onError = () => {
+			cleanup();
+			reject(new Error("视频加载失败"));
+		};
+		let target = seconds;
+		const onMeta = () => {
+			if (!Number.isFinite(video.duration) || video.duration <= 0) return;
+			if (target >= video.duration) target = Math.max(0, video.duration - 0.001);
+			video.currentTime = target;
+		};
+		const onSeeked = () => {
+			cleanup();
+			resolve();
+		};
+		// Safari needs the first frame painted before drawImage is reliable.
+		const onData = () => {
+			if (target === 0 && video.readyState >= 2) {
+				cleanup();
+				resolve();
+			}
+		};
+		video.addEventListener("loadedmetadata", onMeta);
+		video.addEventListener("loadeddata", onData);
+		video.addEventListener("seeked", onSeeked);
+		video.addEventListener("error", onError);
+		video.src = src;
+		video.load();
+	});
+}
+
 export function WorkflowNodeView({ data, selected }: NodeProps<CanvasNode>) {
 	const node = data.node;
 	const Icon = nodeIcons[node.type] ?? LayoutGrid;
@@ -125,6 +179,17 @@ export function WorkflowNodeView({ data, selected }: NodeProps<CanvasNode>) {
 	const [revision, setRevision] = useState(0);
 	const videoRef = useRef<HTMLVideoElement>(null);
 	const config = node.data.config ?? {};
+	const catalog = useSWR(
+		node.type === "videoGeneration" ? generationModelsKey : null,
+		getGenerationModels,
+	);
+	const videoRoute = catalog.data?.routes?.find(
+		(route) =>
+			route.kind === "video" &&
+			(route.id === config.modelId || route.legacyModelId === config.modelId),
+	);
+	const videoImageCount =
+		node.type === "videoGeneration" ? workflowVideoImages(graph, node).length : 0;
 	const isText = node.type === "textNode";
 	const isMedia = ["imageNode", "videoNode", "audioNode"].includes(node.type);
 	const isGenerator = node.type.endsWith("Generation");
@@ -139,6 +204,73 @@ export function WorkflowNodeView({ data, selected }: NodeProps<CanvasNode>) {
 			: (config.prompt ?? "");
 	const targets = node.data.handles.filter((handle) => handle.type === "target");
 	const sources = node.data.handles.filter((handle) => handle.type === "source");
+	// One registry drives every node type's toolbar, so a new special node only
+	// needs a capability row instead of another render branch.
+	const outputKind = nodeOutputKindOfDataType(output?.dataType);
+	const capabilities = resolveNodeCapabilities({ type: node.type, outputKind });
+	const tools = capabilities.tools;
+	/** Tool id -> the panel/action it opens. */
+	const runTool = (tool: string) => {
+		switch (tool) {
+			case "editText":
+				setPreview(true);
+				return;
+			case "panorama":
+				setPanoramaOpen(true);
+				return;
+			case "mark":
+				setMediaTool("mark");
+				return;
+			case "grid":
+				setMediaTool("grid");
+				return;
+			case "crop":
+				setMediaTool("crop");
+				return;
+			case "trim":
+				setAVAction("trim");
+				return;
+			case "extractAudio":
+				setAVAction("extractAudio");
+				return;
+			case "separate":
+				setAVAction("separate");
+				return;
+			case "speed":
+				setAVAction("speed");
+				return;
+			case "captureFirst":
+				void captureFrame("first");
+				return;
+			case "captureLast":
+				void captureFrame("last");
+				return;
+			case "captureCurrent":
+				void captureFrame("current");
+				return;
+			case "audioEditor":
+				setAudioEditing(true);
+				return;
+			default:
+				return;
+		}
+	};
+	/** Labels for capability-driven tools; image tools expand separately. */
+	const toolLabels: Record<string, string> = {
+		editText: "编辑文本",
+		panorama: "全景取景",
+		mark: "标记",
+		grid: "宫格切分",
+		crop: "裁剪",
+		trim: "截取片段",
+		extractAudio: "提取音轨",
+		separate: "分离音视频",
+		captureFirst: "截取首帧",
+		captureLast: "截取尾帧",
+		captureCurrent: "截取当前帧",
+		speed: "保持音高变速",
+		audioEditor: "剪辑音频",
+	};
 	const references = graph.edges
 		.filter((edge) => edge.target === node.id)
 		.map((edge) => ({ edge, source: graph.nodes.find((item) => item.id === edge.source) }));
@@ -195,32 +327,78 @@ export function WorkflowNodeView({ data, selected }: NodeProps<CanvasNode>) {
 			setBusy(false);
 		}
 	};
-	const snapshot = async () => {
+	/**
+	 * Capture a frame from this node's video into a NEW image node.
+	 *
+	 * Ported from Toonflow `videoPlayer.vue#captureFrame`: first/last frames are
+	 * decoded in a detached <video> so the visible player keeps its position,
+	 * and the last frame is sought just before the end because seeking to
+	 * exactly `duration` resolves past the final frame.
+	 */
+	const captureFrame = async (command: "current" | "first" | "last" | number) => {
 		const video = videoRef.current;
-		if (!video?.videoWidth) return;
+		const src = mediaURL;
+		if (!src) return;
 		setBusy(true);
+		let detached: HTMLVideoElement | undefined;
 		try {
+			let source = video;
+			let seconds: number;
+			if (command === "current") {
+				if (!video?.videoWidth) throw new Error("视频尚未就绪");
+				seconds = video.currentTime;
+			} else if (typeof command === "number") {
+				detached = document.createElement("video");
+				detached.muted = true;
+				detached.preload = "auto";
+				detached.crossOrigin = "anonymous";
+				await seekVideo(detached, src, Math.max(0, command));
+				source = detached;
+				seconds = command;
+			} else {
+				detached = document.createElement("video");
+				detached.muted = true;
+				detached.preload = "auto";
+				detached.crossOrigin = "anonymous";
+				// Duration is only known after metadata loads.
+				await seekVideo(detached, src, command === "first" ? 0 : Number.MAX_SAFE_INTEGER);
+				seconds = detached.currentTime;
+				source = detached;
+			}
+			if (!source?.videoWidth) throw new Error("视频帧尚未就绪");
 			const canvas = document.createElement("canvas");
-			canvas.width = video.videoWidth;
-			canvas.height = video.videoHeight;
-			canvas.getContext("2d")!.drawImage(video, 0, 0);
+			canvas.width = source.videoWidth;
+			canvas.height = source.videoHeight;
+			const context = canvas.getContext("2d");
+			if (!context) throw new Error("无法创建画布");
+			context.drawImage(source, 0, 0);
 			const blob = await new Promise<Blob>((resolve, reject) =>
 				canvas.toBlob(
 					(result) => (result ? resolve(result) : reject(new Error("截帧失败"))),
 					"image/png",
 				),
 			);
+			const label =
+				command === "current"
+					? "当前帧"
+					: command === "first"
+						? "首帧"
+						: command === "last"
+							? "尾帧"
+							: `第${seconds.toFixed(2)}秒`;
 			const asset = await uploadMediaAsset(
-				new File([blob], `${nodeLabel(node)}-${video.currentTime.toFixed(2)}.png`, {
-					type: "image/png",
-				}),
+				new File([blob], `${nodeLabel(node)} · ${label}.png`, { type: "image/png" }),
 				projectId,
 			);
 			insertAssets([asset], { x: node.position.x + 300, y: node.position.y });
-			toast.success("当前帧已加入画布");
+			toast.success(`已截取${label}为图片节点`);
 		} catch (error) {
 			toast.error("截帧失败", { description: String(error) });
 		} finally {
+			if (detached) {
+				detached.removeAttribute("src");
+				detached.load();
+			}
 			setBusy(false);
 		}
 	};
@@ -277,61 +455,31 @@ export function WorkflowNodeView({ data, selected }: NodeProps<CanvasNode>) {
 					<FolderPlus className="size-4" />
 					保存到素材库
 				</Button>
-				{isText && (
-					<Button size="sm" variant="ghost" onClick={() => setPreview(true)}>
-						<Pencil className="size-4" />
-						编辑文本
-					</Button>
-				)}
-				{output?.dataType === "IMAGE" && (
+				{/* Kind-specific tools come from the capability registry. */}
+				{tools
+					.filter((tool) => tool !== "imageTools")
+					.map((tool) => (
+						<Button
+							key={tool}
+							size="sm"
+							variant="ghost"
+							disabled={busy && tool !== "editText"}
+							onClick={() => runTool(tool)}
+						>
+							{toolLabels[tool] ?? tool}
+						</Button>
+					))}
+				{/* Image tools are one entry per tool, still gated by the registry. */}
+				{tools.includes("imageTools") && addImageTool && (
 					<>
-						<Button size="sm" variant="ghost" onClick={() => setPanoramaOpen(true)}>
-							全景取景
-						</Button>
-						{addImageTool &&
-							(Object.keys(workflowImageToolLabels) as WorkflowImageTool[]).map((mode) => (
-								<Button key={mode} size="sm" variant="ghost" onClick={() => setImageTool(mode)}>
-									{workflowImageToolLabels[mode]}
-								</Button>
-							))}
-						<Button size="sm" variant="ghost" onClick={() => setMediaTool("mark")}>
-							标记
-						</Button>
-						<Button size="sm" variant="ghost" onClick={() => setMediaTool("grid")}>
-							宫格切分
-						</Button>
-						<Button size="sm" variant="ghost" onClick={() => setMediaTool("crop")}>
-							裁剪
-						</Button>
+						{(Object.keys(workflowImageToolLabels) as WorkflowImageTool[]).map((mode) => (
+							<Button key={mode} size="sm" variant="ghost" onClick={() => setImageTool(mode)}>
+								{workflowImageToolLabels[mode]}
+							</Button>
+						))}
 					</>
 				)}
-				{output?.dataType === "VIDEO" && (
-					<>
-						<Button size="sm" variant="ghost" onClick={() => setAVAction("trim")}>
-							截取片段
-						</Button>
-						<Button size="sm" variant="ghost" onClick={() => setAVAction("extractAudio")}>
-							提取音轨
-						</Button>
-						<Button size="sm" variant="ghost" onClick={() => setAVAction("separate")}>
-							分离音视频
-						</Button>
-						<Button size="sm" variant="ghost" disabled={busy} onClick={() => void snapshot()}>
-							截取当前帧
-						</Button>
-					</>
-				)}
-				{output?.dataType === "AUDIO" && (
-					<>
-						<Button size="sm" variant="ghost" onClick={() => setAVAction("speed")}>
-							保持音高变速
-						</Button>
-						<Button size="sm" variant="ghost" onClick={() => setAudioEditing(true)}>
-							剪辑音频
-						</Button>
-					</>
-				)}
-				{isMedia && (
+				{capabilities.common.replace && (
 					<Button size="sm" variant="ghost" onClick={() => pickMedia(node.id)}>
 						替换{nodeLabels[node.type]}
 					</Button>
@@ -611,6 +759,15 @@ export function WorkflowNodeView({ data, selected }: NodeProps<CanvasNode>) {
 						config={config}
 						onChange={(next) => update(node.id, { config: next })}
 					/>
+					{node.type === "videoGeneration" && (
+						<WorkflowVideoSettings
+							config={config}
+							route={videoRoute}
+							imageCount={videoImageCount}
+							disabled={generationLocked || node.data.status === "generating"}
+							onChange={(next) => update(node.id, { config: next })}
+						/>
+					)}
 					<div className="flex justify-end">
 						<Button
 							aria-label={`生成${isText ? "文本" : node.type === "videoGeneration" ? "视频" : node.type === "audioGeneration" ? "音频" : "图片"}`}
@@ -663,6 +820,13 @@ export function WorkflowNodeView({ data, selected }: NodeProps<CanvasNode>) {
 							<div className="whitespace-pre-wrap">{prompt}</div>
 						) : isText ? (
 							<TextEditor documentId={`workflow-${node.id}`} value={prompt} onChange={setPrompt} />
+						) : output?.dataType === "VIDEO" && mediaURL ? (
+							<WorkflowVideoFramePicker
+								src={mediaURL}
+								label={nodeLabel(node)}
+								busy={busy}
+								onExportFrame={(seconds) => void captureFrame(seconds)}
+							/>
 						) : (
 							renderMedia(true)
 						)}
