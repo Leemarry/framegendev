@@ -7,7 +7,10 @@ export const isMediaRelay = (node: WorkflowNode) =>
 export function withMediaInputs(graph: WorkflowGraph): WorkflowGraph {
 	let changed = false;
 	const nodes = graph.nodes.map((node) => {
-		if (!isMediaRelay(node) || node.data.handles.some((handle) => handle.type === "target"))
+		if (
+			(!isMediaRelay(node) && node.type !== "director3D") ||
+			node.data.handles.some((handle) => handle.type === "target")
+		)
 			return node;
 		changed = true;
 		return {

@@ -8,6 +8,7 @@ import {
 	rerollWorkflowStage,
 	startWorkflowRun,
 	useWorkflowRun,
+	useWorkflowRuns,
 	type WorkflowRun,
 	type WorkflowStageRunStatus,
 } from "../../api/workflow-runs";
@@ -61,6 +62,7 @@ export function WorkflowRunControls({
 	const [runId, setRunId] = useState<string | null>(null);
 	const [error, setError] = useState("");
 	const [busy, setBusy] = useState(false);
+	const [historyOpen, setHistoryOpen] = useState(false);
 	const mounted = useRef(true);
 	const submitting = useRef<string | null>(null);
 	const callbacks = useRef({ generate, focus });
@@ -76,6 +78,7 @@ export function WorkflowRunControls({
 	}, []);
 
 	const { data: run, mutate } = useWorkflowRun(runId, refreshInterval);
+	const { data: runHistory, mutate: mutateHistory } = useWorkflowRuns(workflowId);
 	const active = !!run && !isTerminal(run);
 	useEffect(() => {
 		onActiveChange(active);
@@ -157,6 +160,7 @@ export function WorkflowRunControls({
 			setBusy(true);
 			const created = await startWorkflowRun({ workflowId, documentId });
 			await mutate(created, { revalidate: false });
+			await mutateHistory();
 			setRunId(created.id);
 		} catch (failure) {
 			fail(failure);
@@ -171,6 +175,7 @@ export function WorkflowRunControls({
 			setBusy(true);
 			await action();
 			await mutate();
+			await mutateHistory();
 		} catch (failure) {
 			fail(failure);
 		} finally {
@@ -203,6 +208,14 @@ export function WorkflowRunControls({
 		<div className="absolute left-4 top-4 z-20 w-80 max-w-[calc(100%-2rem)] rounded-lg border border-border bg-card/95 p-3 shadow-sm">
 			<div className="flex items-center justify-between gap-2">
 				<strong className="text-sm">工作流执行</strong>
+				<Button
+					size="sm"
+					variant="ghost"
+					aria-expanded={historyOpen}
+					onClick={() => setHistoryOpen((value) => !value)}
+				>
+					运行记录
+				</Button>
 				{!active && (
 					<Button size="sm" variant="outline" disabled={busy} onClick={start}>
 						<Play className="size-3" />
@@ -216,6 +229,33 @@ export function WorkflowRunControls({
 					</Button>
 				)}
 			</div>
+			{historyOpen && (
+				<div className="mt-2 max-h-40 space-y-1 overflow-auto rounded border border-border p-2 text-xs">
+					{runHistory?.runs.length ? (
+						runHistory.runs.map((item) => (
+							<button
+								key={item.id}
+								type="button"
+								className="flex w-full items-center justify-between gap-2 rounded px-2 py-1 text-left hover:bg-muted"
+								onClick={() => setRunId(item.id)}
+							>
+								<span className="truncate">{new Date(item.createdAt).toLocaleString()}</span>
+								<span className="shrink-0 text-muted-foreground">
+									{item.status === "completed"
+										? "已完成"
+										: item.status === "failed"
+											? "失败"
+											: item.status === "cancelled"
+												? "已取消"
+												: "进行中"}
+								</span>
+							</button>
+						))
+					) : (
+						<p className="text-muted-foreground">暂无运行记录</p>
+					)}
+				</div>
+			)}
 			{run && (
 				<div className="mt-2 space-y-2 text-xs">
 					<p role="status">

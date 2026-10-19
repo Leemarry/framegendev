@@ -127,6 +127,16 @@ export const emptyWorkflowGraphV4 = (): WorkflowGraph => ({
  */
 export const getDefaultHandles = (nodeType: string): NodeHandle[] => {
 	switch (nodeType) {
+		case "director3D":
+			return [
+				{
+					id: "in",
+					type: "target",
+					dataType: ["TEXT", "STRING", "IMAGE", "VIDEO"],
+					label: "文本、图片、视频参考",
+					multiple: true,
+				},
+			];
 		case "imageNode":
 			return [
 				{ id: "in", type: "target", dataType: "IMAGE", label: "来源图片" },

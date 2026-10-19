@@ -16,6 +16,7 @@ const api = vi.hoisted(() => ({
 	rerollWorkflowStage: vi.fn(),
 	cancelWorkflowRun: vi.fn(),
 	useWorkflowRun: vi.fn(),
+	useWorkflowRuns: vi.fn(() => ({ data: { runs: [] as WorkflowRun[] }, mutate: vi.fn() })),
 }));
 
 vi.mock("../../api/workflow-runs", () => api);
@@ -229,4 +230,26 @@ it("confirms the selected candidate and cancels the remaining stages", async () 
 	);
 	fireEvent.click(screen.getByRole("button", { name: /停止后续步骤/ }));
 	await waitFor(() => expect(api.cancelWorkflowRun).toHaveBeenCalledWith("run-1"));
+});
+
+it("shows persisted run history and can reopen a previous run", async () => {
+	const previous = run({ id: "run-previous", status: "completed" });
+	api.useWorkflowRuns.mockReturnValue({ data: { runs: [previous] }, mutate: vi.fn() });
+	api.useWorkflowRun.mockImplementation((id: string | null) => ({
+		data: id === previous.id ? previous : undefined,
+		mutate: vi.fn(),
+	}));
+	render(
+		<WorkflowRunControls
+			workflowId="wf-1"
+			graph={initial}
+			focus={() => undefined}
+			onActiveChange={() => undefined}
+			generate={async () => undefined}
+		/>,
+	);
+	fireEvent.click(screen.getByRole("button", { name: "运行记录" }));
+	expect(screen.getByText("已完成")).toBeInTheDocument();
+	fireEvent.click(screen.getByRole("button", { name: /2026/ }));
+	await waitFor(() => expect(screen.getByText("所有步骤已确认完成")).toBeInTheDocument());
 });

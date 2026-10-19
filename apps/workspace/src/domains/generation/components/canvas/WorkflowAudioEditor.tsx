@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { GenerationModalShell } from "@/domains/documents/components/GenerationModalShell";
 import { uploadMediaAsset, type MediaAsset } from "@/domains/workspace/api/media";
 import { Button } from "@/shared/components/ui/button";
+import http from "@/shared/lib/http";
 import {
 	audioClipsWav,
 	audioWaveformPeaks,
@@ -29,6 +30,8 @@ export function WorkflowAudioEditor({
 	const [cursor, setCursor] = useState(0);
 	const [error, setError] = useState("");
 	const [busy, setBusy] = useState(false);
+	const [format, setFormat] = useState<"wav" | "aac">("aac");
+	const [exportSpeed, setExportSpeed] = useState(1);
 	const [preview, setPreview] = useState("");
 	const player = useRef<HTMLAudioElement>(null);
 	const peaks = useMemo(
@@ -126,10 +129,18 @@ export function WorkflowAudioEditor({
 		setBusy(true);
 		setError("");
 		try {
-			const asset = await uploadMediaAsset(
+			let asset = await uploadMediaAsset(
 				new File([wav()], `${label.replace(/[\\/:*?"<>|]/g, "_")}-剪辑.wav`, { type: "audio/wav" }),
 				projectId,
 			);
+			if (format === "aac" || exportSpeed !== 1) {
+				const response = await http.post<MediaAsset>(
+					`/projects/${encodeURIComponent(projectId)}/media-assets/${encodeURIComponent(asset.id)}/process`,
+					{ action: "speed", speed: exportSpeed },
+					{ timeout: 610000 },
+				);
+				asset = response.data;
+			}
 			if (mounted.current) {
 				onAsset(asset);
 				onClose();
@@ -154,8 +165,7 @@ export function WorkflowAudioEditor({
 				onKeyDown={(event) => event.stopPropagation()}
 			>
 				<p className="text-sm text-muted-foreground">
-					选择片段并移动游标分割，删除不需要的部分；粘合后保留原有剪辑缺口。结果导出为 WAV
-					并创建新节点。
+					选择片段并移动游标分割，删除不需要的部分；粘合后保留原有剪辑缺口。导出后保存到素材库并创建新节点。
 				</p>
 				{!audio && !error && <p role="status">正在解码音频…</p>}
 				<fieldset disabled={busy || !audio} className="space-y-4">
@@ -301,6 +311,43 @@ export function WorkflowAudioEditor({
 						/>
 					</label>
 					<div className="flex gap-2">
+						<label className="text-sm">
+							导出格式
+							<select
+								aria-label="音频导出格式"
+								className="ml-2 rounded border border-input bg-background p-2"
+								value={format}
+								onChange={(event) => {
+									setFormat(event.target.value as "wav" | "aac");
+									if (event.target.value === "wav") setExportSpeed(1);
+								}}
+							>
+								<option value="aac">AAC（M4A）</option>
+								<option value="wav">WAV</option>
+							</select>
+						</label>
+						{format === "aac" && (
+							<label className="text-sm">
+								保持音高变速
+								<input
+									aria-label="剪辑导出速度"
+									className="ml-2 w-20 rounded border border-input bg-background p-2"
+									type="number"
+									min={0.1}
+									max={4}
+									step={0.1}
+									value={exportSpeed}
+									onChange={(event) => {
+										if (event.target.value && event.target.validity.valid) {
+											setExportSpeed(event.target.valueAsNumber);
+											if (player.current) player.current.playbackRate = event.target.valueAsNumber;
+										}
+									}}
+								/>
+							</label>
+						)}
+					</div>
+					<div className="flex gap-2">
 						<Button
 							variant="outline"
 							disabled={!clips.length}
@@ -322,6 +369,8 @@ export function WorkflowAudioEditor({
 						className="w-full"
 						aria-label="剪辑结果预览"
 						onLoadedMetadata={(event) => {
+							event.currentTarget.playbackRate = exportSpeed;
+							event.currentTarget.preservesPitch = true;
 							event.currentTarget.currentTime = cursor;
 						}}
 						onTimeUpdate={(event) => setCursor(event.currentTarget.currentTime)}

@@ -560,7 +560,7 @@ export const previewGenerationVoice = async (request: GenerationVoicePreviewRequ
 export const streamGenerationText = async (
 	request: GenerationMessageRequest,
 	handlers: StreamGenerationTextHandlers = {},
-) => {
+): Promise<GenerationMessageResponse> => {
 	const payload = generationMessagePayload(request);
 	const response = await fetch(
 		apiURL(

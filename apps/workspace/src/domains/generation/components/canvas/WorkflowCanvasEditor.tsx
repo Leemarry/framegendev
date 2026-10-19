@@ -7,6 +7,7 @@ import { getMediaAssets, uploadMediaAsset, type MediaAsset } from "@/domains/wor
 import { WorkflowGroupView } from "./WorkflowGroupView";
 import { WorkflowRunControls } from "./WorkflowRunControls";
 import { CanvasAssetLibrary } from "./CanvasAssetLibrary";
+import "./workflow-canvas.css";
 import {
 	CanvasSaveToLibraryDialog,
 	type CanvasSaveToLibraryOptions,
@@ -19,6 +20,7 @@ import {
 	streamGenerationText,
 } from "../../api/generation";
 import { workflowNodeRequest, workflowNodeResult } from "../../lib/workflow-node-generation";
+import { finishWorkflowImageTool } from "../../lib/workflow-image-tools";
 import { MaterialLibraryImportDialog } from "../MaterialLibraryImportDialog";
 import {
 	NodeConfigContext,
@@ -45,6 +47,8 @@ import {
 	ReactFlowProvider,
 	Background,
 	MiniMap,
+	getBezierPath,
+	Position,
 	addEdge,
 	applyNodeChanges,
 	applyEdgeChanges,
@@ -204,6 +208,7 @@ function WorkflowCanvasEditorInner({ workflow, onUpdate }: WorkflowCanvasEditorP
 		nodeId?: string;
 		selection?: boolean;
 		connection?: PendingConnection;
+		connectionPath?: string;
 		mode: "actions" | "nodes";
 	} | null>(null);
 	const [status, setStatus] = useState<"idle" | "pending" | "saving" | "saved" | "error">("idle");
@@ -639,7 +644,10 @@ function WorkflowCanvasEditorInner({ workflow, onUpdate }: WorkflowCanvasEditorP
 					: await sendGenerationMessage(request);
 			if (!mounted.current) return;
 			const latest = graphRef.current.nodes.find((item) => item.id === id);
-			if (latest) updateNodeData(id, workflowNodeResult(latest, result));
+			if (latest) {
+				const finished = await finishWorkflowImageTool(latest, result, workflow.projectId);
+				if (mounted.current) updateNodeData(id, workflowNodeResult(latest, finished));
+			}
 		} catch (error) {
 			if (mounted.current) {
 				updateNodeData(id, {
@@ -681,14 +689,23 @@ function WorkflowCanvasEditorInner({ workflow, onUpdate }: WorkflowCanvasEditorP
 										Date.parse(task.createdAt) >= Date.parse(startedAt!) - 1000,
 								)
 								.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))[0];
+					if (runningNodes.current.has(nodeId)) return null;
 					const resolvedId = taskId ?? recovered?.id;
 					if (!resolvedId) return null;
+					const result = await getGenerationVideo(resolvedId);
+					const node = graphRef.current.nodes.find((item) => item.id === nodeId);
+					let finished = result;
+					try {
+						if (node) finished = await finishWorkflowImageTool(node, result, workflow.projectId);
+					} catch (error) {
+						finished = { ...result, status: "failed", error: String(error) };
+					}
 					return {
 						nodeId,
 						taskId,
 						recoveredId: resolvedId,
 						startedAt,
-						result: await getGenerationVideo(resolvedId),
+						result: finished,
 					};
 				}),
 			);
@@ -839,6 +856,33 @@ function WorkflowCanvasEditorInner({ workflow, onUpdate }: WorkflowCanvasEditorP
 						"移除引用",
 					),
 				projectId: workflow.projectId,
+				documentId: workflow.documentId,
+				workflowId: workflow.id,
+				addImageTool: (sourceId, config, label) => {
+					const source = graphRef.current.nodes.find((item) => item.id === sourceId);
+					const handle = source?.data.handles.find((item) => item.type === "source");
+					if (!source || !handle) return;
+					const node = makeNode("imageGeneration", {
+						x: source.position.x + 320,
+						y: source.position.y,
+					});
+					node.data.label = label;
+					node.data.config = config;
+					const edge = connectionToNewNode(
+						graphRef.current,
+						{ nodeId: sourceId, handleId: handle.id, type: "source" },
+						node,
+					);
+					if (edge)
+						applyGraph(
+							{
+								...graphRef.current,
+								nodes: [...graphRef.current.nodes, node],
+								edges: [...graphRef.current.edges, edge],
+							},
+							"创建图片工具",
+						);
+				},
 				insertAssets,
 				pickMedia: (id) => {
 					const node = nodes.find((item) => item.id === id);
@@ -862,7 +906,11 @@ function WorkflowCanvasEditorInner({ workflow, onUpdate }: WorkflowCanvasEditorP
 				className="relative h-full min-h-0 w-full overflow-hidden bg-background"
 				tabIndex={0}
 				aria-label="工作流画布"
-				onClick={() => {
+				onPointerDown={(event) => {
+					if (event.target instanceof Element && event.target.closest("[data-workflow-popup]"))
+						return;
+					// A click also fires after releasing a connection. Dismiss on the next
+					// press instead, so it cannot immediately close the new node picker.
 					setContextMenu(null);
 					setEdgeMenu(null);
 				}}
@@ -1000,12 +1048,14 @@ function WorkflowCanvasEditorInner({ workflow, onUpdate }: WorkflowCanvasEditorP
 					}}
 				/>
 				<ReactFlow<CanvasNode, CanvasEdge>
+					className="workflow-canvas-flow"
 					nodes={nodes}
 					edges={showEdges ? highlightActiveEdges : []}
 					nodeTypes={nodeTypes}
 					onNodesChange={onNodesChange}
 					onEdgesChange={onEdgesChange}
 					onConnect={onConnect}
+					onConnectStart={() => setContextMenu(null)}
 					isValidConnection={(connection) => {
 						const source = graphRef.current.nodes.find((node) => node.id === connection.source);
 						const target = graphRef.current.nodes.find((node) => node.id === connection.target);
@@ -1028,18 +1078,57 @@ function WorkflowCanvasEditorInner({ workflow, onUpdate }: WorkflowCanvasEditorP
 							state.isValid ||
 							!state.fromNode ||
 							!state.fromHandle ||
-							!(event.target instanceof Element) ||
-							!event.target.closest(".react-flow__pane")
+							event.type === "touchcancel"
 						)
 							return;
 						const point = "changedTouches" in event ? event.changedTouches[0] : event;
 						if (!point || !state.fromHandle.id) return;
+						// Touch/pointer capture can leave event.target on the starting handle.
+						const target = document.elementFromPoint(point.clientX, point.clientY);
+						if (
+							!target?.classList.contains("react-flow__pane") ||
+							!canvasRef.current?.contains(target)
+						)
+							return;
 						const rect = canvasRef.current?.getBoundingClientRect();
+						const x = point.clientX - (rect?.left ?? 0);
+						const y = point.clientY - (rect?.top ?? 0);
+						const sourceHandle = [
+							...(canvasRef.current?.querySelectorAll(".react-flow__handle") ?? []),
+						].find(
+							(handle) =>
+								handle instanceof HTMLElement &&
+								handle.dataset.nodeid === state.fromNode?.id &&
+								handle.dataset.handleid === state.fromHandle?.id,
+						);
+						const sourceRect = sourceHandle?.getBoundingClientRect();
+						// FinalConnectionState.from is in flow coordinates. The DOM handle
+						// gives the exact rendered point after zoom, pan and group transforms.
+						const origin = sourceRect
+							? {
+									x: sourceRect.left + sourceRect.width / 2 - (rect?.left ?? 0),
+									y: sourceRect.top + sourceRect.height / 2 - (rect?.top ?? 0),
+								}
+							: state.from && {
+									x: state.from.x * viewport.zoom + viewport.x,
+									y: state.from.y * viewport.zoom + viewport.y,
+								};
 						setContextMenu({
-							x: point.clientX - (rect?.left ?? 0),
-							y: point.clientY - (rect?.top ?? 0),
+							x,
+							y,
 							position: canvasPosition(point),
 							mode: "nodes",
+							connectionPath: origin
+								? getBezierPath({
+										sourceX: origin.x,
+										sourceY: origin.y,
+										sourcePosition: state.fromPosition ?? Position.Right,
+										targetX: x,
+										targetY: y,
+										targetPosition:
+											state.fromHandle.type === "source" ? Position.Left : Position.Right,
+									})[0]
+								: undefined,
 							connection: {
 								nodeId: state.fromNode.id,
 								handleId: state.fromHandle.id,
@@ -1140,6 +1229,7 @@ function WorkflowCanvasEditorInner({ workflow, onUpdate }: WorkflowCanvasEditorP
 							y: event.clientY - (rect?.top ?? 0),
 						});
 					}}
+					onMoveStart={() => setContextMenu(null)}
 					onMove={(_, nextViewport) => setViewport(nextViewport)}
 					onMoveEnd={(_, nextViewport) => {
 						setViewport(nextViewport);
@@ -1161,9 +1251,21 @@ function WorkflowCanvasEditorInner({ workflow, onUpdate }: WorkflowCanvasEditorP
 					graph={graphRef.current}
 					generate={generateNode}
 					onActiveChange={setGenerationLocked}
-					onSelectCandidate={(id, slot, outputs) =>
-						updateNodeData(id, { selectedCandidate: slot, outputs })
-					}
+					onSelectCandidate={(id, slot, outputs) => {
+						const node = graphRef.current.nodes.find((item) => item.id === id);
+						if (!node) return;
+						updateNodeData(id, {
+							selectedCandidate: slot,
+							outputs,
+							config: {
+								...node.data.config,
+								params: {
+									...node.data.config?.params,
+									assetId: node.data.candidates?.[slot]?.assetId,
+								},
+							},
+						});
+					}}
 					focus={(id) => {
 						setNodes((current) => current.map((node) => ({ ...node, selected: node.id === id })));
 						void flowRef.current?.fitView({
@@ -1500,6 +1602,21 @@ function WorkflowCanvasEditorInner({ workflow, onUpdate }: WorkflowCanvasEditorP
 						)}
 					</>
 				)}
+				{contextMenu?.connectionPath && (
+					<svg
+						aria-label="待连接预览"
+						className="pointer-events-none absolute inset-0 z-10 h-full w-full"
+					>
+						<path
+							d={contextMenu.connectionPath}
+							fill="none"
+							stroke="currentColor"
+							strokeWidth="2"
+							strokeDasharray="6 4"
+							className="text-muted-foreground"
+						/>
+					</svg>
+				)}
 				{contextMenu && (
 					<CanvasContextMenu
 						menu={contextMenu}
@@ -1539,7 +1656,14 @@ function WorkflowCanvasEditorInner({ workflow, onUpdate }: WorkflowCanvasEditorP
 						onDelete={removeNode}
 						onDuplicate={duplicateNode}
 						onOpenNodes={() => setContextMenu({ ...contextMenu, nodeId: undefined, mode: "nodes" })}
-						onBack={() => setContextMenu({ ...contextMenu, mode: "actions" })}
+						onBack={() =>
+							setContextMenu({
+								...contextMenu,
+								mode: "actions",
+								connection: undefined,
+								connectionPath: undefined,
+							})
+						}
 					/>
 				)}
 			</div>

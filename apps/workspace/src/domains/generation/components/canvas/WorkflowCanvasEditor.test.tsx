@@ -10,7 +10,39 @@ vi.mock("@xyflow/react", async (importOriginal) => {
 		...actual,
 		ReactFlowProvider: ({ children }: { children: React.ReactNode }) => children,
 		ReactFlow: (props: React.ComponentProps<typeof actual.ReactFlow>) => (
-			<div>
+			<div
+				className="react-flow__pane"
+				data-testid="flow-pane"
+				onMouseUp={(event) => {
+					const fromNode = props.nodes?.[event.altKey ? 1 : 0];
+					if (!fromNode) return;
+					props.onConnectEnd?.(event.nativeEvent, {
+						isValid: event.ctrlKey,
+						from: { x: 220, y: 80 },
+						fromNode: {
+							...fromNode,
+							measured: {},
+							internals: { positionAbsolute: fromNode.position, z: 0, userNode: fromNode },
+						},
+						fromHandle: {
+							id: event.altKey ? "in" : "out",
+							nodeId: fromNode.id,
+							type: event.altKey ? "target" : "source",
+							position: event.altKey ? actual.Position.Left : actual.Position.Right,
+							x: 220,
+							y: 80,
+							width: 16,
+							height: 16,
+						},
+						fromPosition: event.altKey ? actual.Position.Left : actual.Position.Right,
+						to: { x: event.clientX, y: event.clientY },
+						toHandle: null,
+						toNode: null,
+						toPosition: actual.Position.Left,
+						pointer: { x: event.clientX, y: event.clientY },
+					});
+				}}
+			>
 				<button
 					onClick={() =>
 						props.onNodesChange?.([
@@ -78,13 +110,81 @@ const workflow: WorkflowDocument = {
 		],
 	},
 };
+const originalElementFromPoint = document.elementFromPoint;
 afterEach(() => {
 	cleanup();
 	vi.useRealTimers();
 	vi.clearAllMocks();
+	Object.defineProperty(document, "elementFromPoint", {
+		configurable: true,
+		value: originalElementFromPoint,
+	});
 });
 
 describe("workflow graph persistence", () => {
+	it.each([false, true])(
+		"keeps the picker after release/click and creates a connected node (reverse=%s)",
+		async (reverse) => {
+			vi.useFakeTimers();
+			const save = vi.fn().mockResolvedValue(undefined);
+			render(<WorkflowCanvasEditor workflow={workflow} onUpdate={save} />);
+			const pane = screen.getByTestId("flow-pane");
+			const hitTest = vi.fn().mockReturnValue(pane);
+			Object.defineProperty(document, "elementFromPoint", { configurable: true, value: hitTest });
+			// The release target can still be the starting element (touch capture).
+			fireEvent.mouseUp(screen.getByText("移动节点"), {
+				clientX: 500,
+				clientY: 300,
+				altKey: reverse,
+			});
+			fireEvent.click(pane);
+			expect(screen.getByRole("menu", { name: "画布操作" })).toBeInTheDocument();
+			expect(screen.getByLabelText("待连接预览")).toBeInTheDocument();
+			expect(screen.queryByRole("menuitem", { name: "图片" })).not.toBeInTheDocument();
+			const item = screen.getByRole("menuitem", { name: reverse ? "文本" : "视频生成" });
+			fireEvent.pointerDown(item);
+			fireEvent.click(item);
+			await act(() => vi.advanceTimersByTimeAsync(500));
+			const graph = save.mock.lastCall?.[0];
+			expect(graph.nodes).toHaveLength(3);
+			expect(graph.edges).toEqual([
+				expect.objectContaining(
+					reverse
+						? {
+								source: graph.nodes[2].id,
+								target: "target",
+								targetHandle: "in",
+							}
+						: { source: "source", sourceHandle: "out", target: graph.nodes[2].id },
+				),
+			]);
+			expect(screen.queryByLabelText("待连接预览")).not.toBeInTheDocument();
+			fireEvent.click(screen.getByRole("button", { name: "撤销" }));
+			await act(() => vi.advanceTimersByTimeAsync(500));
+			expect(save.mock.lastCall?.[0].nodes).toHaveLength(2);
+			expect(save.mock.lastCall?.[0].edges).toHaveLength(0);
+		},
+	);
+	it("cancels a pending connection without saving and ignores drops outside the pane or on valid handles", () => {
+		const save = vi.fn().mockResolvedValue(undefined);
+		render(<WorkflowCanvasEditor workflow={workflow} onUpdate={save} />);
+		const pane = screen.getByTestId("flow-pane");
+		const hitTest = vi.fn().mockReturnValue(pane);
+		Object.defineProperty(document, "elementFromPoint", { configurable: true, value: hitTest });
+		fireEvent.mouseUp(pane, { clientX: 500, clientY: 300 });
+		fireEvent.keyDown(screen.getByLabelText("工作流画布"), { key: "Escape" });
+		expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+		expect(screen.queryByLabelText("待连接预览")).not.toBeInTheDocument();
+		fireEvent.mouseUp(pane, { clientX: 500, clientY: 300 });
+		fireEvent.pointerDown(pane);
+		expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+		fireEvent.mouseUp(pane, { ctrlKey: true });
+		expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+		hitTest.mockReturnValue(document.body);
+		fireEvent.mouseUp(pane);
+		expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+		expect(save).not.toHaveBeenCalled();
+	});
 	it("restores a removed node and its connection with undo, then reapplies with redo", async () => {
 		vi.useFakeTimers();
 		const save = vi.fn().mockResolvedValue(undefined);

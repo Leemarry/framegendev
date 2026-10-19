@@ -1,4 +1,4 @@
-import { createContext, useContext, useRef, useState } from "react";
+import { createContext, lazy, Suspense, useContext, useRef, useState } from "react";
 import { MarkdownHybridEditor as TextEditor } from "@/domains/documents/components/MarkdownHybridEditor";
 import {
 	Handle,
@@ -27,6 +27,8 @@ import { resolveWorkflowOutput } from "../../lib/workflow-node-output";
 import { WorkflowAudioEditor } from "./WorkflowAudioEditor";
 import { WorkflowAVTools, type AVAction } from "./WorkflowAVTools";
 import { WorkflowMediaTools, type MediaTool } from "./WorkflowMediaTools";
+import { WorkflowImageTools } from "./WorkflowImageTools";
+import { workflowImageToolLabels, type WorkflowImageTool } from "../../lib/workflow-image-tools";
 import type { WorkflowNode, WorkflowGraph } from "../../lib/workflow-schema-v4";
 import { Button } from "@/shared/components/ui/button";
 import { Input } from "@/shared/components/ui/input";
@@ -36,6 +38,13 @@ import { uploadMediaAsset, type MediaAsset } from "@/domains/workspace/api/media
 import { apiResourceURL } from "@/shared/lib/api-base";
 import { cn } from "@/shared/lib/utils";
 import { useToast } from "@/hooks/useToast";
+
+const WorkflowDirector3D = lazy(() =>
+	import("./WorkflowDirector3D").then((module) => ({ default: module.WorkflowDirector3D })),
+);
+const WorkflowPanorama = lazy(() =>
+	import("./WorkflowPanorama").then((module) => ({ default: module.WorkflowPanorama })),
+);
 
 export type CanvasNode = Node<{ node: WorkflowNode }>;
 export const NodeConfigContext = createContext<{
@@ -49,6 +58,13 @@ export const NodeConfigContext = createContext<{
 	graph: WorkflowGraph;
 	disconnect: (id: string) => void;
 	projectId: string;
+	documentId?: string;
+	workflowId?: string;
+	addImageTool?: (
+		sourceId: string,
+		config: NonNullable<WorkflowNode["data"]["config"]>,
+		label: string,
+	) => void;
 	insertAssets: (assets: MediaAsset[], position: { x: number; y: number }, nodeId?: string) => void;
 	/** Opens Toonflow's 「保存到素材库」 dialog for this node's outputs. */
 	saveToLibrary?: (id: string) => void;
@@ -88,6 +104,9 @@ export function WorkflowNodeView({ data, selected }: NodeProps<CanvasNode>) {
 		graph,
 		disconnect,
 		projectId,
+		documentId,
+		workflowId,
+		addImageTool,
 		insertAssets,
 		saveToLibrary,
 	} = useContext(NodeConfigContext)!;
@@ -98,6 +117,9 @@ export function WorkflowNodeView({ data, selected }: NodeProps<CanvasNode>) {
 	const [promptExpanded, setPromptExpanded] = useState(false);
 	const [mediaTool, setMediaTool] = useState<MediaTool | null>(null);
 	const [audioEditing, setAudioEditing] = useState(false);
+	const [directorOpen, setDirectorOpen] = useState(false);
+	const [imageTool, setImageTool] = useState<WorkflowImageTool | null>(null);
+	const [panoramaOpen, setPanoramaOpen] = useState(false);
 	const [avAction, setAVAction] = useState<AVAction | null>(null);
 	const [busy, setBusy] = useState(false);
 	const [revision, setRevision] = useState(0);
@@ -122,7 +144,9 @@ export function WorkflowNodeView({ data, selected }: NodeProps<CanvasNode>) {
 		.map((edge) => ({ edge, source: graph.nodes.find((item) => item.id === edge.source) }));
 	const setPrompt = (value: string) =>
 		update(node.id, {
-			config: isText ? config : { ...config, prompt: value },
+			// Text-node editing is also the source used by its generation request.
+			// Keep the rendered output and the persisted prompt in sync.
+			config: { ...config, prompt: value },
 			...(isText
 				? {
 						outputs: {
@@ -261,6 +285,15 @@ export function WorkflowNodeView({ data, selected }: NodeProps<CanvasNode>) {
 				)}
 				{output?.dataType === "IMAGE" && (
 					<>
+						<Button size="sm" variant="ghost" onClick={() => setPanoramaOpen(true)}>
+							全景取景
+						</Button>
+						{addImageTool &&
+							(Object.keys(workflowImageToolLabels) as WorkflowImageTool[]).map((mode) => (
+								<Button key={mode} size="sm" variant="ghost" onClick={() => setImageTool(mode)}>
+									{workflowImageToolLabels[mode]}
+								</Button>
+							))}
 						<Button size="sm" variant="ghost" onClick={() => setMediaTool("mark")}>
 							标记
 						</Button>
@@ -428,7 +461,16 @@ export function WorkflowNodeView({ data, selected }: NodeProps<CanvasNode>) {
 								上传或选择素材
 							</Button>
 						)}
-						{node.type === "director3D" && <span className="text-xs">3D 导演台【待接入】</span>}
+						{node.type === "director3D" && (
+							<Button
+								className="nodrag nopan"
+								size="sm"
+								variant="outline"
+								onClick={() => setDirectorOpen(true)}
+							>
+								打开导演台
+							</Button>
+						)}
 					</div>
 				)}
 				{node.data.status === "generating" && (
@@ -584,6 +626,22 @@ export function WorkflowNodeView({ data, selected }: NodeProps<CanvasNode>) {
 					</div>
 				</div>
 			)}
+			{directorOpen && (
+				<Suspense fallback={<p role="status">加载导演台…</p>}>
+					<WorkflowDirector3D
+						node={node}
+						graph={graph}
+						projectId={projectId}
+						documentId={documentId ?? ""}
+						workflowId={workflowId ?? node.id}
+						onChange={(config) => update(node.id, { config })}
+						onClose={() => setDirectorOpen(false)}
+						onAssets={(assets) =>
+							insertAssets(assets, { x: node.position.x + 300, y: node.position.y })
+						}
+					/>
+				</Suspense>
+			)}
 			{preview && (
 				<GenerationModalShell
 					open
@@ -650,6 +708,30 @@ export function WorkflowNodeView({ data, selected }: NodeProps<CanvasNode>) {
 					onAsset={(asset) =>
 						insertAssets([asset], { x: node.position.x + 300, y: node.position.y })
 					}
+				/>
+			)}
+			{panoramaOpen && mediaURL && (
+				<Suspense fallback={<p role="status">加载全景…</p>}>
+					<WorkflowPanorama
+						src={mediaURL}
+						label={nodeLabel(node)}
+						projectId={projectId}
+						onClose={() => setPanoramaOpen(false)}
+						onAssets={(assets) =>
+							insertAssets(assets, { x: node.position.x + 300, y: node.position.y })
+						}
+					/>
+				</Suspense>
+			)}
+			{imageTool && mediaURL && typeof output?.value === "string" && addImageTool && (
+				<WorkflowImageTools
+					mode={imageTool}
+					src={mediaURL}
+					original={output.value}
+					label={nodeLabel(node)}
+					projectId={projectId}
+					onClose={() => setImageTool(null)}
+					onCreate={(config, label) => addImageTool(node.id, config, label)}
 				/>
 			)}
 			{mediaTool && mediaURL && (

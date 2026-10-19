@@ -1,0 +1,24 @@
+/* The global media reset constrains svg to max-width:100%. ReactFlow's edge
+   wrapper is intentionally zero-sized, so that reset collapses every edge SVG. */
+.workflow-canvas-flow .react-flow__edges > svg {
+	max-width: none;
+	overflow: visible;
+}
+
+.workflow-canvas-flow svg.react-flow__connectionline {
+	max-width: none;
+	height: 100%;
+}
+
+.workflow-canvas-flow .react-flow__edge-path,
+.workflow-canvas-flow .react-flow__connection-path {
+	stroke: var(--muted-foreground);
+	stroke-width: 2;
+	vector-effect: non-scaling-stroke;
+}
+
+.workflow-canvas-flow .react-flow__edge.selected .react-flow__edge-path,
+.workflow-canvas-flow .workflow-edge-active .react-flow__edge-path,
+.workflow-canvas-flow .react-flow__connection-path {
+	stroke: var(--primary);
+}

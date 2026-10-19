@@ -5,6 +5,7 @@ import type {
 } from "../api/generation";
 import type { WorkflowGraph, WorkflowNode } from "./workflow-schema-v4";
 import { resolveWorkflowOutput } from "./workflow-node-output";
+import { readImageToolConfig } from "./workflow-image-tools";
 
 /** Resolve the configured catalog route and connected values before sending a real request. */
 export function workflowNodeRequest(
@@ -53,6 +54,16 @@ export function workflowNodeRequest(
 		.trim();
 	if (!prompt) throw new Error("请输入提示词或连接文本节点");
 	const media = references.filter(({ output }) => !["TEXT", "STRING"].includes(output.dataType));
+	const imageTool = readImageToolConfig(node.data.config?.params?.imageTool);
+	if (imageTool?.mode === "inpaint") {
+		if (
+			media.length !== 1 ||
+			media[0].output.dataType !== "IMAGE" ||
+			media[0].output.value !== imageTool.original
+		)
+			throw new Error("重绘原图连接已变化，请重新涂抹创建重绘节点");
+		media.push({ output: { dataType: "IMAGE", value: imageTool.guide }, assetId: undefined });
+	}
 	if (kind === "audio" && media.length > 1) throw new Error("音频生成只能引用一份图片或音频");
 	if (media.length && !(route ?? model)!.supportsReferenceUrls)
 		throw new Error("当前模型不支持引用素材");
@@ -65,6 +76,7 @@ export function workflowNodeRequest(
 	);
 	Object.assign(params, node.data.config?.params);
 	delete params.assetId;
+	delete params.imageTool;
 	for (const param of route?.params ?? model?.params ?? [])
 		if (param.required && (params[param.name] === undefined || params[param.name] === ""))
 			throw new Error(`请配置${param.label}`);

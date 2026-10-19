@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { workflowNodeRequest, workflowNodeResult } from "./workflow-node-generation";
 import { emptyWorkflowGraphV4, getDefaultHandles, type WorkflowNode } from "./workflow-schema-v4";
 import type { GenerationModelsResponse, GenerationMessageResponse } from "../api/generation";
+import { defaultImageToolSettings } from "./workflow-image-tools";
 
 const node: WorkflowNode = {
 	id: "generate",
@@ -47,6 +48,57 @@ const response: GenerationMessageResponse = {
 };
 
 describe("workflow node generation", () => {
+	it("sends the inpaint original then guide and rejects changed or ambiguous image inputs", () => {
+		const source: WorkflowNode = {
+			id: "reference",
+			type: "imageNode",
+			position: { x: 0, y: 0 },
+			data: {
+				label: "original",
+				handles: getDefaultHandles("imageNode"),
+				outputs: { output: { dataType: "IMAGE", value: "/original.png" } },
+			},
+		};
+		const generator: WorkflowNode = {
+			...node,
+			data: {
+				...node.data,
+				config: {
+					...node.data.config,
+					params: {
+						imageTool: {
+							mode: "inpaint",
+							original: "/original.png",
+							guide: "/guide.png",
+							mask: "/mask.png",
+							settings: defaultImageToolSettings(),
+						},
+					},
+				},
+			},
+		};
+		const graph = {
+			...emptyWorkflowGraphV4(),
+			nodes: [source, generator],
+			edges: [
+				{
+					id: "ref",
+					source: source.id,
+					sourceHandle: "output",
+					target: generator.id,
+					targetHandle: "in",
+				},
+			],
+		};
+		const request = workflowNodeRequest(graph, generator, catalog, scope);
+		expect(request.referenceUrls).toEqual(["/original.png", "/guide.png"]);
+		expect(request.params).not.toHaveProperty("imageTool");
+		graph.edges.push({ ...graph.edges[0], id: "extra" });
+		expect(() => workflowNodeRequest(graph, generator, catalog, scope)).toThrow("原图连接已变化");
+		graph.edges.pop();
+		source.data.outputs!.output.value = "/new-candidate.png";
+		expect(() => workflowNodeRequest(graph, generator, catalog, scope)).toThrow("原图连接已变化");
+	});
 	it("passes upstream media and asset identity through an intermediate media node", () => {
 		const producer: WorkflowNode = {
 			...node,
@@ -121,6 +173,43 @@ describe("workflow node generation", () => {
 		expect(request.params).not.toHaveProperty("assetId");
 		delete text.data.outputs;
 		expect(() => workflowNodeRequest(graph, node, catalog, scope)).toThrow("还没有输出");
+	});
+	it("uses a text node's persisted prompt when it has no connected text", () => {
+		const textNode: WorkflowNode = {
+			id: "text-generator",
+			type: "textNode",
+			position: { x: 0, y: 0 },
+			data: {
+				label: "文本",
+				handles: getDefaultHandles("textNode"),
+				config: { modelId: "configured-text", prompt: "编辑后的正文" },
+			},
+		};
+		const textCatalog = {
+			...catalog,
+			models: [
+				...catalog.models,
+				{
+					id: "configured-text",
+					kind: "text" as const,
+					provider: "local",
+					model: "text-model",
+					label: "Text",
+					adapter: "local",
+					docUrl: "",
+					async: false,
+					supportsReferenceUrls: false,
+					params: [],
+				},
+			],
+		};
+		const request = workflowNodeRequest(
+			{ ...emptyWorkflowGraphV4(), nodes: [textNode] },
+			textNode,
+			textCatalog,
+			scope,
+		);
+		expect(request.prompt).toBe("编辑后的正文");
 	});
 	it("keeps queued results pending and stores every real candidate on completion", () => {
 		expect(workflowNodeResult(node, { ...response, status: "submitted" })).toEqual({
