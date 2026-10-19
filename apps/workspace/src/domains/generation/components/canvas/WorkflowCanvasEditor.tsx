@@ -516,6 +516,16 @@ function WorkflowCanvasEditorInner({ workflow, onUpdate }: WorkflowCanvasEditorP
 			? canvasPosition({ clientX: rect.left + rect.width / 2, clientY: rect.top + rect.height / 2 })
 			: { x: 0, y: 0 };
 	};
+	/** Node-picker menu state anchored at the middle of the canvas (Tab shortcut). */
+	const centerPositionMenu = () => {
+		const rect = canvasRef.current?.getBoundingClientRect();
+		return {
+			x: (rect?.width ?? 0) / 2 - 100,
+			y: (rect?.height ?? 0) / 2 - 120,
+			position: centerPosition(),
+			mode: "nodes" as const,
+		};
+	};
 	const paste = (position = centerPosition()) => {
 		if (!clipboard.current) return;
 		applyGraph(pasteWorkflowNodes(graphRef.current, clipboard.current, position), "粘贴节点");
@@ -888,6 +898,19 @@ function WorkflowCanvasEditorInner({ workflow, onUpdate }: WorkflowCanvasEditorP
 						event.target.closest("input,textarea,select,[contenteditable=true]")
 					)
 						return;
+					// Toonflow's addNode shortcut: Tab opens the node picker at the pointer.
+					if (event.key === "Tab") {
+						event.preventDefault();
+						setContextMenu(centerPositionMenu());
+						return;
+					}
+					if (event.key === "Delete" || event.key === "Backspace") {
+						if (selection().nodes.length) {
+							event.preventDefault();
+							removeSelection();
+						}
+						return;
+					}
 					if (
 						event.key === "Escape" &&
 						(contextMenu || edgeMenu || helpOpen || libraryOpen || zoomOpen || searchOpen)
@@ -904,6 +927,21 @@ function WorkflowCanvasEditorInner({ workflow, onUpdate }: WorkflowCanvasEditorP
 					}
 					if (!(event.ctrlKey || event.metaKey)) return;
 					const key = event.key.toLowerCase();
+					if (event.ctrlKey || event.metaKey) {
+						// Toonflow's zoomIn / zoomOut / fitView shortcuts.
+						if (event.key === "=" || event.key === "+") {
+							event.preventDefault();
+							void flowRef.current?.zoomIn({ duration: 150 });
+						}
+						if (event.key === "-") {
+							event.preventDefault();
+							void flowRef.current?.zoomOut({ duration: 150 });
+						}
+						if (event.key === "0") {
+							event.preventDefault();
+							void flowRef.current?.fitView({ padding: 0.2, duration: 300 });
+						}
+					}
 					if (key === "g") {
 						event.preventDefault();
 						if (event.shiftKey) ungroupSelection();
@@ -1374,8 +1412,9 @@ function WorkflowCanvasEditorInner({ workflow, onUpdate }: WorkflowCanvasEditorP
 								<X className="size-4" />
 							</button>
 						</div>
-						<p>双击空白处：添加节点；右键：操作菜单。</p>
+						<p>双击空白处：添加节点；Tab：在画布中间添加节点；右键：操作菜单。</p>
 						<p>左键拖动空白处框选；中键 / 右键或空格拖动画布；滚轮平移，Ctrl / ⌘ + 滚轮缩放。</p>
+						<p>Ctrl / ⌘ + =、-、0：放大、缩小、适应视图。</p>
 						<p>拖动端口连接；点击连线弹出「断开连接」，移开即关闭。</p>
 						<p>按住 Alt 拖动节点：复制节点；Alt + Ctrl（⌥⌘）：连副本一起复制连线。</p>
 						<p>Ctrl / ⌘ + C、V、D：复制、粘贴、创建副本。</p>

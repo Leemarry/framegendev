@@ -168,4 +168,19 @@ describe("workflow graph persistence", () => {
 		expect(save.mock.lastCall?.[0].edges).toHaveLength(1);
 		expect(screen.getByText("已保存")).toBeInTheDocument();
 	});
+	it("opens the node picker on Tab and removes the selection on Backspace", async () => {
+		vi.useFakeTimers();
+		const save = vi.fn().mockResolvedValue(undefined);
+		render(<WorkflowCanvasEditor workflow={workflow} onUpdate={save} />);
+		const canvas = screen.getByLabelText("工作流画布");
+		fireEvent.keyDown(canvas, { key: "Tab" });
+		expect(screen.getByRole("menu", { name: "画布操作" })).toBeInTheDocument();
+		expect(screen.getByRole("menuitem", { name: "文本" })).toBeInTheDocument();
+		fireEvent.click(screen.getByText("选中节点"));
+		fireEvent.keyDown(canvas, { key: "Backspace" });
+		await act(() => vi.advanceTimersByTimeAsync(500));
+		expect(save.mock.lastCall?.[0].nodes.map((node: { id: string }) => node.id)).toEqual([
+			"target",
+		]);
+	});
 });
