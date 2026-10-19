@@ -277,6 +277,7 @@ All three must pass before declaring a change complete.
 - AI 读文档按需：先读本文件和 GAP.md 中当前模块，需要细节再打开对应主题文档的相关章节，不整目录通读。
 - 过期文档在文首加一行「已过期，仅供参考」并指明以什么为准，不要删除、不要重写：`CODEX-HANDOFF.md`、`DEEPSEEK.md`、`packages/*/CLAUDE.md`、`docs/parity` 中 2026-10-18 的旧分析已按此处理。`packages/*/CLAUDE.md` 是脚手架模板残留，不描述本项目，不要按它建目录或加版本约束。
 - 工作方式：按模块开发 → 对照官方源码/截图 → 跑 lint/format/build 和相关测试 → 明确路径提交 → 下一模块。不做冗长验收记录。
+- 画布节点架构（用户 2026-10-19 明确的约定，改画布前必读）：文本/图片/视频/音频/图片生成/视频生成/音频生成/3D 导演台本质是**同一个节点**，共用 `WorkflowNodeView`，不要为节点类型另写组件。节点的功能由其**输出类型**决定（能力表 `lib/workflow-node-capabilities.ts`）：「截取首帧/尾帧」只在视频输出上出现，「替换图片」只在图片节点上出现，「保存到素材库」所有节点都有。新增特殊节点 = 在能力表加一行，不是加渲染分支。首尾帧机制见 `lib/workflow-video-frames.ts`：引用图片按顺序映射为首帧/尾帧，生成模式随引用数量自动切换。
 - 开发约定见 `docs/dev/frontend`、`docs/dev/backend`。依赖版本错位要对齐版本重装，不加 shim/alias 绕过。
 
 ## DeepSeek Harness 辅助开发

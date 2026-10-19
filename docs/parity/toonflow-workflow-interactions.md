@@ -70,3 +70,26 @@
 连线不可见的根因是全局媒体 reset 的 svg max-width:100% 把 ReactFlow 零宽边容器中的 SVG 压成 0 宽；`workflow-canvas.css` 局部解除限制并设 2px 主题线条。已在独立 headless Edge 实测已有连线、鼠标拖线、松手菜单和待连接虚线。图片导出实际入库，0.5 秒人偶动画导出 MP4 后浏览器解码为 1280×720、0.533 秒。短动画显式 requestFrame 后再停止编码；可见画布清理不能 forceContextLoss，否则 StrictMode 再挂载会失败。测试数据放独立 Director isolated QA 工作流。
 
 本轮继续补齐：局部重绘会保存原图、蒙版和红色引导图，生成完成后只合成蒙版区域并把真实 PNG 入库；打光、多角度、球形/柱形全景都创建真实图片生成节点，不能在未生成时伪造结果。全景取景器支持 1/4/12 张导出并创建图片节点。音频剪辑支持 WAV 或 AAC(M4A)，AAC 和 0.1–4 倍变速经现有 FFmpeg 处理后再入库。导演台选中后续关键帧编辑姿势、相机和 FOV 会回写当前帧，右键拖动平移不会误录，缺失人偶关节在采样时恢复默认姿势。
+
+## 2026-10-19：视频节点属性与首尾帧（源码对照 Toonflow `videoGenerationNode`）
+
+来源：`E:\Amireux\Music\AI漫剧\toonflowLocal\packages\nodes\videoGenerationNode`（`src/index.vue`、`src/components/generationSettings.vue`、`videoPlayer.vue`）。
+
+**节点构成**：视频生成节点 = 生成参数（对应 Toonflow `generationSettings.vue`）+ 引用栏 + 提示词。属性面板由真实模型目录驱动，不是硬编码列表。
+
+| 属性 | 实现 | 说明 |
+| --- | --- | --- |
+| 生成模式 | `videoMode` 参数 + 下拉 | 文生视频 / 单图参考 / 首尾帧必填 / 尾帧可选 / 首帧可选 / 混合参考 |
+| 时长、分辨率 | 路由声明能力 | 换模型后选项重算；本项目读 `GenerationRoute.params` |
+| 比例 | 按钮组 + 比例形状预览 | 来自 `aspectRatio`（Volcengine 用 `ratio`）的参数选项 |
+| 生成音频 | 布尔开关 | 仅当路由声明 `generateAudio` 时出现 |
+| 首帧 / 尾帧 | **由引用图片顺序推导，不单独上传** | 见下 |
+
+**首尾帧机制**（`apps/workspace/src/domains/generation/lib/workflow-video-frames.ts`）：Toonflow 没有独立的首尾帧输入框，连线到节点的图片按顺序映射。`startFrameOptional` 只有一张图时该图作尾帧，两张时按序作首尾；其他帧模式第 0 张是首帧、第 1 张是尾帧。模式随引用数量自动切换（0 图文生视频、1 图单图参考、2 图首尾帧），切换结果写回 `videoMode`，避免界面显示与实际请求不一致。生成请求里引用 URL 按首帧→尾帧→其余排序（Volcengine 每张图都标 `reference_image`，顺序是唯一信号）。
+
+**截帧**：视频节点工具栏提供「截取首帧 / 截取尾帧 / 截取当前帧」，均生成新的图片节点。首尾帧在独立 `<video>` 元素中解码，不改变可见播放器进度；尾帧定位到 `duration - 0.001`，因为 seek 到精确时长可能落在最后一帧之后。
+
+**放大取任意帧**：放大预览（`WorkflowVideoFramePicker`）带进度条、逐帧步进（按 1/30 秒栅格）、首帧/尾帧跳转和秒数直达，可把当前帧导出为新的图片节点。放大按钮此前只在节点有输出时可用，这是合理逻辑（没有视频无法取帧），不是缺陷。
+
+**节点能力约定**（用户 2026-10-19 明确要求，已同步写入 `AGENTS.md`）：所有节点共用同一组件 `WorkflowNodeView`，功能由输出类型决定，能力表在 `lib/workflow-node-capabilities.ts`。新增特殊节点只加一行配置，不加渲染分支。
+
