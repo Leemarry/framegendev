@@ -356,6 +356,7 @@ func registerProjectRoutes(projectRoutes *gin.RouterGroup, handlers Handlers) {
 	projectRoutes.DELETE("/asset-library-folders/:folderId", handlers.MediaAssets.HandleDeleteProjectLibraryFolder)
 	projectRoutes.PATCH("/asset-library-folders/:folderId", handlers.MediaAssets.HandleReparentProjectLibraryFolder)
 	projectRoutes.POST("/media-assets", handlers.MediaAssets.HandleUploadProjectMediaAsset)
+	projectRoutes.POST("/media-assets/:assetId/process", handlers.MediaAssets.HandleProcessMediaAsset)
 	projectRoutes.POST("/media-assets/scan", handlers.MediaAssets.HandleScanProjectMediaAssets)
 	projectRoutes.GET("/media-assets/:assetId/content", handlers.MediaAssets.HandleProjectMediaAssetContent)
 	projectRoutes.GET("/media-assets/:assetId/poster", handlers.MediaAssets.HandleProjectMediaAssetPoster)

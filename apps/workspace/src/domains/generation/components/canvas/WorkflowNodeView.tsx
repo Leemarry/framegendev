@@ -24,6 +24,7 @@ import {
 } from "lucide-react";
 import { WorkflowNodeSettings } from "./WorkflowNodeSettings";
 import { WorkflowAudioEditor } from "./WorkflowAudioEditor";
+import { WorkflowAVTools, type AVAction } from "./WorkflowAVTools";
 import { WorkflowMediaTools, type MediaTool } from "./WorkflowMediaTools";
 import type { WorkflowNode, WorkflowGraph } from "../../lib/workflow-schema-v4";
 import { Button } from "@/shared/components/ui/button";
@@ -93,6 +94,7 @@ export function WorkflowNodeView({ data, selected }: NodeProps<CanvasNode>) {
 	const [promptExpanded, setPromptExpanded] = useState(false);
 	const [mediaTool, setMediaTool] = useState<MediaTool | null>(null);
 	const [audioEditing, setAudioEditing] = useState(false);
+	const [avAction, setAVAction] = useState<AVAction | null>(null);
 	const [busy, setBusy] = useState(false);
 	const [revision, setRevision] = useState(0);
 	const videoRef = useRef<HTMLVideoElement>(null);
@@ -269,14 +271,30 @@ export function WorkflowNodeView({ data, selected }: NodeProps<CanvasNode>) {
 					</>
 				)}
 				{output?.dataType === "VIDEO" && (
-					<Button size="sm" variant="ghost" disabled={busy} onClick={() => void snapshot()}>
-						截取当前帧
-					</Button>
+					<>
+						<Button size="sm" variant="ghost" onClick={() => setAVAction("trim")}>
+							截取片段
+						</Button>
+						<Button size="sm" variant="ghost" onClick={() => setAVAction("extractAudio")}>
+							提取音轨
+						</Button>
+						<Button size="sm" variant="ghost" onClick={() => setAVAction("separate")}>
+							分离音视频
+						</Button>
+						<Button size="sm" variant="ghost" disabled={busy} onClick={() => void snapshot()}>
+							截取当前帧
+						</Button>
+					</>
 				)}
 				{output?.dataType === "AUDIO" && (
-					<Button size="sm" variant="ghost" onClick={() => setAudioEditing(true)}>
-						剪辑音频
-					</Button>
+					<>
+						<Button size="sm" variant="ghost" onClick={() => setAVAction("speed")}>
+							保持音高变速
+						</Button>
+						<Button size="sm" variant="ghost" onClick={() => setAudioEditing(true)}>
+							剪辑音频
+						</Button>
+					</>
 				)}
 				{isMedia && (
 					<Button size="sm" variant="ghost" onClick={() => pickMedia(node.id)}>
@@ -607,6 +625,19 @@ export function WorkflowNodeView({ data, selected }: NodeProps<CanvasNode>) {
 						}
 					/>
 				</GenerationModalShell>
+			)}
+			{avAction && mediaURL && (
+				<WorkflowAVTools
+					action={avAction}
+					src={mediaURL}
+					assetId={typeof config.params?.assetId === "string" ? config.params.assetId : undefined}
+					label={nodeLabel(node)}
+					projectId={projectId}
+					onClose={() => setAVAction(null)}
+					onAssets={(assets) =>
+						insertAssets(assets, { x: node.position.x + 300, y: node.position.y })
+					}
+				/>
 			)}
 			{audioEditing && mediaURL && (
 				<WorkflowAudioEditor
