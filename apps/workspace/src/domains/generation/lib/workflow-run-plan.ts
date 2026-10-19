@@ -1,10 +1,17 @@
+import { getNodeCapability } from "./workflow-node-capabilities";
 import { validateConnection } from "./node-connection";
 import { resolveWorkflowOutput, withMediaInputs } from "./workflow-node-output";
 import type { WorkflowGraph, WorkflowNode } from "./workflow-schema-v4";
 
-export const isWorkflowGenerator = (node: WorkflowNode) =>
-	["imageGeneration", "videoGeneration", "audioGeneration"].includes(node.type) ||
-	(node.type === "textNode" && !!node.data.config?.modelId);
+/**
+ * 是否参与生成：有生成参数种类的节点才是生成器。
+ * 文本节点还需要先选定模型才计入，媒体生成节点本身即为生成器。
+ */
+export const isWorkflowGenerator = (node: WorkflowNode) => {
+	const kind = getNodeCapability(node.type).settingsKind;
+	if (!kind) return false;
+	return kind === "text" ? !!node.data.config?.modelId : true;
+};
 
 /** Build a dependency order and reject missing inputs before submitting any paid task. */
 export function workflowRunPlan(graph: WorkflowGraph): string[] {

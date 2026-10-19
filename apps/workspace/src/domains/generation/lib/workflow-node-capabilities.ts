@@ -111,6 +111,11 @@ export interface NodeCapability {
 	panelOwnedParams?: readonly string[];
 	/** 该节点可用的工具，按显示顺序；会再按输出种类过滤。 */
 	tools: readonly NodeToolId[];
+	/**
+	 * 这些类型的引用在该节点上最多只能连一条。
+	 * 用于「音频生成只能引用一份图片或音频」这类按节点不同的连线约束。
+	 */
+	singleReferenceOf?: readonly NodeDataType[];
 	/** 放大预览时是否显示取帧器。 */
 	framePicker?: boolean;
 	/** 选中时是否展开提示词/参数面板。 */
@@ -147,6 +152,7 @@ export const nodeCapabilities: Record<string, NodeCapability> = {
 			{ id: "output", type: "source", dataType: "TEXT", label: "文本" },
 		],
 		textual: true,
+		settingsKind: "text",
 		expandedPanel: true,
 		tools: ["editText"],
 	},
@@ -261,6 +267,7 @@ export const nodeCapabilities: Record<string, NodeCapability> = {
 			{ id: "audio", type: "source", dataType: "AUDIO", label: "生成音频" },
 		],
 		settingsKind: "audio",
+		singleReferenceOf: ["IMAGE", "AUDIO"],
 		expandedPanel: true,
 		wide: true,
 		tools: ["speed", "audioEditor"],

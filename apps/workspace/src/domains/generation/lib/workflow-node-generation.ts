@@ -4,6 +4,7 @@ import type {
 	GenerationModelsResponse,
 } from "../api/generation";
 import type { WorkflowGraph, WorkflowNode } from "./workflow-schema-v4";
+import { getNodeCapability } from "./workflow-node-capabilities";
 import { resolveWorkflowOutput } from "./workflow-node-output";
 import { readImageToolConfig } from "./workflow-image-tools";
 import {
@@ -20,16 +21,8 @@ export function workflowNodeRequest(
 	catalog: GenerationModelsResponse,
 	scope: { projectId: string; documentId: string; workflowId: string },
 ): GenerationMessageRequest {
-	const kind =
-		node.type === "imageGeneration"
-			? "image"
-			: node.type === "videoGeneration"
-				? "video"
-				: node.type === "audioGeneration"
-					? "audio"
-					: node.type === "textNode"
-						? "text"
-						: undefined;
+	// 生成种类由能力表声明，不在这里重复一份类型到种类的映射。
+	const kind = getNodeCapability(node.type).settingsKind;
 	if (!kind) throw new Error("该节点不支持生成");
 	const id = node.data.config?.modelId;
 	if (!id) throw new Error("请先选择生成模型");
@@ -129,7 +122,7 @@ export function workflowNodeResult(
 		};
 	if (["submitted", "queued", "pending", "running", "processing"].includes(result.status))
 		return { status: "generating", taskId: result.id };
-	if (node.type === "textNode" && result.text?.trim()) {
+	if (getNodeCapability(node.type).textual && result.text?.trim()) {
 		const handle = node.data.handles.find((item) => item.type === "source");
 		return {
 			status: "succeeded",

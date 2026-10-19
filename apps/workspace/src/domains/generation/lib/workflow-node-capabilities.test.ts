@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
 	getNodeCapability,
 	nodeCapabilities,
+	nodeMediaKindOf,
 	nodeOutputKindOfDataType,
 	resolveNodeCapabilities,
 } from "./workflow-node-capabilities";
@@ -126,5 +127,51 @@ describe("resolveNodeCapabilities", () => {
 		const special = resolveNodeCapabilities({ type: "futureSpecialNode", outputKind: "audio" });
 		expect(special.tools).toEqual([]);
 		expect(special.common.saveToLibrary).toBe(true);
+	});
+});
+
+describe("nodeMediaKindOf", () => {
+	it("picks the asset kind from the declared ports", () => {
+		expect(nodeMediaKindOf("imageNode")).toBe("image");
+		expect(nodeMediaKindOf("videoNode")).toBe("video");
+		expect(nodeMediaKindOf("audioNode")).toBe("audio");
+	});
+
+	it("follows the produced kind for generators", () => {
+		expect(nodeMediaKindOf("imageGeneration")).toBe("image");
+		expect(nodeMediaKindOf("videoGeneration")).toBe("video");
+		expect(nodeMediaKindOf("audioGeneration")).toBe("audio");
+	});
+});
+
+describe("generation and connection declarations", () => {
+	it("marks exactly the generating nodes with a settings kind", () => {
+		const generators = Object.values(nodeCapabilities)
+			.filter((item) => item.settingsKind)
+			.map((item) => item.type)
+			.sort();
+		expect(generators).toEqual([
+			"audioGeneration",
+			"imageGeneration",
+			"textNode",
+			"videoGeneration",
+		]);
+	});
+
+	it("limits single references only where the model requires it", () => {
+		expect(getNodeCapability("audioGeneration").singleReferenceOf).toEqual(["IMAGE", "AUDIO"]);
+		expect(getNodeCapability("videoGeneration").singleReferenceOf).toBeUndefined();
+		expect(getNodeCapability("imageGeneration").singleReferenceOf).toBeUndefined();
+	});
+
+	it("keeps legacy nodes out of the creation menu but able to read old data", () => {
+		const legacy = Object.values(nodeCapabilities).filter((item) => item.legacy);
+		expect(legacy.map((item) => item.type).sort()).toEqual([
+			"imageInpaint",
+			"videoExtractAudio",
+			"videoExtractFrame",
+			"videoTrim",
+		]);
+		for (const item of legacy) expect(item.handles.length).toBeGreaterThan(0);
 	});
 });

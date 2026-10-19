@@ -1,3 +1,4 @@
+import { getNodeCapability } from "./workflow-node-capabilities";
 import type { NodeDataType, NodeHandle, WorkflowEdge, WorkflowNode } from "./workflow-schema-v4";
 
 /**
@@ -127,17 +128,23 @@ export const validateConnection = (
 		)
 	)
 		return { valid: false, reason: "连线已存在" };
+	const singleReferenceOf = getNodeCapability(targetNode.type).singleReferenceOf ?? [];
 	if (
-		targetNode.type === "audioGeneration" &&
-		sourceTypes.some((type) => type === "IMAGE" || type === "AUDIO") &&
+		singleReferenceOf.length &&
+		sourceTypes.some((type) => singleReferenceOf.includes(type)) &&
 		existingEdges.some(
 			(edge) =>
 				edge.target === targetNode.id &&
 				targetNode.data.handles.find((handle) => handle.id === edge.targetHandle)?.multiple &&
-				["IMAGE", "AUDIO"].includes(edge.dataType ?? ""),
+				singleReferenceOf.includes(edge.dataType as NodeDataType),
 		)
 	)
-		return { valid: false, reason: "音频生成只能引用一份图片或音频" };
+		return {
+			valid: false,
+			reason: `${getNodeCapability(targetNode.type).label}只能引用一份${singleReferenceOf
+				.map((type) => (type === "IMAGE" ? "图片" : "音频"))
+				.join("或")}`,
+		};
 	const targetPortOccupied =
 		!targetHandle.multiple &&
 		existingEdges.some(
