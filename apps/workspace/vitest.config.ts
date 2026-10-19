@@ -22,5 +22,9 @@ export default defineConfig({
 	test: {
 		environment: "jsdom",
 		setupFiles: ["./src/test/setup.ts"],
+		// 全量并行跑时单个测试文件的 CPU 争用很明显：重文件本身就要 3–11 秒。
+		// 默认 5 秒会让「只在全量并行时超时、单独跑却通过」的假失败反复出现。
+		testTimeout: 20000,
+		hookTimeout: 20000,
 	},
 });

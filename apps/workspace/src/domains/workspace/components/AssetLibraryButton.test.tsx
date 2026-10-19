@@ -180,6 +180,8 @@ describe("AssetLibraryButton", () => {
 	});
 
 	afterEach(() => {
+		// 兜底：任何一个测试忘了还原真实定时器，都会让后续测试的 waitFor 永远等不到检查。
+		vi.useRealTimers();
 		vi.clearAllMocks();
 		cleanup();
 	});
@@ -531,7 +533,6 @@ describe("AssetLibraryButton", () => {
 	});
 
 	it("autosaves metadata after debounce and resets on asset switch", async () => {
-		vi.useFakeTimers();
 		const asset = mediaAsset({ id: "media-a", filename: "global.png", note: "原备注" });
 		vi.mocked(getMediaAssets).mockResolvedValue({
 			assets: [asset, mediaAsset({ id: "media-b", filename: "other.png", note: "另一备注" })],
@@ -539,22 +540,27 @@ describe("AssetLibraryButton", () => {
 		vi.mocked(getSelectedGenerationAssets).mockResolvedValue({ assets: [] });
 		vi.mocked(updateMediaAssetMetadata).mockResolvedValue(asset);
 		renderAssetLibraryButton("/projects?projectId=project-a");
+		// 数据请求先在真实定时器下落地：`waitFor`/`findBy` 靠真实定时器轮询，
+		// 假定时器一旦提前装上，它们就永远等不到下一次检查。
 		fireEvent.click(screen.getByRole("button", { name: "打开素材库" }));
 		await screen.findByRole("dialog", { name: "项目素材库" });
 		fireEvent.click(await screen.findByRole("button", { name: "预览 global.png" }));
-		fireEvent.change(screen.getByLabelText("备注"), { target: { value: "新备注" } });
-		await vi.advanceTimersByTimeAsync(850);
-		await waitFor(() =>
+		// 只有防抖窗口需要假定时器，且必须在触发输入之前装上，否则定时器落在真实时钟上。
+		vi.useFakeTimers();
+		try {
+			fireEvent.change(screen.getByLabelText("备注"), { target: { value: "新备注" } });
+			await vi.advanceTimersByTimeAsync(850);
 			expect(updateMediaAssetMetadata).toHaveBeenCalledWith(
 				"media-a",
 				{ tags: [], note: "新备注", rating: 0 },
 				undefined,
-			),
-		);
+			);
+		} finally {
+			vi.useRealTimers();
+		}
 		fireEvent.change(screen.getByLabelText("备注"), { target: { value: "丢弃草稿" } });
 		fireEvent.click(screen.getByRole("button", { name: "预览 other.png" }));
 		expect(screen.getByLabelText("备注")).toHaveValue("另一备注");
-		vi.useRealTimers();
 	});
 
 	it("toggles a physical asset favorite through its owner scope", async () => {

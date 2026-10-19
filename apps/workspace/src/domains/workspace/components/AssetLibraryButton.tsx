@@ -1950,7 +1950,10 @@ const AssetLibraryPreview: React.FC<{
 	};
 
 	return (
-		<aside className="flex min-h-0 flex-col gap-3 overflow-y-auto border-t border-border bg-card p-4 lg:border-l lg:border-t-0">
+		<aside
+			aria-label="素材详情"
+			className="flex min-h-0 flex-col gap-3 overflow-y-auto border-t border-border bg-card p-4 lg:border-l lg:border-t-0"
+		>
 			<div className="flex shrink-0 items-center gap-1">
 				<Button
 					type="button"

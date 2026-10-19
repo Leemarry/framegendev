@@ -154,7 +154,7 @@ describe("project material library page", () => {
 			vi.mocked(getMediaAssets).mockResolvedValue(saved);
 			mount();
 			fireEvent.click(await screen.findByRole("button", { name: "预览 kept.png" }));
-			expect(await screen.findByRole("button", { name: "编辑元数据" })).toBeEnabled();
+			expect(await screen.findByRole("complementary", { name: "素材详情" })).toBeVisible();
 			const request =
 				failure === "media"
 					? getMediaAssets
@@ -164,7 +164,7 @@ describe("project material library page", () => {
 			vi.mocked(request).mockRejectedValueOnce(new Error("aggregate read unavailable"));
 			fireEvent.click(screen.getByRole("button", { name: "刷新素材" }));
 			expect(await screen.findByText(/素材库加载失败：aggregate read unavailable/)).toBeVisible();
-			expect(screen.queryByRole("button", { name: "编辑元数据" })).not.toBeInTheDocument();
+			expect(screen.queryByRole("complementary", { name: "素材详情" })).not.toBeInTheDocument();
 			expect(screen.queryByRole("button", { name: "删除" })).not.toBeInTheDocument();
 			expect(screen.queryByRole("button", { name: "预览 kept.png" })).not.toBeInTheDocument();
 			fireEvent.click(screen.getByRole("button", { name: "刷新素材" }));
@@ -214,7 +214,7 @@ describe("project material library page", () => {
 			document.querySelector("[data-asset-key]")?.parentElement?.style.gridTemplateColumns,
 		).toContain("250px");
 		fireEvent.click(screen.getByRole("button", { name: "显示素材详情" }));
-		expect(screen.getByRole("button", { name: "编辑元数据" })).toBeInTheDocument();
+		expect(screen.getByRole("complementary", { name: "素材详情" })).toBeInTheDocument();
 		fireEvent.click(screen.getByRole("button", { name: "隐藏素材详情" }));
 		expect(screen.queryByRole("button", { name: "编辑元数据" })).not.toBeInTheDocument();
 		const count = vi.mocked(getMediaAssets).mock.calls.length;
@@ -226,7 +226,7 @@ describe("project material library page", () => {
 			expect(vi.mocked(getWorkspaceDocuments).mock.calls.length).toBeGreaterThan(documentCount),
 		);
 		fireEvent.click(screen.getByRole("button", { name: "预览 A.png" }));
-		expect(screen.getByRole("button", { name: "编辑元数据" })).toBeInTheDocument();
+		expect(screen.getByRole("complementary", { name: "素材详情" })).toBeInTheDocument();
 	});
 	it("preserves the library and its document return state when opening settings", async () => {
 		const state = { assetReturnTo: "/projects?projectId=project-a&documentId=doc-a" };

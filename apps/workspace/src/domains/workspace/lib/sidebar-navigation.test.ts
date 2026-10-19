@@ -85,7 +85,12 @@ describe("sidebar navigation", () => {
 		expect(sidebarStackScreen("project-asset-library")).toBe("project");
 		expect(sidebarStackScreen("project-settings")).toBe("settings");
 		expect(sidebarStackScreen("generation-history")).toBe("studio-types");
-		expect(sidebarStackScreen("global-agent")).toBe("projects");
+		expect(sidebarStackScreen("asset-library")).toBe("projects");
 		expect(sidebarStackScreen("project")).toBe("project");
+	});
+
+	it("keeps a screen that has its own panel instead of falling back", () => {
+		expect(sidebarStackScreen("global-agent")).toBe("global-agent");
+		expect(sidebarStackScreen("global-agent-archive")).toBe("global-agent-archive");
 	});
 });
