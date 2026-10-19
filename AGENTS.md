@@ -298,6 +298,7 @@ All three must pass before declaring a change complete.
 - 视图里出现 `node.type === …` 判断就是违规，应改为查能力表。
 - 插件化按「注册表 → 声明式自定义节点 → 可执行包」三步走，不采用 toonflowLocal 的 UMD + 全局宿主方案。设计细节见 [Toonflow 画布交互](docs/parity/toonflow-workflow-interactions.md)「节点架构设计」一节。
 - 首尾帧机制见 `lib/workflow-video-frames.ts`：引用图片按顺序映射为首帧/尾帧，生成模式随引用数量自动切换。
+- 视图层与逻辑层已全部改为查能力表，画布内不再有 `node.type ===` 分支；改造过程、设计取舍、剩余项（NodeShell 抽取）和踩过的坑见 [画布节点架构交接](docs/dev/handoff-canvas-node-refactor.md)。
 - 开发约定见 `docs/dev/frontend`、`docs/dev/backend`。依赖版本错位要对齐版本重装，不加 shim/alias 绕过。
 
 ## DeepSeek Harness 辅助开发
