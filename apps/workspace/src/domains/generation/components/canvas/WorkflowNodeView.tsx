@@ -23,6 +23,7 @@ import {
 	RefreshCw,
 } from "lucide-react";
 import { WorkflowNodeSettings } from "./WorkflowNodeSettings";
+import { WorkflowAudioEditor } from "./WorkflowAudioEditor";
 import { WorkflowMediaTools, type MediaTool } from "./WorkflowMediaTools";
 import type { WorkflowNode, WorkflowGraph } from "../../lib/workflow-schema-v4";
 import { Button } from "@/shared/components/ui/button";
@@ -91,6 +92,7 @@ export function WorkflowNodeView({ data, selected }: NodeProps<CanvasNode>) {
 	const [preview, setPreview] = useState(false);
 	const [promptExpanded, setPromptExpanded] = useState(false);
 	const [mediaTool, setMediaTool] = useState<MediaTool | null>(null);
+	const [audioEditing, setAudioEditing] = useState(false);
 	const [busy, setBusy] = useState(false);
 	const [revision, setRevision] = useState(0);
 	const videoRef = useRef<HTMLVideoElement>(null);
@@ -269,6 +271,11 @@ export function WorkflowNodeView({ data, selected }: NodeProps<CanvasNode>) {
 				{output?.dataType === "VIDEO" && (
 					<Button size="sm" variant="ghost" disabled={busy} onClick={() => void snapshot()}>
 						截取当前帧
+					</Button>
+				)}
+				{output?.dataType === "AUDIO" && (
+					<Button size="sm" variant="ghost" onClick={() => setAudioEditing(true)}>
+						剪辑音频
 					</Button>
 				)}
 				{isMedia && (
@@ -600,6 +607,17 @@ export function WorkflowNodeView({ data, selected }: NodeProps<CanvasNode>) {
 						}
 					/>
 				</GenerationModalShell>
+			)}
+			{audioEditing && mediaURL && (
+				<WorkflowAudioEditor
+					src={mediaURL}
+					label={nodeLabel(node)}
+					projectId={projectId}
+					onClose={() => setAudioEditing(false)}
+					onAsset={(asset) =>
+						insertAssets([asset], { x: node.position.x + 300, y: node.position.y })
+					}
+				/>
 			)}
 			{mediaTool && mediaURL && (
 				<WorkflowMediaTools
