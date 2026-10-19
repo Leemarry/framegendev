@@ -115,7 +115,13 @@ func (store *MediaAssets) Process(ctx context.Context, projectID, assetID string
 		return MediaAsset{}, fmt.Errorf("变速后的音频时长超出 2 小时处理上限")
 	}
 	// ACT: 中间产物放在工作区内的临时目录，随工作区清理且不受系统临时目录权限影响。
-	dir, err := os.MkdirTemp(store.processingTempRoot(), "workflow-media-")
+	tempRoot := store.processingTempRoot()
+	if tempRoot != "" {
+		if err := os.MkdirAll(tempRoot, 0o700); err != nil {
+			return MediaAsset{}, fmt.Errorf("creating processing root: %w", err)
+		}
+	}
+	dir, err := os.MkdirTemp(tempRoot, "workflow-media-")
 	if err != nil {
 		return MediaAsset{}, fmt.Errorf("creating processing directory: %w", err)
 	}

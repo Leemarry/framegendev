@@ -4,6 +4,7 @@ import { uploadMediaAsset, type MediaAsset } from "@/domains/workspace/api/media
 import http from "@/shared/lib/http";
 import { Button } from "@/shared/components/ui/button";
 import { Input } from "@/shared/components/ui/input";
+import { WorkflowVideoTrack } from "./WorkflowVideoTrack";
 
 export type AVAction = "speed" | "trim" | "extractAudio" | "separate";
 const labels = {
@@ -43,6 +44,7 @@ export function WorkflowAVTools({
 	onClose: () => void;
 }) {
 	const [speed, setSpeed] = useState(1);
+	const [currentTime, setCurrentTime] = useState(0);
 	const [start, setStart] = useState(0),
 		[end, setEnd] = useState(0),
 		[duration, setDuration] = useState(0);
@@ -163,6 +165,7 @@ export function WorkflowAVTools({
 								event.currentTarget.currentTime = start;
 						}}
 						onTimeUpdate={(event) => {
+							setCurrentTime(event.currentTarget.currentTime);
 							if (!event.currentTarget.paused && event.currentTarget.currentTime >= end) {
 								event.currentTarget.pause();
 								event.currentTarget.currentTime = end;
@@ -198,6 +201,24 @@ export function WorkflowAVTools({
 					)}
 					{action === "trim" && (
 						<>
+							<WorkflowVideoTrack
+								src={src}
+								duration={duration}
+								start={start}
+								end={end}
+								currentTime={currentTime}
+								disabled={busy}
+								onSeek={(time) => {
+									if (video.current) video.current.currentTime = time;
+								}}
+								onBoundary={(edge, time) => {
+									(edge === "start" ? setStart : setEnd)(time);
+									if (video.current) {
+										video.current.pause();
+										video.current.currentTime = time;
+									}
+								}}
+							/>
 							{(["start", "end"] as const).map((boundary) => (
 								<label key={boundary} className="block space-y-2 text-sm">
 									{boundary === "start" ? "开始时间" : "结束时间"}（秒）
@@ -213,7 +234,7 @@ export function WorkflowAVTools({
 										}
 									/>
 									<input
-										aria-label={boundary === "start" ? "片段开始边界" : "片段结束边界"}
+										aria-label={boundary === "start" ? "开始时间滑块" : "结束时间滑块"}
 										type="range"
 										className="w-full"
 										min={0}
@@ -235,7 +256,7 @@ export function WorkflowAVTools({
 						{action === "separate"
 							? "分别生成音频和静音视频节点，各保存为独立新节点。"
 							: action === "speed"
-								? `按 atempo 变速，音高保持不变；结果保存为 AAC 音频并命名为「${label} · ${Number.isFinite(speed) ? speed.toFixed(2) : "1.00"}×」。`
+								? `音高保持不变；结果保存为 AAC 音频并命名为「${label} · ${Number.isFinite(speed) ? speed.toFixed(2) : "1.00"}×」。`
 								: action === "extractAudio"
 									? "结果保存为 AAC 音频并创建新节点。"
 									: "按帧精度重编码截取，结果保存为新视频节点。"}
