@@ -23,6 +23,7 @@ import {
 	RefreshCw,
 } from "lucide-react";
 import { WorkflowNodeSettings } from "./WorkflowNodeSettings";
+import { resolveWorkflowOutput } from "../../lib/workflow-node-output";
 import { WorkflowAudioEditor } from "./WorkflowAudioEditor";
 import { WorkflowAVTools, type AVAction } from "./WorkflowAVTools";
 import { WorkflowMediaTools, type MediaTool } from "./WorkflowMediaTools";
@@ -105,9 +106,7 @@ export function WorkflowNodeView({ data, selected }: NodeProps<CanvasNode>) {
 	const isText = node.type === "textNode";
 	const isMedia = ["imageNode", "videoNode", "audioNode"].includes(node.type);
 	const isGenerator = node.type.endsWith("Generation");
-	const output = Object.values(node.data.outputs ?? {}).find(
-		(value) => typeof value.value === "string",
-	);
+	const { output, assetId: resolvedAssetId } = resolveWorkflowOutput(graph, node.id);
 	const mediaURL =
 		output && output.dataType !== "TEXT" && typeof output.value === "string"
 			? apiResourceURL(output.value)
@@ -148,7 +147,7 @@ export function WorkflowNodeView({ data, selected }: NodeProps<CanvasNode>) {
 			if (action === "clipboard") {
 				await navigator.clipboard.writeText(isText ? prompt : (mediaURL ?? ""));
 				toast.success("已复制到剪贴板");
-			} else if (action === "save" && config.params?.assetId) toast.info("此素材已在项目素材库中");
+			} else if (action === "save" && resolvedAssetId) toast.info("此素材已在项目素材库中");
 			else {
 				const file = await fileFromOutput();
 				if (action === "save") {
@@ -518,7 +517,7 @@ export function WorkflowNodeView({ data, selected }: NodeProps<CanvasNode>) {
 					{!!references.length && (
 						<div className="flex flex-wrap gap-2">
 							{references.map(({ edge, source }, index) => {
-								const value = source?.data.outputs?.[edge.sourceHandle];
+								const value = resolveWorkflowOutput(graph, edge.source, edge.sourceHandle).output;
 								return (
 									<div
 										key={edge.id}
@@ -633,7 +632,7 @@ export function WorkflowNodeView({ data, selected }: NodeProps<CanvasNode>) {
 				<WorkflowAVTools
 					action={avAction}
 					src={mediaURL}
-					assetId={typeof config.params?.assetId === "string" ? config.params.assetId : undefined}
+					assetId={resolvedAssetId}
 					label={nodeLabel(node)}
 					projectId={projectId}
 					onClose={() => setAVAction(null)}

@@ -1,4 +1,5 @@
 import { validateConnection } from "./node-connection";
+import { resolveWorkflowOutput, withMediaInputs } from "./workflow-node-output";
 import type { WorkflowGraph, WorkflowNode } from "./workflow-schema-v4";
 
 export const isWorkflowGenerator = (node: WorkflowNode) =>
@@ -7,6 +8,7 @@ export const isWorkflowGenerator = (node: WorkflowNode) =>
 
 /** Build a dependency order and reject missing inputs before submitting any paid task. */
 export function workflowRunPlan(graph: WorkflowGraph): string[] {
+	graph = withMediaInputs(graph);
 	const nodes = graph.nodes.filter((node) => node.type !== "canvasGroup");
 	const byId = new Map(nodes.map((node) => [node.id, node]));
 	for (const edge of graph.edges) {
@@ -21,8 +23,12 @@ export function workflowRunPlan(graph: WorkflowGraph): string[] {
 			graph.edges.filter((item) => item.id !== edge.id),
 		);
 		if (!validation.valid) throw new Error(`${target.data.label}：${validation.reason}`);
-		if (!isWorkflowGenerator(source)) {
-			const output = source.data.outputs?.[edge.sourceHandle];
+		const resolved = resolveWorkflowOutput(graph, source.id, edge.sourceHandle);
+		if (
+			!isWorkflowGenerator(source) &&
+			!(resolved.producer && isWorkflowGenerator(resolved.producer))
+		) {
+			const output = resolved.output;
 			if (!output || typeof output.value !== "string" || !output.value.trim())
 				throw new Error(`请先填写或上传「${source.data.label}」的内容`);
 		}

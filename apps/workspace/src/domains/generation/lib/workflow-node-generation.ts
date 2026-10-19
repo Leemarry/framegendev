@@ -4,6 +4,7 @@ import type {
 	GenerationModelsResponse,
 } from "../api/generation";
 import type { WorkflowGraph, WorkflowNode } from "./workflow-schema-v4";
+import { resolveWorkflowOutput } from "./workflow-node-output";
 
 /** Resolve the configured catalog route and connected values before sending a real request. */
 export function workflowNodeRequest(
@@ -36,10 +37,10 @@ export function workflowNodeRequest(
 		.filter((edge) => edge.target === node.id)
 		.map((edge) => {
 			const source = graph.nodes.find((item) => item.id === edge.source);
-			const output = source?.data.outputs?.[edge.sourceHandle];
+			const { output, assetId } = resolveWorkflowOutput(graph, edge.source, edge.sourceHandle);
 			if (!output || typeof output.value !== "string" || !output.value.trim())
 				throw new Error(`引用节点「${source?.data.label ?? edge.source}」还没有输出`);
-			return { output, assetId: source?.data.config?.params?.assetId };
+			return { output, assetId };
 		});
 	const prompt = [
 		...references

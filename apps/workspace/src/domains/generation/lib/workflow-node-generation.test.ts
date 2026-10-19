@@ -47,6 +47,40 @@ const response: GenerationMessageResponse = {
 };
 
 describe("workflow node generation", () => {
+	it("passes upstream media and asset identity through an intermediate media node", () => {
+		const producer: WorkflowNode = {
+			...node,
+			id: "upstream",
+			data: {
+				...node.data,
+				outputs: { image: { dataType: "IMAGE", value: "/chosen.png" } },
+				config: { params: { assetId: "chosen" } },
+			},
+		};
+		const relay: WorkflowNode = {
+			...node,
+			id: "relay",
+			type: "imageNode",
+			data: { label: "relay", handles: getDefaultHandles("imageNode") },
+		};
+		const graph = {
+			...emptyWorkflowGraphV4(),
+			nodes: [producer, relay, node],
+			edges: [
+				{
+					id: "a",
+					source: producer.id,
+					sourceHandle: "image",
+					target: relay.id,
+					targetHandle: "in",
+				},
+				{ id: "b", source: relay.id, sourceHandle: "output", target: node.id, targetHandle: "in" },
+			],
+		};
+		const request = workflowNodeRequest(graph, node, catalog, scope);
+		expect(request.referenceUrls).toEqual(["/chosen.png"]);
+		expect(request.referenceAssetIds).toEqual(["chosen"]);
+	});
 	it("collects connected text and media while keeping internal asset metadata out of parameters", () => {
 		const text: WorkflowNode = {
 			...node,

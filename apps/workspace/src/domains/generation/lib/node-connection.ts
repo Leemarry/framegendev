@@ -14,6 +14,8 @@ export const isTypeCompatible = (sourceType: NodeDataType, targetType: NodeDataT
 	if (sourceType === targetType) {
 		return true;
 	}
+	if (["TEXT", "STRING"].includes(sourceType) && ["TEXT", "STRING"].includes(targetType))
+		return true;
 
 	// 特殊兼容规则
 	if (sourceType === "IMAGE" && targetType === "MASK") {

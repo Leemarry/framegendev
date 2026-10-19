@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { resolveWorkflowOutput, withMediaInputs } from "../../lib/workflow-node-output";
 import type React from "react";
 import useSWR from "swr";
 import { useToast } from "@/hooks/useToast";
@@ -149,7 +150,12 @@ function WorkflowCanvasEditorInner({ workflow, onUpdate }: WorkflowCanvasEditorP
 		(nodeId: string) => {
 			const node = graphRef.current.nodes.find((item) => item.id === nodeId);
 			if (!node) return;
-			const outputs = Object.entries(node.data.outputs ?? {})
+			const outputs = node.data.handles
+				.filter((handle) => handle.type === "source")
+				.flatMap((handle) => {
+					const { output } = resolveWorkflowOutput(graphRef.current, node.id, handle.id);
+					return output ? [[handle.id, output] as const] : [];
+				})
 				.filter(([, output]) => typeof output.value === "string" && output.value)
 				.map(([id, output]) => {
 					const handle = node.data.handles.find((item) => item.id === id);
@@ -757,6 +763,7 @@ function WorkflowCanvasEditorInner({ workflow, onUpdate }: WorkflowCanvasEditorP
 			};
 			graph = {
 				...graph,
+				edges: existing ? graph.edges.filter((edge) => edge.target !== existing.id) : graph.edges,
 				nodes: existing
 					? graph.nodes.map((item) => (item.id === existing.id ? next : item))
 					: [...graph.nodes, next],
@@ -1738,9 +1745,13 @@ function MenuButton({
 
 /** Canvas edits retain the complete v4 graph, including ports, outputs and viewport. */
 export function WorkflowCanvasEditor(props: WorkflowCanvasEditorProps) {
+	const graph = useMemo(
+		() => withMediaInputs(props.workflow.graphData),
+		[props.workflow.graphData],
+	);
 	return (
 		<ReactFlowProvider>
-			<WorkflowCanvasEditorInner {...props} />
+			<WorkflowCanvasEditorInner {...props} workflow={{ ...props.workflow, graphData: graph }} />
 		</ReactFlowProvider>
 	);
 }

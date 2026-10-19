@@ -128,13 +128,22 @@ export const emptyWorkflowGraphV4 = (): WorkflowGraph => ({
 export const getDefaultHandles = (nodeType: string): NodeHandle[] => {
 	switch (nodeType) {
 		case "imageNode":
-			return [{ id: "output", type: "source", dataType: "IMAGE", label: "图像" }];
+			return [
+				{ id: "in", type: "target", dataType: "IMAGE", label: "来源图片" },
+				{ id: "output", type: "source", dataType: "IMAGE", label: "图像" },
+			];
 
 		case "videoNode":
-			return [{ id: "output", type: "source", dataType: "VIDEO", label: "视频" }];
+			return [
+				{ id: "in", type: "target", dataType: "VIDEO", label: "来源视频" },
+				{ id: "output", type: "source", dataType: "VIDEO", label: "视频" },
+			];
 
 		case "audioNode":
-			return [{ id: "output", type: "source", dataType: "AUDIO", label: "音频" }];
+			return [
+				{ id: "in", type: "target", dataType: "AUDIO", label: "来源音频" },
+				{ id: "output", type: "source", dataType: "AUDIO", label: "音频" },
+			];
 
 		case "textNode":
 			return [
