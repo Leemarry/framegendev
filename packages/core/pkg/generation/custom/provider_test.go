@@ -314,3 +314,28 @@ func TestDefinitionValidationAndIsolation(t *testing.T) {
 		t.Error("duplicate accepted")
 	}
 }
+
+func TestDefinitionConnectionMode(t *testing.T) {
+	base := Definition{SchemaVersion: 1, ID: "demo", Name: "Demo", BaseURL: "https://example.com/v1", Models: []Model{{ID: "same", Name: "Same", Kind: generation.KindText, Protocol: Chat}}}
+
+	// Definitions written before the field existed must keep their meaning.
+	if base.ConnectionMode() != ModeCustom {
+		t.Fatalf("empty mode = %q, want %q", base.ConnectionMode(), ModeCustom)
+	}
+	if err := base.Validate(); err != nil {
+		t.Fatalf("empty mode rejected: %v", err)
+	}
+
+	base.Mode = ModeAggregate
+	if err := base.Validate(); err != nil {
+		t.Fatalf("aggregate mode rejected: %v", err)
+	}
+	if base.ConnectionMode() != ModeAggregate {
+		t.Fatalf("mode = %q, want %q", base.ConnectionMode(), ModeAggregate)
+	}
+
+	base.Mode = "plugin"
+	if base.Validate() == nil {
+		t.Fatal("unknown mode accepted")
+	}
+}

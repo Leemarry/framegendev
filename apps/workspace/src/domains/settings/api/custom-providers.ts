@@ -5,6 +5,16 @@ export type CustomProtocol =
 	| "openai-responses"
 	| "anthropic-messages"
 	| "openai-images";
+
+/**
+ * 供应商的接入方式。
+ *
+ * - `aggregate`：只填 Base URL 和 Key，模型清单来自对方的 `/models`，能力按模型名推断。
+ * - `custom`：逐个模型手写卡片，自己声明协议与能力。
+ *
+ * 老数据没有这个字段，一律按 `custom` 解读，见 `customProviderModeOf`。
+ */
+export type CustomProviderMode = "aggregate" | "custom";
 export interface CustomModel {
 	id: string;
 	name: string;
@@ -28,8 +38,15 @@ export interface CustomProviderDefinition {
 	name: string;
 	baseURL: string;
 	enabled: boolean;
+	/** 缺省视为 `custom`，兼容本字段出现之前保存的定义。 */
+	mode?: CustomProviderMode;
 	models: CustomModel[];
 }
+
+/** 取接入方式，老定义一律按 `custom` 解读。 */
+export const customProviderModeOf = (
+	definition: Pick<CustomProviderDefinition, "mode"> & Partial<CustomProviderDefinition>,
+): CustomProviderMode => (definition.mode === "aggregate" ? "aggregate" : "custom");
 export interface CustomTestResult {
 	modelId: string;
 	protocol: CustomProtocol;

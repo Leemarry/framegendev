@@ -122,11 +122,26 @@ export const ModelAccessPanel: React.FC = () => {
 				</ProviderSection>
 			) : null}
 
-			{/* 4. 聚合平台接入 */}
-			<CustomProvidersSection>
+			{/* 4. 聚合平台接入：内置聚合平台 + 用户按 URL/Key 添加的聚合供应商 */}
+			<CustomProvidersSection
+				mode="aggregate"
+				title="聚合平台接入"
+				description="通过聚合平台使用模型。填 Base URL 与 API Key 即可，模型清单自动获取。"
+				testid="aggregator-section"
+				addLabel="添加聚合供应商"
+			>
 				{groups.mediago ? renderCard(groups.mediago) : null}
 				{groups.aggregator.map(renderCard)}
 			</CustomProvidersSection>
+
+			{/* 5. 自定义供应商：逐个模型声明协议与能力 */}
+			<CustomProvidersSection
+				mode="custom"
+				title="自定义供应商"
+				description="逐个模型声明协议与能力，适合协议混杂或需要精确控制的自建网关。"
+				testid="custom-providers-section"
+				addLabel="添加自定义供应商"
+			/>
 
 			{/* 通用 API Key / Access Key 配置弹窗 */}
 			{advancedProvider ? (

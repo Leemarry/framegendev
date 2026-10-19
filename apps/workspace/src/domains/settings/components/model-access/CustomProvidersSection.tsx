@@ -3,22 +3,23 @@ import { Plus } from "lucide-react";
 import useSWR, { useSWRConfig } from "swr";
 import { Button } from "@/shared/components/ui/button";
 import { Input } from "@/shared/components/ui/input";
-import { confirmDialog } from "@/shared/components/callable/ConfirmDialog";
 import { useToast } from "@/hooks/useToast";
 import { generationModelsKey } from "@/domains/generation/api/generation";
 import { isAgentRuntimeConfigKey } from "@/domains/agent/api/agent";
 import { generationProvidersKey } from "../../api/settings";
 import {
-	clearCustomProviderKey,
 	customProviderError,
+	customProviderModeOf,
 	customProvidersKey,
-	deleteCustomProvider,
 	getCustomProviders,
-	saveCustomProvider,
 	testCustomProvider,
+	type CustomModel,
 	type CustomProvider,
+	type CustomProviderMode,
 	type CustomTestResult,
 } from "../../api/custom-providers";
+import { CustomProviderCard } from "./CustomProviderCard";
+import { AggregateProviderDialog } from "./AggregateProviderDialog";
 import {
 	CustomDialogShell,
 	CustomField,
@@ -26,17 +27,6 @@ import {
 	protocolLabels,
 } from "./CustomProviderDialog";
 import { ProviderCardsGrid, ProviderSection } from "./ProviderSection";
-
-function exportProvider(provider: CustomProvider) {
-	const url = URL.createObjectURL(
-		new Blob([JSON.stringify(provider.definition, null, 2)], { type: "application/json" }),
-	);
-	const anchor = document.createElement("a");
-	anchor.href = url;
-	anchor.download = `${provider.definition.id}.provider.json`;
-	anchor.click();
-	window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
 
 function ProviderTestDialog({
 	provider,
@@ -112,7 +102,7 @@ function ProviderTestDialog({
 							setResult(undefined);
 						}}
 					>
-						{provider.definition.models.map((m, i) => (
+						{provider.definition.models.map((m: CustomModel, i: number) => (
 							<option key={`${m.protocol}:${m.id}`} value={i}>
 								{m.name} · {protocolLabels[m.protocol]}
 							</option>
@@ -223,7 +213,26 @@ function ProviderTestDialog({
 	);
 }
 
-export function CustomProvidersSection({ children }: { children: ReactNode }) {
+export interface CustomProvidersSectionProps {
+	/** 这个区块只显示该接入方式的供应商。 */
+	mode: CustomProviderMode;
+	title: string;
+	description: string;
+	testid: string;
+	/** 「添加」按钮文案，两种接入方式措辞不同。 */
+	addLabel: string;
+	/** 内置供应商卡片，只有聚合区块需要传。 */
+	children?: ReactNode;
+}
+
+export function CustomProvidersSection({
+	mode,
+	title,
+	description,
+	testid,
+	addLabel,
+	children,
+}: CustomProvidersSectionProps) {
 	const { data, error, mutate } = useSWR(customProvidersKey, getCustomProviders);
 	const { mutate: mutateGlobal } = useSWRConfig();
 	const toast = useToast();
@@ -248,15 +257,18 @@ export function CustomProvidersSection({ children }: { children: ReactNode }) {
 			setPending(undefined);
 		}
 	};
+	const providers = (data?.providers ?? []).filter(
+		(provider) => customProviderModeOf(provider.definition) === mode,
+	);
 	return (
 		<ProviderSection
-			title="聚合平台接入"
-			description="通过聚合平台或自定义供应商使用模型，使用对应平台的 API Key 和额度。"
-			testid="aggregator-section"
+			title={title}
+			description={description}
+			testid={testid}
 			actions={
 				<Button size="sm" variant="outline" onClick={() => setEditor("new")}>
 					<Plus className="mr-1 size-4" />
-					添加自定义供应商
+					{addLabel}
 				</Button>
 			}
 		>
@@ -270,126 +282,39 @@ export function CustomProvidersSection({ children }: { children: ReactNode }) {
 			)}
 			<ProviderCardsGrid>
 				{children}
-				{data?.providers.map((provider) => {
-					const d = provider.definition;
-					const latest = provider.tests.at(-1);
-					const disabled = pending === d.id;
-					return (
-						<article
-							key={d.id}
-							className="flex min-h-52 min-w-0 flex-col gap-3 rounded-lg border border-border bg-card p-4"
-							data-testid={`custom-provider-${d.id}`}
-						>
-							<div className="flex items-start justify-between gap-2">
-								<h4 className="break-words font-medium">{d.name}</h4>
-								<span className="shrink-0 rounded bg-muted px-2 py-1 text-xs">
-									{!d.enabled ? "已停用" : provider.configured ? "配置完整" : "未配置密钥"}
-								</span>
-							</div>
-							<p className="break-all text-xs text-muted-foreground">{d.baseURL}</p>
-							<p className="text-xs text-muted-foreground">
-								{[...new Set(d.models.map((m) => (m.kind === "text" ? "文本" : "图片")))].join(
-									" / ",
-								)}{" "}
-								· {d.models.length} 个模型
-							</p>
-							<div className="min-h-10 text-xs text-muted-foreground">
-								{latest ? (
-									<>
-										<span>
-											{latest.passed ? "测试通过" : "测试失败"} · {latest.modelId} ·{" "}
-											{latest.operation}
-										</span>
-										<br />
-										<span>{new Date(latest.testedAt).toLocaleString()}</span>
-									</>
-								) : (
-									"未测试"
-								)}
-							</div>
-							<div className="mt-auto flex flex-wrap gap-1">
-								<Button
-									size="sm"
-									variant="outline"
-									disabled={disabled}
-									onClick={() => setEditor(provider)}
-								>
-									配置
-								</Button>
-								<Button
-									size="sm"
-									variant="outline"
-									disabled={disabled || !d.enabled || !provider.configured}
-									onClick={() => setTesting(provider)}
-								>
-									测试
-								</Button>
-								<Button size="sm" variant="ghost" onClick={() => exportProvider(provider)}>
-									导出
-								</Button>
-								<Button
-									size="sm"
-									variant="ghost"
-									disabled={disabled}
-									onClick={() =>
-										void run(provider, () =>
-											saveCustomProvider(
-												{ definition: { ...d, enabled: !d.enabled }, revision: provider.revision },
-												d.id,
-											),
-										)
-									}
-								>
-									{d.enabled ? "停用" : "启用"}
-								</Button>
-								<Button
-									size="sm"
-									variant="ghost"
-									disabled={disabled || !provider.configured}
-									onClick={async () => {
-										if (
-											await confirmDialog({
-												title: `清除 ${d.name} 的 API Key？`,
-												description: "保留模型配置，清除后需要重新填写密钥。",
-											})
-										)
-											void run(provider, () => clearCustomProviderKey(provider));
-									}}
-								>
-									清除 Key
-								</Button>
-								<Button
-									size="sm"
-									variant="ghost"
-									disabled={disabled}
-									onClick={async () => {
-										if (
-											await confirmDialog({
-												title: `删除 ${d.name}？`,
-												description: "将删除配置和密钥，已有素材和历史消息仍会保留。",
-											})
-										)
-											void run(provider, () => deleteCustomProvider(provider));
-									}}
-								>
-									删除
-								</Button>
-							</div>
-						</article>
-					);
-				})}
+				{providers.map((provider) => (
+					<CustomProviderCard
+						key={provider.definition.id}
+						provider={provider}
+						disabled={pending === provider.definition.id}
+						onConfigure={() => setEditor(provider)}
+						onTest={() => setTesting(provider)}
+						run={run}
+					/>
+				))}
 			</ProviderCardsGrid>
-			{editor && (
-				<CustomProviderDialog
-					provider={editor === "new" ? undefined : editor}
-					existing={data?.providers ?? []}
-					onClose={() => setEditor(undefined)}
-					onSaved={async () => {
-						await refresh();
-						toast.success("已保存配置");
-					}}
-				/>
-			)}
+			{editor &&
+				(mode === "aggregate" ? (
+					<AggregateProviderDialog
+						provider={editor === "new" ? undefined : editor}
+						existing={data?.providers ?? []}
+						onClose={() => setEditor(undefined)}
+						onSaved={async () => {
+							await refresh();
+							toast.success("已保存配置");
+						}}
+					/>
+				) : (
+					<CustomProviderDialog
+						provider={editor === "new" ? undefined : editor}
+						existing={data?.providers ?? []}
+						onClose={() => setEditor(undefined)}
+						onSaved={async () => {
+							await refresh();
+							toast.success("已保存配置");
+						}}
+					/>
+				))}
 			{testing && (
 				<ProviderTestDialog
 					provider={testing}

@@ -21,18 +21,39 @@ const (
 	Images    = "openai-images"
 )
 
+// Connection modes. They describe how a definition was assembled, not how it is called.
+//
+// Aggregate definitions are added by pasting a base URL and a key: the model list
+// comes from the endpoint's own /models, and capabilities are inferred from model
+// ids. Custom definitions spell out every model by hand.
+const (
+	ModeAggregate = "aggregate"
+	ModeCustom    = "custom"
+)
+
 // ErrInvalid identifies an invalid portable definition.
 var ErrInvalid = errors.New("invalid custom provider")
 var identifier = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,63}$`)
 
 // Definition is the versioned, credential-free import/export contract.
 type Definition struct {
-	SchemaVersion int     `json:"schemaVersion"`
-	ID            string  `json:"id"`
-	Name          string  `json:"name"`
-	BaseURL       string  `json:"baseURL"`
-	Enabled       bool    `json:"enabled"`
-	Models        []Model `json:"models"`
+	SchemaVersion int    `json:"schemaVersion"`
+	ID            string `json:"id"`
+	Name          string `json:"name"`
+	BaseURL       string `json:"baseURL"`
+	Enabled       bool   `json:"enabled"`
+	// Mode defaults to ModeCustom so definitions written before it existed
+	// keep their original meaning.
+	Mode   string  `json:"mode,omitempty"`
+	Models []Model `json:"models"`
+}
+
+// ConnectionMode normalises an empty mode to ModeCustom.
+func (d Definition) ConnectionMode() string {
+	if d.Mode == "" {
+		return ModeCustom
+	}
+	return d.Mode
 }
 
 // Model declares a remote model and explicitly selected capabilities.
@@ -68,6 +89,11 @@ func (d Definition) Validate() error {
 	}
 	if err := ValidateURL(d.BaseURL); err != nil {
 		return err
+	}
+	switch d.Mode {
+	case "", ModeCustom, ModeAggregate:
+	default:
+		return fail("不支持的接入方式")
 	}
 	if len(d.Models) == 0 || len(d.Models) > 200 {
 		return fail("需要 1 至 200 个模型")

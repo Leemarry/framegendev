@@ -221,7 +221,13 @@ describe("custom provider configuration", () => {
 					fallback: { [customProvidersKey]: { providers: [provider] } },
 				}}
 			>
-				<CustomProvidersSection>
+				<CustomProvidersSection
+					mode="custom"
+					title="自定义供应商"
+					description="逐个模型声明协议与能力。"
+					testid="custom-providers-section"
+					addLabel="添加自定义供应商"
+				>
 					<div>Built-in platform</div>
 				</CustomProvidersSection>
 			</SWRConfig>,
