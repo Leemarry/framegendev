@@ -179,7 +179,7 @@ apps/workspace/src/domains/generation/
 | 4 | 声明式自定义节点 | 低（纯新增） |
 | 5 | ESM 插件 | 高，长期 |
 
-当前待清理的硬编码分支：`WorkflowNodeView.tsx:193-194,612,762,773`、`WorkflowNodeSettings.tsx:15-24,37-44`、`NodeConfigPanel.tsx:97-185`、`WorkflowCanvasEditor.tsx:892-894,1771-1778`、`workflow-schema-v4.ts:128`（`getDefaultHandles` switch）。`NodeToolbar.tsx:35-42` 已是天然的配置表，可作为菜单唯一来源。
+> **修正（2026-10-19 复查）**：本节写的是改造**前**的设计与待清理清单，其中的位置已在本轮全部清理完毕，不要按上面的行号去找。实施结果见下节「节点架构改造落地」与「逻辑层也改由能力表派生」。原文列出的 `WorkflowNodeView.tsx:193-194,612,762,773`、`WorkflowNodeSettings.tsx:15-24,37-44`、`WorkflowCanvasEditor.tsx:892-894,1771-1778` 均已无 `node.type ===` 分支；`workflow-schema-v4.ts` 的 `getDefaultHandles` 已改为查表一行；`NodeConfigPanel.tsx` 因全仓无引用被整体删除。`NodeToolbar.tsx` 已按 `listNodeCapabilities` 遍历生成菜单。
 
 
 ## 2026-10-19：节点架构改造落地（步骤 1+3 完成）
