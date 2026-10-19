@@ -1,5 +1,7 @@
 # MediaGo 工作流实施计划
 
+> **进度以此处为准之前请先看 [GAP.md](GAP.md)。** 本文写于 2026-10-18，是当时的分阶段计划；之后画布、音视频加工、DAG 逐步运行等已大量落地，「当前进度」一节可能落后于实际代码。实际实现细节见 [toonflow-workflow-interactions.md](toonflow-workflow-interactions.md)，缺口状态只以 GAP.md 的 newtools 一节为准。本文保留作为路线图参考。
+
 **创建时间**: 2026-10-18  
 **负责人**: Claude  
 **状态**: 🚀 开始实施

@@ -1,5 +1,7 @@
 # MediaGo 工作流数据模型设计
 
+> **注意：本文是 2026-10-18 的设计稿，写时标「设计中」的多数已经落地并被实现修正过。** 实际字段、表结构和目录规则以 `services/server` 里的 domain/repository 代码为准；画布侧的交互契约见 [toonflow-workflow-interactions.md](toonflow-workflow-interactions.md)，缺口与完成情况见 [GAP.md](GAP.md)。本文的价值在于设计取舍（分镜独立、素材归属、操作级历史）的说明。
+
 **版本**: v1.0  
 **创建时间**: 2026-10-18  
 **状态**: 🚧 设计中

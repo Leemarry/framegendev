@@ -2,7 +2,7 @@
 
 React 19 / Vite 8 / TypeScript 7 / Tailwind v4 / shadcn / SWR / Zustand 的工作区客户端，Electron 主进程位于 `electron/src/`。本目录已是业务项目，旧 scaffold 的 `src/components/ui`、`api/demo` 等示例不适用。
 
-项目需求、任务和新截图证据从 [对齐入口](../../docs/parity-0.1.17/README.md) 按当前模块读取；[实际前端规范](../../.trellis/spec/frontend/index.md) 定义目录、API envelope、主题和验收规则。
+项目需求、任务和新截图证据从 [差距表](../../docs/parity/GAP.md) 按当前模块读取；[前端规范](../../docs/dev/frontend/index.md) 定义目录、API envelope、主题和验收规则。仓库整体 AI 指引见根目录 `AGENTS.md`。
 
 | 位置                              | 责任                                                                                                       |
 | --------------------------------- | ---------------------------------------------------------------------------------------------------------- |

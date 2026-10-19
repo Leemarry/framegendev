@@ -269,10 +269,24 @@ All three must pass before declaring a change complete.
 本节为项目自定义指引，位于 One CLI 受管片段之外。
 
 - 目标：完整复刻官方 MediaGo Drama 0.1.17（`E:/AI/MediaGo Drama`），布局、交互、功能一致即可，不要求像素级。商业服务（登录/会员/积分/充值/飞书/云端）保留页面结构并标【待接入】，不伪造成功。
-- 唯一事实源：[差距表](docs/parity/GAP.md)。完成一个模块就更新它的状态行，不另写交接/需求/台账副本。
+- 进度事实源：[差距表](docs/parity/GAP.md)。它唯一记录**功能点状态**，每行只写官方证据、我们现状、缺口、工作量和状态。
+- 开发日志不进 GAP.md。实现细节、方案取舍和实测记录写进对应主题文档（如 [Toonflow 画布交互](docs/parity/toonflow-workflow-interactions.md)、[工作流数据模型](docs/parity/WORKFLOW-DATA-MODEL.md)），GAP.md 该行只留一两句结论和链接。
+- 文档只增不删：不得删除或合并已有文档（含本文件各节、`docs/parity/*`、`docs/dev/*`、`CODEX-HANDOFF.md`、`DEEPSEEK.md`）。确实过时就在文首加一行「已过期，仅供参考」，不要删除。
+- 文档各守一块：`docs/parity/*` 按主题分工（差距、需求、数据模型、画布交互），内容重叠时补链接而不是复制整段。
 - 参考来源（按可信度）：官方前端源码 `.cache/ref/web/assets/*.js`（从 `drama-server.exe` 隔离运行导出，见 GAP.md）> 截图 `E:/AI/mediago-gap-shots/快照-0.1.17-完整流程-2026-10-17/`、`screenshots/`、`exe-flow/`。读源码时按组件名 grep，不要整份加载。
+- AI 读文档按需：先读本文件和 GAP.md 中当前模块，需要细节再打开对应主题文档的相关章节，不整目录通读。
+- 过期文档在文首加一行「已过期，仅供参考」并指明以什么为准，不要删除、不要重写：`CODEX-HANDOFF.md`、`DEEPSEEK.md`、`packages/*/CLAUDE.md`、`docs/parity` 中 2026-10-18 的旧分析已按此处理。`packages/*/CLAUDE.md` 是脚手架模板残留，不描述本项目，不要按它建目录或加版本约束。
 - 工作方式：按模块开发 → 对照官方源码/截图 → 跑 lint/format/build 和相关测试 → 明确路径提交 → 下一模块。不做冗长验收记录。
 - 开发约定见 `docs/dev/frontend`、`docs/dev/backend`。依赖版本错位要对齐版本重装，不加 shim/alias 绕过。
+
+## DeepSeek Harness 辅助开发
+
+- 2026-10-19 用户明确授权：开发时可以调用本地 DeepSeek Harness 辅助工作，减少主代理重复阅读和 token 消耗；适合有明确范围的检索、对照、文档整理、机械检查及日志分析。简单任务直接处理，不为委托而委托。
+- 独立调用说明：`E:/AI/DeepSeek-Harness/README.md`；PowerShell 入口：`& E:/AI/DeepSeek-Harness/dsh.ps1 headless '<任务>'`。在目标项目目录运行；脚本复用 `%LOCALAPPDATA%/Programs/DeepSeek Harness/resources/runtime/cli/bin/dsh.cmd`。
+- 默认只读，每次限定文件/目录与输出，最多读30个源文件、报告最多1500中文字；排除依赖、构建产物、.git、.cache 和压缩 bundle（明确点名的官方参考片段除外）。要求“不担任总控，不调用其他AI或子代理，不启动工作流”；一次只委托一个任务。
+- 报告可写入 `.cache/delegates/`，主代理核验关键证据后集成，避免重新扫描整批文件。需要修改时，只委托用户已授权范围内的具体文件，避免同时编辑同一文件，并检查 diff、运行相关质量门。
+- 已验证 headless 可实际读取差距表并返回正确行号，退出码0；不代表后续调用或修改自动成功。实际 token 节省量未测量。
+- 本约定取代 `CODEX-HANDOFF.md` 中“不再使用 DeepSeek”的旧约定；不恢复 `DEEPSEEK.md` / `CLAUDE.md` 的旧总控角色分工。三份历史文档原样保留供查阅，但其中的删除指令与文档整理要求不再执行。此调用经验须保存在 TOMC 的 `framegendev` 笔记本中，功能进度仍只维护 GAP.md。
 
 ## TOMC 开发记忆
 

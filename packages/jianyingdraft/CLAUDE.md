@@ -1,5 +1,7 @@
 # go-lib — Agent Guide
 
+> **已过期模板，仅作参考，不要按此执行。** 本文是 One CLI 脚手架为「可发布的通用 Go 库」生成的通用模板（提到 `pkg/greeter` 占位包、模块路径 `github.com/example/<name>`、面向外部消费者的语义化版本约束），与本项目 `packages/jianyingdraft` 的实际情况无关。修改本目录前请读根目录 `AGENTS.md`、本项目的 `README.md`；Go 代码约定以 `AGENTS.md` 中的 go-api 一节为准。本文内容不覆盖用户指令和 `AGENTS.md`。
+
 Publishable Go library. Stack: **Go module + go-task + stdlib `testing`**.
 Project layout follows
 [golang-standards/project-layout](https://github.com/golang-standards/project-layout).
