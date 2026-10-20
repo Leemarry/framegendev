@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { captureFilmstrip } from "../../lib/video-filmstrip";
 
 /** Independent thumbnail decoding never seeks the visible preview player. */
 export function WorkflowVideoTrack({
@@ -27,48 +28,17 @@ export function WorkflowVideoTrack({
 		setFrames([]);
 		setFailed(false);
 		if (!duration) return;
-		const video = document.createElement("video");
-		video.crossOrigin = "anonymous";
-		video.muted = true;
-		video.preload = "auto";
-		const canvas = document.createElement("canvas");
-		canvas.width = 160;
-		canvas.height = 90;
-		let disposed = false,
-			index = 0;
-		const result: string[] = [];
-		const fail = () => {
-			if (!disposed) setFailed(true);
-		};
-		const timer = window.setTimeout(fail, 20000);
-		video.onerror = fail;
-		video.onloadeddata = () => {
-			video.currentTime = Math.min(duration / 20, Math.max(0, duration - 0.001));
-		};
-		video.onseeked = () => {
-			if (disposed) return;
-			try {
-				canvas.getContext("2d")!.drawImage(video, 0, 0, 160, 90);
-				result.push(canvas.toDataURL("image/jpeg", 0.65));
-				setFrames([...result]);
-				index++;
-				if (index < 10)
-					video.currentTime = Math.min((duration * (index + 0.5)) / 10, duration - 0.001);
-				else window.clearTimeout(timer);
-			} catch {
-				fail();
-				window.clearTimeout(timer);
-			}
-		};
-		video.src = src;
-		return () => {
-			disposed = true;
-			window.clearTimeout(timer);
-			video.onloadeddata = video.onseeked = video.onerror = null;
-			video.pause();
-			video.removeAttribute("src");
-			video.load();
-		};
+		return captureFilmstrip(
+			src,
+			{ count: 10, start: 0, end: duration },
+			(frame, index) =>
+				setFrames((current) => {
+					const next = [...current];
+					next[index] = frame;
+					return next;
+				}),
+			() => setFailed(true),
+		);
 	}, [src, duration]);
 	const percent = (value: number) =>
 		Number.isFinite(value) && duration > 0

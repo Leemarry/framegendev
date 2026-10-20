@@ -4,10 +4,9 @@ import { Button } from "@/shared/components/ui/button";
 import { uploadMediaAsset, type MediaAsset } from "@/domains/workspace/api/media";
 import { useToast } from "@/hooks/useToast";
 
-export type MediaTool = "grid" | "mark" | "crop";
+export type MediaTool = "grid" | "crop";
 type Point = { x: number; y: number };
-type Stroke = { points: Point[]; width: number; color: string };
-const labels = { grid: "宫格切分", mark: "标记图片", crop: "裁剪图片" };
+const labels = { grid: "宫格切分", crop: "裁剪图片" };
 
 /** Local image operations export real files into the project's existing media catalog. */
 export function WorkflowMediaTools({
@@ -30,8 +29,6 @@ export function WorkflowMediaTools({
 	const [error, setError] = useState("");
 	const [rows, setRows] = useState(2);
 	const [columns, setColumns] = useState(2);
-	const [width, setWidth] = useState(8);
-	const [strokes, setStrokes] = useState<Stroke[]>([]);
 	const [crop, setCrop] = useState<{ start: Point; end: Point } | null>(null);
 	const drawing = useRef(false);
 	const [busy, setBusy] = useState(false);
@@ -55,7 +52,6 @@ export function WorkflowMediaTools({
 		canvas.height = image.naturalHeight;
 		const ctx = canvas.getContext("2d")!;
 		ctx.drawImage(image, 0, 0);
-		paintStrokes(ctx, strokes);
 		ctx.strokeStyle = getComputedStyle(canvas).color;
 		ctx.lineWidth = Math.max(2, image.naturalWidth / 500);
 		ctx.setLineDash([ctx.lineWidth * 4, ctx.lineWidth * 2]);
@@ -79,7 +75,7 @@ export function WorkflowMediaTools({
 				crop.end.x - crop.start.x,
 				crop.end.y - crop.start.y,
 			);
-	}, [image, strokes, crop, mode, rows, columns]);
+	}, [image, crop, mode, rows, columns]);
 	const point = (event: React.PointerEvent<HTMLCanvasElement>): Point => {
 		const canvas = event.currentTarget;
 		const rect = canvas.getBoundingClientRect();
@@ -131,6 +127,8 @@ export function WorkflowMediaTools({
 				result.width = region.width;
 				result.height = region.height;
 				const ctx = result.getContext("2d")!;
+				// 宫格切分和裁剪都是「把源图的一块画到新画布」，两种模式必须走同一段绘制；
+				// 之前只有 grid 绘制，crop 导出的是一张全透明 PNG，看起来就是「裁剪没有输出」。
 				ctx.drawImage(
 					image,
 					region.x,
@@ -142,7 +140,6 @@ export function WorkflowMediaTools({
 					region.width,
 					region.height,
 				);
-				if (mode === "mark") paintStrokes(ctx, strokes);
 				const blob = await new Promise<Blob>((resolve, reject) =>
 					result.toBlob(
 						(value) => (value ? resolve(value) : reject(new Error("图片导出失败"))),
@@ -201,33 +198,6 @@ export function WorkflowMediaTools({
 							<span>将生成 {rows * columns} 张图片</span>
 						</>
 					)}
-					{mode === "mark" && (
-						<>
-							<label>
-								笔画粗细{" "}
-								<input
-									aria-label="笔画粗细"
-									type="range"
-									min={1}
-									max={60}
-									value={width}
-									disabled={busy}
-									onChange={(event) => setWidth(Number(event.target.value))}
-								/>
-							</label>
-							<Button
-								size="sm"
-								variant="outline"
-								disabled={busy || !strokes.length}
-								onClick={() => setStrokes(strokes.slice(0, -1))}
-							>
-								撤销笔画
-							</Button>
-							<Button size="sm" variant="ghost" disabled={busy} onClick={() => setStrokes([])}>
-								清空标记
-							</Button>
-						</>
-					)}
 					{mode === "crop" && <p>在图片上拖动，框选需要保留的区域。</p>}
 				</div>
 				{error && (
@@ -247,25 +217,12 @@ export function WorkflowMediaTools({
 							event.currentTarget.setPointerCapture(event.pointerId);
 							drawing.current = true;
 							const start = point(event);
-							if (mode === "crop") setCrop({ start, end: start });
-							else
-								setStrokes((current) => [
-									...current,
-									{ points: [start], width, color: getComputedStyle(event.currentTarget).color },
-								]);
+							setCrop({ start, end: start });
 						}}
 						onPointerMove={(event) => {
 							if (!drawing.current) return;
 							const end = point(event);
-							if (mode === "crop") setCrop((current) => (current ? { ...current, end } : null));
-							else
-								setStrokes((current) =>
-									current.map((stroke, index) =>
-										index === current.length - 1
-											? { ...stroke, points: [...stroke.points, end] }
-											: stroke,
-									),
-								);
+							setCrop((current) => (current ? { ...current, end } : null));
 						}}
 						onPointerUp={() => {
 							drawing.current = false;
@@ -292,19 +249,4 @@ export function WorkflowMediaTools({
 			</div>
 		</GenerationModalShell>
 	);
-}
-
-function paintStrokes(ctx: CanvasRenderingContext2D, strokes: Stroke[]) {
-	ctx.lineJoin = "round";
-	ctx.lineCap = "round";
-	for (const stroke of strokes) {
-		ctx.strokeStyle = stroke.color;
-		ctx.lineWidth = stroke.width;
-		ctx.beginPath();
-		stroke.points.forEach((point, index) =>
-			index ? ctx.lineTo(point.x, point.y) : ctx.moveTo(point.x, point.y),
-		);
-		if (stroke.points.length === 1) ctx.lineTo(stroke.points[0].x + 0.1, stroke.points[0].y);
-		ctx.stroke();
-	}
 }

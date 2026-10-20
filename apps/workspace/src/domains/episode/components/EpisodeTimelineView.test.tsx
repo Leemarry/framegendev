@@ -876,7 +876,7 @@ describe("EpisodeTimelineView canvas generation", () => {
 		});
 		const section = useMediaGenerationStore.getState().activeRequest?.section;
 		expect(section?.headingText).toBe("林书彤");
-		expect(section?.prompt).toContain("## 林书彤");
+		expect(section?.prompt).not.toContain("## 林书彤");
 		expect(section?.prompt).toContain("形象定位：21岁女大学生");
 		expect(section?.prompt).not.toContain("旧形象定位");
 	});

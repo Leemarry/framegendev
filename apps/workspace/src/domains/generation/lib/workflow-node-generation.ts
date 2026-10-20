@@ -8,11 +8,29 @@ import { getNodeCapability } from "./workflow-node-capabilities";
 import { resolveWorkflowOutput } from "./workflow-node-output";
 import { readImageToolConfig } from "./workflow-image-tools";
 import {
-	orderWorkflowVideoReferences,
-	resolveWorkflowVideoFrames,
-	workflowVideoImages,
-	type WorkflowVideoMode,
+	resolveWorkflowVideoMode,
+	workflowVideoModeLimits,
+	workflowVideoModeLabels,
 } from "./workflow-video-frames";
+import { resolveWorkflowModelParams } from "./workflow-model-params";
+import { appendWorkflowCandidates } from "./workflow-node-candidates";
+
+/**
+ * 按节点配置的 `modelId` 找到目录路由。
+ *
+ * `modelId` 既可能是路由 id，也可能是旧卡片里保存的模型 id，
+ * 因此两个字段都要认。画布面板与请求构造共用这一份解析。
+ */
+export function findWorkflowNodeRoute(
+	catalog: GenerationModelsResponse | undefined,
+	kind: string | undefined,
+	modelId: string | undefined,
+) {
+	if (!catalog || !kind || !modelId) return undefined;
+	return catalog.routes.find(
+		(route) => route.kind === kind && (route.id === modelId || route.legacyModelId === modelId),
+	);
+}
 
 /** Resolve the configured catalog route and connected values before sending a real request. */
 export function workflowNodeRequest(
@@ -26,9 +44,7 @@ export function workflowNodeRequest(
 	if (!kind) throw new Error("该节点不支持生成");
 	const id = node.data.config?.modelId;
 	if (!id) throw new Error("请先选择生成模型");
-	const route = catalog.routes.find(
-		(item) => item.kind === kind && (item.id === id || item.legacyModelId === id),
-	);
+	const route = findWorkflowNodeRoute(catalog, kind, id);
 	const model = catalog.models.find((item) => item.kind === kind && item.id === id);
 	if (!route && !model) throw new Error("请先选择可用的生成模型");
 	if (route && (route.status !== "available" || route.configured === false))
@@ -68,23 +84,26 @@ export function workflowNodeRequest(
 		throw new Error("当前模型不支持引用素材");
 	if (route?.maxReferenceUrls && media.length > route.maxReferenceUrls)
 		throw new Error(`当前模型最多支持 ${route.maxReferenceUrls} 份引用素材`);
-	const params = Object.fromEntries(
-		(route?.params ?? model?.params ?? [])
-			.filter((param) => param.default !== undefined)
-			.map((param) => [param.name, param.default]),
-	);
-	Object.assign(params, node.data.config?.params);
+	const paramRoute = route ?? model;
+	const params = resolveWorkflowModelParams(paramRoute, node.data.config?.params ?? {}).params;
 	delete params.assetId;
 	delete params.imageTool;
-	// Video first/last frames are expressed by reference order, not by a param.
-	let referenceUrls = [...new Set(media.map(({ output }) => String(output.value)))];
+	const referenceUrls = [...new Set(media.map(({ output }) => String(output.value)))];
 	if (kind === "video") {
-		const mode = (node.data.config?.params?.videoMode as WorkflowVideoMode | undefined) ?? "text";
-		const images = workflowVideoImages(graph, node);
-		const frames = resolveWorkflowVideoFrames(mode, images);
-		referenceUrls = orderWorkflowVideoReferences(referenceUrls, frames);
+		const mode = resolveWorkflowVideoMode(
+			paramRoute?.params ?? [],
+			node.data.config?.params?.videoMode,
+			media.length,
+		);
+		if (mode) {
+			if (media.some(({ output }) => output.dataType !== "IMAGE"))
+				throw new Error("当前生成模式只接受图片输入");
+			const limit = workflowVideoModeLimits[mode];
+			if (limit && (media.length < limit.min || media.length > limit.max))
+				throw new Error(`${workflowVideoModeLabels[mode]}需要 ${limit.min} 至 ${limit.max} 张图片`);
+			params.videoMode = mode;
+		}
 	}
-	delete params.videoMode;
 	for (const param of route?.params ?? model?.params ?? [])
 		if (param.required && (params[param.name] === undefined || params[param.name] === ""))
 			throw new Error(`请配置${param.label}`);
@@ -109,8 +128,12 @@ export function workflowNodeRequest(
 	};
 }
 
-/** Keep candidates and update only the selected output; failures never fake a successful result. */
+/**
+ * 把一次生成结果并进节点：候选**追加**而不是覆盖，新结果成为当前结果，
+ * 旧候选留在历史里随时可以改选。失败与进行中的状态照旧如实反映，不伪造成功。
+ */
 export function workflowNodeResult(
+	graph: WorkflowGraph,
 	node: WorkflowNode,
 	result: GenerationMessageResponse,
 ): Partial<WorkflowNode["data"]> {
@@ -157,19 +180,21 @@ export function workflowNodeResult(
 		return { status: "generating", taskId: result.id };
 	}
 	const handle = node.data.handles.find((item) => item.type === "source");
+	const appended = appendWorkflowCandidates(graph, node, candidates);
+	const pool = appended.candidates ?? [];
+	const chosen = pool[appended.selectedCandidate ?? 0];
 	return {
 		status: "succeeded",
 		error: undefined,
 		taskId: undefined,
-		candidates,
-		selectedCandidate: 0,
+		...appended,
 		config: {
 			...node.data.config,
-			params: { ...node.data.config?.params, assetId: candidates[0].assetId },
+			params: { ...node.data.config?.params, assetId: chosen?.assetId },
 		},
 		outputs: {
 			...node.data.outputs,
-			[handle?.id ?? "output"]: { dataType: candidates[0].dataType, value: candidates[0].url },
+			[handle?.id ?? "output"]: { dataType: chosen.dataType, value: chosen.url },
 		},
 	};
 }

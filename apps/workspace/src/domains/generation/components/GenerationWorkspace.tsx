@@ -57,6 +57,7 @@ import {
 	openDocumentationUrl,
 	voicePreviewPlaybackBlockedMessage,
 } from "../lib/generation-surface-helpers";
+import { generationKindCopyOf } from "../lib/generation-kind-copy";
 
 export {
 	generationAssetSelectionKey,
@@ -149,14 +150,10 @@ export const GenerationWorkspace: React.FC<GenerationWorkspaceProps> = ({
 				: activeGenerationKind === "audio"
 					? "输入要转成语音的旁白、台词或配音文案"
 					: "描述想生成的视频镜头、运动、机位和节奏";
-	const submitLabel =
-		activeGenerationKind === "image"
-			? "生成图像"
-			: activeGenerationKind === "text"
-				? "生成文本"
-				: activeGenerationKind === "audio"
-					? "生成音频"
-					: "生成视频";
+	// 提交按钮文案统一取自 lib/generation-kind-copy.ts。
+	// 此前这里写的是「生成图像 / 生成音频」，嵌入式面板写的是「生成图片 / 生成语音」，
+	// 同一个动作两处叫法不同，属于词汇漂移，已按共享表收敛。
+	const submitLabel = generationKindCopyOf(activeGenerationKind).submitLabel;
 	const selectedFamilyBrand = generationModelBrand({
 		family: ws.selectedFamily,
 		route: ws.selectedRoute,
@@ -248,8 +245,9 @@ export const GenerationWorkspace: React.FC<GenerationWorkspaceProps> = ({
 	const sessionRequiredMessage = ws.needsConversation ? "请先从左侧新建或选择一个 session。" : "";
 	const canSelectReferenceAssets =
 		ws.hasConfiguredRoutesForKind && ws.selectedRoute.supportsReferenceUrls;
-	const referenceDialogTitle = activeGenerationKind === "video" ? "选择参考素材" : "选择参考图";
-	const referenceButtonLabel = activeGenerationKind === "video" ? "参考素材" : "参考图";
+	// 参考素材的标题与按钮文案同样取自共享表，避免「参考图 / 参考素材」在不同界面各判一次。
+	const referenceDialogTitle = generationKindCopyOf(activeGenerationKind).referenceDialogTitle;
+	const referenceButtonLabel = generationKindCopyOf(activeGenerationKind).referenceLabel;
 	const updateComposerGenerationCount = (value: string) => {
 		if (!routeGenerationCountParam) return;
 

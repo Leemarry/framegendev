@@ -180,7 +180,7 @@ const sectionContextFromIdentity = (
 		...identity,
 		markdown,
 		plainText: plainTextFromReferencePrompt(markdown),
-		prompt: createSectionGenerationPrompt(markdown, identity.headingText),
+		prompt: createSectionGenerationPrompt(markdown),
 	};
 };
 

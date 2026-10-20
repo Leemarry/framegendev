@@ -209,8 +209,8 @@ export const AudioReferenceSelectionPanel: React.FC<AudioReferenceSelectionPanel
 	);
 
 	const uploadMaterialAudioAsset = useCallback(
-		async (file: File) => {
-			const mediaAsset = await uploadMediaAsset(file, projectId?.trim() || undefined);
+		async (file: File, folderId?: string) => {
+			const mediaAsset = await uploadMediaAsset(file, projectId?.trim() || undefined, folderId);
 			void refreshMediaAssets();
 			return mediaAsset;
 		},

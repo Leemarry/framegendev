@@ -51,7 +51,9 @@ func Request(ctx context.Context, client *http.Client, baseURL, path, protocol, 
 	if protocol == Anthropic {
 		req.Header.Set("x-api-key", key)
 		req.Header.Set("anthropic-version", "2023-06-01")
-	} else {
+	} else if key != "" {
+		// A local instance authenticates nothing; sending "Bearer " would be a
+		// fabricated credential.
 		req.Header.Set("Authorization", "Bearer "+key)
 	}
 	if contentType != "" {

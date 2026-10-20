@@ -425,7 +425,7 @@ const mentionSectionContext = (
 		...identity,
 		markdown,
 		plainText,
-		prompt: createSectionGenerationPrompt(markdown, summary.title),
+		prompt: createSectionGenerationPrompt(markdown),
 	};
 };
 

@@ -1,79 +1,111 @@
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { WorkflowCanvasEditor } from "./WorkflowCanvasEditor";
 import type { WorkflowDocument } from "../../api/workflow";
 import { emptyWorkflowGraphV4 } from "../../lib/workflow-schema-v4";
+import { primaryModifier } from "@/lib/platform";
+
+/** 最近一次传给 ReactFlow 的配置，用于断言平移/框选的交互契约。 */
+let flowProps: {
+	deleteKeyCode?: unknown;
+	panOnDrag?: unknown;
+	selectionKeyCode?: unknown;
+	selectionOnDrag?: unknown;
+};
 
 vi.mock("@xyflow/react", async (importOriginal) => {
 	const actual = await importOriginal<typeof import("@xyflow/react")>();
 	return {
 		...actual,
 		ReactFlowProvider: ({ children }: { children: React.ReactNode }) => children,
-		ReactFlow: (props: React.ComponentProps<typeof actual.ReactFlow>) => (
-			<div
-				className="react-flow__pane"
-				data-testid="flow-pane"
-				onMouseUp={(event) => {
-					const fromNode = props.nodes?.[event.altKey ? 1 : 0];
-					if (!fromNode) return;
-					props.onConnectEnd?.(event.nativeEvent, {
-						isValid: event.ctrlKey,
-						from: { x: 220, y: 80 },
-						fromNode: {
-							...fromNode,
-							measured: {},
-							internals: { positionAbsolute: fromNode.position, z: 0, userNode: fromNode },
-						},
-						fromHandle: {
-							id: event.altKey ? "in" : "out",
-							nodeId: fromNode.id,
-							type: event.altKey ? "target" : "source",
-							position: event.altKey ? actual.Position.Left : actual.Position.Right,
-							x: 220,
-							y: 80,
-							width: 16,
-							height: 16,
-						},
-						fromPosition: event.altKey ? actual.Position.Left : actual.Position.Right,
-						to: { x: event.clientX, y: event.clientY },
-						toHandle: null,
-						toNode: null,
-						toPosition: actual.Position.Left,
-						pointer: { x: event.clientX, y: event.clientY },
-					});
-				}}
-			>
-				<button
-					onClick={() =>
-						props.onNodesChange?.([
-							{ id: "source", type: "position", position: { x: 100, y: 200 } },
-						])
-					}
+		ReactFlow: (props: React.ComponentProps<typeof actual.ReactFlow>) => {
+			flowProps = props;
+			return (
+				<div
+					className="react-flow__pane"
+					data-testid="flow-pane"
+					onMouseUp={(event) => {
+						const fromNode = props.nodes?.[event.altKey ? 1 : 0];
+						if (!fromNode) return;
+						props.onConnectEnd?.(event.nativeEvent, {
+							isValid: event.ctrlKey,
+							from: { x: 220, y: 80 },
+							fromNode: {
+								...fromNode,
+								measured: {},
+								internals: { positionAbsolute: fromNode.position, z: 0, userNode: fromNode },
+							},
+							fromHandle: {
+								id: event.altKey ? "in" : "out",
+								nodeId: fromNode.id,
+								type: event.altKey ? "target" : "source",
+								position: event.altKey ? actual.Position.Left : actual.Position.Right,
+								x: 220,
+								y: 80,
+								width: 16,
+								height: 16,
+							},
+							fromPosition: event.altKey ? actual.Position.Left : actual.Position.Right,
+							to: { x: event.clientX, y: event.clientY },
+							toHandle: null,
+							toNode: null,
+							toPosition: actual.Position.Left,
+							pointer: { x: event.clientX, y: event.clientY },
+						});
+					}}
 				>
-					移动节点
-				</button>
-				<button
-					onClick={() => props.onNodesChange?.([{ id: "source", type: "select", selected: true }])}
-				>
-					选中节点
-				</button>
-				<button
-					onClick={() =>
-						props.onConnect?.({
-							source: "source",
-							sourceHandle: "out",
-							target: "target",
-							targetHandle: "in",
-						})
-					}
-				>
-					连接
-				</button>
-				<button onClick={() => props.onNodesChange?.([{ id: "source", type: "remove" }])}>
-					删除节点
-				</button>
-			</div>
-		),
+					<button
+						onClick={() =>
+							props.onNodesChange?.([
+								{ id: "source", type: "position", position: { x: 100, y: 200 } },
+							])
+						}
+					>
+						移动节点
+					</button>
+					<button
+						onClick={() =>
+							props.onNodesChange?.([{ id: "source", type: "select", selected: true }])
+						}
+					>
+						选中节点
+					</button>
+					<button
+						onClick={() =>
+							props.onConnect?.({
+								source: "source",
+								sourceHandle: "out",
+								target: "target",
+								targetHandle: "in",
+							})
+						}
+					>
+						连接
+					</button>
+					<button
+						onClick={() =>
+							props.onNodesChange?.([{ id: "target", type: "select", selected: true }])
+						}
+					>
+						选中第二个节点
+					</button>
+					<button
+						onClick={() =>
+							props.onNodesChange?.(
+								(props.nodes ?? [])
+									.filter((node) => node.type === "workflowGroup")
+									.map((node) => ({ id: node.id, type: "select" as const, selected: true })),
+							)
+						}
+					>
+						选中所有分组
+					</button>
+					<button onClick={() => props.onNodesChange?.([{ id: "source", type: "remove" }])}>
+						删除节点
+					</button>
+				</div>
+			);
+		},
 	};
 });
 const workflow: WorkflowDocument = {
@@ -122,6 +154,21 @@ afterEach(() => {
 });
 
 describe("workflow graph persistence", () => {
+	it("box-selects with the left button in move mode and pans with the middle button", () => {
+		// 官方 index.vue：`panOnDrag = handMode ? true : [1]`、`selectionKeyCode = !handMode`。
+		// 移动工具下左键是框选（多选、打组都能只用鼠标完成），中键才平移；
+		// 切到抓手工具（H）或按住 Space 才整块平移画布。
+		render(<WorkflowCanvasEditor workflow={workflow} onUpdate={vi.fn()} />);
+		expect(flowProps.panOnDrag).toEqual([1]);
+		expect(flowProps.selectionOnDrag).toBe(true);
+		expect(flowProps.selectionKeyCode).toBeUndefined();
+
+		fireEvent.keyDown(screen.getByLabelText("工作流画布"), { key: "h" });
+		expect(flowProps.panOnDrag).toBe(true);
+		expect(flowProps.selectionOnDrag).toBe(false);
+		expect(flowProps.selectionKeyCode).toBeNull();
+	});
+
 	it.each([false, true])(
 		"keeps the picker after release/click and creates a connected node (reverse=%s)",
 		async (reverse) => {
@@ -282,5 +329,71 @@ describe("workflow graph persistence", () => {
 		expect(save.mock.lastCall?.[0].nodes.map((node: { id: string }) => node.id)).toEqual([
 			"target",
 		]);
+	});
+
+	it("deletes a selected edge with Delete as well as Backspace", () => {
+		render(<WorkflowCanvasEditor workflow={workflow} onUpdate={vi.fn()} />);
+		expect(flowProps.deleteKeyCode).toEqual(["Backspace", "Delete"]);
+	});
+
+	it("groups with Ctrl/⌘ + G, merges with Alt + G and ungroups with Shift + G", async () => {
+		vi.useFakeTimers();
+		const save = vi.fn().mockResolvedValue(undefined);
+		render(<WorkflowCanvasEditor workflow={workflow} onUpdate={save} />);
+		const canvas = screen.getByLabelText("工作流画布");
+		const groups = () =>
+			(save.mock.lastCall?.[0].nodes ?? []).filter(
+				(node: { type: string }) => node.type === "canvasGroup",
+			);
+		fireEvent.click(screen.getByText("选中节点"));
+		fireEvent.keyDown(canvas, { key: "g", ctrlKey: true });
+		await act(() => vi.advanceTimersByTimeAsync(500));
+		expect(groups()).toHaveLength(1);
+		fireEvent.click(screen.getByText("选中第二个节点"));
+		fireEvent.keyDown(canvas, { key: "g", metaKey: true });
+		await act(() => vi.advanceTimersByTimeAsync(500));
+		expect(groups()).toHaveLength(2);
+		// Alt + G 让选中的多个分组并成一组。
+		fireEvent.click(screen.getByText("选中所有分组"));
+		fireEvent.keyDown(canvas, { key: "g", altKey: true });
+		await act(() => vi.advanceTimersByTimeAsync(500));
+		expect(groups()).toHaveLength(1);
+		// Shift + G 把剩下的分组解开。
+		fireEvent.keyDown(canvas, { key: "g", shiftKey: true });
+		await act(() => vi.advanceTimersByTimeAsync(500));
+		expect(groups()).toHaveLength(0);
+	});
+
+	it("undoes with Ctrl/⌘ + Z and redoes with Shift + Z", async () => {
+		vi.useFakeTimers();
+		const save = vi.fn().mockResolvedValue(undefined);
+		render(<WorkflowCanvasEditor workflow={workflow} onUpdate={save} />);
+		const canvas = screen.getByLabelText("工作流画布");
+		fireEvent.click(screen.getByText("移动节点"));
+		await act(() => vi.advanceTimersByTimeAsync(500));
+		fireEvent.keyDown(canvas, { key: "z", ctrlKey: true });
+		await act(() => vi.advanceTimersByTimeAsync(500));
+		expect(save.mock.lastCall?.[0].nodes[0].position).toEqual({ x: 0, y: 0 });
+		fireEvent.keyDown(canvas, { key: "z", shiftKey: true });
+		await act(() => vi.advanceTimersByTimeAsync(500));
+		expect(save.mock.lastCall?.[0].nodes[0].position).toEqual({ x: 100, y: 200 });
+	});
+
+	it("lists every canvas operation in the 画布操作 panel", () => {
+		render(<WorkflowCanvasEditor workflow={workflow} onUpdate={vi.fn()} />);
+		fireEvent.click(screen.getByRole("button", { name: "帮助" }));
+		const panel = screen.getByText("画布操作").closest("[data-workflow-popup]") as HTMLElement;
+		for (const text of [
+			"双击空白处",
+			"左键拖动空白处",
+			"中键拖动空白处",
+			`${primaryModifier} + 滚轮`,
+			`${primaryModifier} + G`,
+			"Alt + G",
+			"Shift + G",
+			`Shift + Z / ${primaryModifier} + Y`,
+			"Delete / Backspace",
+		])
+			expect(within(panel).getByText(text)).toBeInTheDocument();
 	});
 });

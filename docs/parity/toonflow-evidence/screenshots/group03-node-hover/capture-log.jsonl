@@ -1,0 +1,5 @@
+{"number": 111, "file": "REF_111_视频节点_完整悬浮工具条_选中.png", "node": "视频节点", "feature": "完整悬浮工具条", "state": "选中", "route": "http://localhost:3001/#/workspace", "width": 1440, "height": 900}
+{"number": 112, "file": "REF_112_音频节点_完整悬浮工具条_选中.png", "node": "音频节点", "feature": "完整悬浮工具条", "state": "选中", "route": "http://localhost:3001/#/workspace", "width": 1440, "height": 900}
+{"number": 113, "file": "REF_113_图片生成节点_完整悬浮工具条_选中.png", "node": "图片生成节点", "feature": "完整悬浮工具条", "state": "选中", "route": "http://localhost:3001/#/workspace", "width": 1440, "height": 900}
+{"number": 114, "file": "REF_114_图片生成节点_历史记录_展开.png", "node": "图片生成节点", "feature": "历史记录", "state": "展开", "route": "http://localhost:3001/#/workspace", "width": 1440, "height": 900}
+{"number": 115, "file": "REF_115_视频生成节点_完整悬浮工具条_选中.png", "node": "视频生成节点", "feature": "完整悬浮工具条", "state": "选中", "route": "http://localhost:3001/#/workspace", "width": 1440, "height": 900}

@@ -3,8 +3,11 @@ import { resolveWorkflowOutput, withMediaInputs } from "../../lib/workflow-node-
 import type React from "react";
 import useSWR from "swr";
 import { useToast } from "@/hooks/useToast";
+import { primaryModifier } from "@/lib/platform";
 import { getMediaAssets, uploadMediaAsset, type MediaAsset } from "@/domains/workspace/api/media";
 import { WorkflowGroupView } from "./WorkflowGroupView";
+import { CanvasSelectionToolbar } from "./CanvasSelectionToolbar";
+import { nodeIconComponents } from "./canvasIcons";
 import { WorkflowRunControls } from "./WorkflowRunControls";
 import { CanvasAssetLibrary } from "./CanvasAssetLibrary";
 import "./workflow-canvas.css";
@@ -34,7 +37,8 @@ import {
 	ungroupWorkflowNodes,
 	mergeWorkflowGroups,
 	workflowSelectionTree,
-	workflowAbsolutePosition,
+	workflowSpinoffPosition,
+	workflowOutputPositions,
 	arrangeWorkflowSelection,
 	connectionToNewNode,
 	type PendingConnection,
@@ -42,11 +46,13 @@ import {
 	pasteWorkflowNodes,
 	type CanvasOperation,
 } from "../../lib/workflow-canvas-editing";
+import { canvasShortcutGroups, canvasShortcutText } from "../../lib/workflow-canvas-shortcuts";
 import {
 	ReactFlow,
 	ReactFlowProvider,
 	Background,
 	MiniMap,
+	SelectionMode,
 	getBezierPath,
 	Position,
 	addEdge,
@@ -60,18 +66,33 @@ import {
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import {
+	Boxes,
 	CircleHelp,
+	ChevronLeft,
+	Clipboard,
+	Columns3,
+	Copy,
+	CopyPlus,
 	Focus,
-	FolderOpen,
+	Folders,
+	Hand,
 	LayoutGrid,
+	Map as MapIcon,
 	Magnet,
+	Merge,
 	Minus,
+	MousePointer2,
+	Network,
 	Plus,
-	Waypoints,
-	X,
-	Undo2,
 	Redo2,
+	Route,
+	Rows3,
+	Trash2,
+	Undo2,
+	Ungroup,
 	Unlink,
+	Upload,
+	X,
 } from "lucide-react";
 import type { WorkflowDocument } from "../../api/workflow";
 import {
@@ -148,6 +169,12 @@ function WorkflowCanvasEditorInner({ workflow, onUpdate }: WorkflowCanvasEditorP
 	const [searchOpen, setSearchOpen] = useState(false);
 	const [search, setSearch] = useState("");
 	const [layoutSnapshot, setLayoutSnapshot] = useState<WorkflowGraph | null>(null);
+	// 工具模式与官方一致：V 移动（可拖节点、Shift 框选），H / 按住 Space 只挪画布。
+	const [tool, setTool] = useState<"move" | "hand">("move");
+	const [panHeld, setPanHeld] = useState(false);
+	/** 正在拉框选时隐藏选区悬浮条（官方 userSelectionActive）。 */
+	const [selecting, setSelecting] = useState(false);
+	const handMode = tool === "hand" || panHeld;
 	// "保存到素材库": the node output being written into the project assets.
 	const [saveToLibrary, setSaveToLibrary] = useState<CanvasSaveToLibraryOptions | null>(null);
 	const requestSaveToLibrary = useCallback(
@@ -462,50 +489,53 @@ function WorkflowCanvasEditorInner({ workflow, onUpdate }: WorkflowCanvasEditorP
 		);
 		setContextMenu(null);
 	};
+	/** 整理/成组按实测尺寸算间距；节点还没测量时退回能力表的默认尺寸。 */
+	const measuredSizes = () => new Map(nodes.map((node) => [node.id, node.measured ?? {}]));
+	const selectedIds = () => selection().nodes.map((node) => node.id);
+	/** 工具栏按钮与 Alt+Shift+F 共用同一个「整理画布」。 */
+	const arrangeCanvas = () => {
+		setLayoutSnapshot(graphRef.current);
+		applyGraph(arrangeWorkflowNodes(graphRef.current, measuredSizes()), "整理画布");
+		requestAnimationFrame(() => {
+			void flowRef.current?.fitView({ padding: 0.2, duration: 300 });
+		});
+	};
 	const arrangeSelection = (layout: SelectionLayout) => {
+		const ids = selectedIds();
+		if (ids.length < 2) return;
 		setLayoutSnapshot(graphRef.current);
 		applyGraph(
-			arrangeWorkflowSelection(
-				graphRef.current,
-				selection().nodes.map((node) => node.id),
-				layout,
-				new Map(nodes.map((node) => [node.id, node.measured ?? {}])),
-			),
+			arrangeWorkflowSelection(graphRef.current, ids, layout, measuredSizes()),
 			"整理选中节点",
 		);
 		setContextMenu(null);
 	};
 	const groupSelection = () => {
+		const ids = selectedIds();
+		if (!ids.length) return;
 		setLayoutSnapshot(graphRef.current);
-		applyGraph(
-			groupWorkflowNodes(
-				graphRef.current,
-				selection().nodes.map((node) => node.id),
-				new Map(nodes.map((node) => [node.id, node.measured ?? {}])),
-			),
-			"成组",
-		);
+		applyGraph(groupWorkflowNodes(graphRef.current, ids, measuredSizes()), "成组");
 		setContextMenu(null);
 	};
 	const ungroupSelection = (id?: string) => {
+		const targets = id ? [id] : selectedIds();
+		// 没选中分组时 onKeyDown 会走到这里，别为一次空操作记历史。
+		if (
+			!graphRef.current.nodes.some(
+				(node) => node.type === "canvasGroup" && targets.includes(node.id),
+			)
+		)
+			return;
 		setLayoutSnapshot(graphRef.current);
-		applyGraph(
-			ungroupWorkflowNodes(graphRef.current, id ? [id] : selection().nodes.map((node) => node.id)),
-			"解组",
-		);
+		applyGraph(ungroupWorkflowNodes(graphRef.current, targets), "解组");
 		setContextMenu(null);
 	};
 	const mergeSelectionGroups = () => {
+		const ids = selectedIds();
+		if (!ids.length) return;
 		try {
 			setLayoutSnapshot(graphRef.current);
-			applyGraph(
-				mergeWorkflowGroups(
-					graphRef.current,
-					selection().nodes.map((node) => node.id),
-					new Map(nodes.map((node) => [node.id, node.measured ?? {}])),
-				),
-				"合并分组",
-			);
+			applyGraph(mergeWorkflowGroups(graphRef.current, ids, measuredSizes()), "合并分组");
 		} catch (failure) {
 			toast.error(failure instanceof Error ? failure.message : "合并分组失败");
 		}
@@ -545,9 +575,12 @@ function WorkflowCanvasEditorInner({ workflow, onUpdate }: WorkflowCanvasEditorP
 	const duplicateNode = (id?: string) => {
 		const copied = selection(id);
 		if (!copied.nodes.length) return;
-		const first = workflowAbsolutePosition(copied.nodes[0], graphRef.current.nodes);
 		applyGraph(
-			pasteWorkflowNodes(graphRef.current, copied, { x: first.x + 32, y: first.y + 32 }),
+			pasteWorkflowNodes(
+				graphRef.current,
+				copied,
+				workflowSpinoffPosition(copied.nodes[0], graphRef.current.nodes),
+			),
 			"创建副本",
 		);
 		setContextMenu(null);
@@ -646,7 +679,8 @@ function WorkflowCanvasEditorInner({ workflow, onUpdate }: WorkflowCanvasEditorP
 			const latest = graphRef.current.nodes.find((item) => item.id === id);
 			if (latest) {
 				const finished = await finishWorkflowImageTool(latest, result, workflow.projectId);
-				if (mounted.current) updateNodeData(id, workflowNodeResult(latest, finished));
+				if (mounted.current)
+					updateNodeData(id, workflowNodeResult(graphRef.current, latest, finished));
 			}
 		} catch (error) {
 			if (mounted.current) {
@@ -726,7 +760,7 @@ function WorkflowCanvasEditorInner({ workflow, onUpdate }: WorkflowCanvasEditorP
 				node.data.generationStartedAt !== startedAt
 			)
 				continue;
-			const data = workflowNodeResult(node, result);
+			const data = workflowNodeResult(graph, node, result);
 			if (data.status === "generating" && node.data.taskId === recoveredId) continue;
 			if (data.status === "generating") data.taskId = recoveredId;
 			graph = {
@@ -746,24 +780,46 @@ function WorkflowCanvasEditorInner({ workflow, onUpdate }: WorkflowCanvasEditorP
 			scheduleSave(graph, "生成结果");
 		}
 	}, [taskResults.data, scheduleSave]);
+	/**
+	 * 把素材落成画布节点。
+	 *
+	 * - `nodeId`：覆盖已有节点的输出，而不是新建（替换素材走这条）；
+	 * - `connectFrom`：新建节点后把它接回来源端口（标记、截帧这类派生产物，官方都会连线）；
+	 * - `label`：新节点的显示名，缺省用素材文件名。
+	 */
 	const insertAssets = (
 		assets: MediaAsset[],
 		position: { x: number; y: number },
-		nodeId?: string,
+		options: {
+			nodeId?: string;
+			outputOf?: string;
+			connectFrom?: { nodeId: string; handleId: string };
+			label?: string;
+			action?: string;
+		} = {},
 	) => {
+		const { nodeId, connectFrom, label, action } = options;
 		let graph = graphRef.current;
+		const source = graph.nodes.find((node) => node.id === options.outputOf);
+		const positions = source
+			? workflowOutputPositions(source, graph.nodes, assets.length, measuredSizes())
+			: undefined;
 		for (const [index, asset] of assets.entries()) {
 			if (asset.kind === "text") continue;
 			const existing = nodeId ? graph.nodes.find((node) => node.id === nodeId) : undefined;
 			if (nodeId && !existing) continue;
 			const node =
-				existing ?? makeNode(`${asset.kind}Node`, { x: position.x + index * 272, y: position.y });
+				existing ??
+				makeNode(
+					`${asset.kind}Node`,
+					positions?.[index] ?? { x: position.x + index * 272, y: position.y },
+				);
 			const handle = node.data.handles.find((item) => item.type === "source");
 			const next: WorkflowNode = {
 				...node,
 				data: {
 					...node.data,
-					label: existing?.data.label ?? asset.filename,
+					label: existing?.data.label ?? label ?? asset.filename,
 					config: {
 						...node.data.config,
 						params: { ...node.data.config?.params, assetId: asset.id },
@@ -785,8 +841,16 @@ function WorkflowCanvasEditorInner({ workflow, onUpdate }: WorkflowCanvasEditorP
 					? graph.nodes.map((item) => (item.id === existing.id ? next : item))
 					: [...graph.nodes, next],
 			};
+			if (!existing && connectFrom) {
+				const edge = connectionToNewNode(
+					graph,
+					{ nodeId: connectFrom.nodeId, handleId: connectFrom.handleId, type: "source" },
+					next,
+				);
+				if (edge) graph = { ...graph, edges: [...graph.edges, edge] };
+			}
 		}
-		applyGraph(graph, "导入素材");
+		applyGraph(graph, action ?? "导入素材");
 	};
 	const uploadFiles = async (files: File[], position: { x: number; y: number }) => {
 		setUploading(true);
@@ -828,9 +892,28 @@ function WorkflowCanvasEditorInner({ workflow, onUpdate }: WorkflowCanvasEditorP
 		try {
 			pasteText(await navigator.clipboard.readText(), position);
 		} catch {
-			toast.info("请在画布上使用 Ctrl / ⌘ + V 粘贴文本或媒体");
+			toast.info(`请在画布上使用 ${primaryModifier} + V 粘贴文本或媒体`);
 		}
 	};
+
+	// Space 是「按住即抓手」：抬起或窗口失焦都要退出，否则会卡在抓手模式。
+	useEffect(() => {
+		if (!panHeld) return;
+		const release = (event: Event) => {
+			if (event.type === "blur") {
+				setPanHeld(false);
+				return;
+			}
+			const key = event as KeyboardEvent;
+			if (key.code === "Space" || key.key === " ") setPanHeld(false);
+		};
+		window.addEventListener("keyup", release);
+		window.addEventListener("blur", release);
+		return () => {
+			window.removeEventListener("keyup", release);
+			window.removeEventListener("blur", release);
+		};
+	}, [panHeld]);
 
 	useEffect(() => {
 		mounted.current = true;
@@ -840,6 +923,40 @@ function WorkflowCanvasEditorInner({ workflow, onUpdate }: WorkflowCanvasEditorP
 		};
 	}, [flush]);
 
+	/**
+	 * 选区悬浮条的数据源，对应官方 selectionToolbar.vue：
+	 * 取选中节点的外接矩形，换算成容器坐标后贴在选区上沿居中。
+	 *
+	 * 显示条件也照官方：`selected.length > 0 && (nodesSelectionActive || hasGroup)`。
+	 * `nodesSelectionActive` 指「框选出来的多选」，所以**单选一个节点不显示这条**——
+	 * 只有框选到多个节点、或选中了分组时才出现；拉框过程中（userSelectionActive）隐藏。
+	 */
+	const selectedNodes = nodes.filter((node) => node.selected);
+	const selectedHasGroup = selectedNodes.some((node) => node.data.node.type === "canvasGroup");
+	const showSelectionToolbar = selectedNodes.length > 1 || selectedHasGroup;
+	const selectedCanArrange =
+		selectedNodes.length > 1 &&
+		selectedNodes.every(
+			(node) => (node.measured?.width ?? 0) > 0 && (node.measured?.height ?? 0) > 0,
+		);
+	const selectionAnchor = (() => {
+		if (!showSelectionToolbar) return null;
+		let minX = Infinity;
+		let minY = Infinity;
+		let maxX = -Infinity;
+		for (const node of selectedNodes) {
+			const width = node.measured?.width ?? 0;
+			minX = Math.min(minX, node.position.x);
+			minY = Math.min(minY, node.position.y);
+			maxX = Math.max(maxX, node.position.x + width);
+		}
+		return {
+			x: viewport.x + ((minX + maxX) / 2) * viewport.zoom,
+			// 官方留 12px 间距，贴在选区上沿。
+			y: viewport.y + minY * viewport.zoom - 12,
+		};
+	})();
+
 	return (
 		<NodeConfigContext.Provider
 			value={{
@@ -847,8 +964,8 @@ function WorkflowCanvasEditorInner({ workflow, onUpdate }: WorkflowCanvasEditorP
 				generate: (id) => void generateNode(id),
 				generationLocked,
 				remove: removeNode,
-				duplicate: duplicateNode,
 				copy,
+				duplicate: duplicateNode,
 				graph: graphRef.current,
 				disconnect: (id) =>
 					applyGraph(
@@ -899,7 +1016,7 @@ function WorkflowCanvasEditorInner({ workflow, onUpdate }: WorkflowCanvasEditorP
 		>
 			<div
 				ref={canvasRef}
-				className="relative h-full min-h-0 w-full overflow-hidden bg-background"
+				className="relative h-full min-h-0 w-full overflow-hidden bg-background select-none [&_input]:select-text [&_textarea]:select-text"
 				tabIndex={0}
 				aria-label="工作流画布"
 				onPointerDown={(event) => {
@@ -911,11 +1028,7 @@ function WorkflowCanvasEditorInner({ workflow, onUpdate }: WorkflowCanvasEditorP
 					setEdgeMenu(null);
 				}}
 				onPointerDownCapture={(event) => {
-					if (
-						!(event.target instanceof Element) ||
-						event.target.closest("input,textarea,select,[contenteditable=true]")
-					)
-						return;
+					if (isEditableTarget(event.target)) return;
 					canvasRef.current?.focus({ preventScroll: true });
 				}}
 				onDragOver={(event) => {
@@ -931,11 +1044,7 @@ function WorkflowCanvasEditorInner({ workflow, onUpdate }: WorkflowCanvasEditorP
 					}
 				}}
 				onPaste={(event) => {
-					if (
-						event.target instanceof Element &&
-						event.target.closest("input,textarea,[contenteditable=true]")
-					)
-						return;
+					if (isEditableTarget(event.target)) return;
 					const files = Array.from(event.clipboardData.files);
 					const text = event.clipboardData.getData("text/plain");
 					event.preventDefault();
@@ -944,22 +1053,15 @@ function WorkflowCanvasEditorInner({ workflow, onUpdate }: WorkflowCanvasEditorP
 					else paste();
 				}}
 				onKeyDown={(event) => {
-					if (
-						event.target instanceof Element &&
-						event.target.closest("input,textarea,select,[contenteditable=true]")
-					)
-						return;
-					// Toonflow's addNode shortcut: Tab opens the node picker at the pointer.
-					if (event.key === "Tab") {
+					if (isEditableTarget(event.target) || event.nativeEvent.isComposing) return;
+					// 这里实现的每一条都要在 lib/workflow-canvas-shortcuts.ts 里有对应行，
+					// 提示面板与设置页的文案都从那份清单派生。
+					const primary = event.ctrlKey || event.metaKey;
+					const key = event.key.toLowerCase();
+					// Tab：在画布中间添加节点（官方 addNode）。
+					if (event.key === "Tab" && !event.altKey) {
 						event.preventDefault();
 						setContextMenu(centerPositionMenu());
-						return;
-					}
-					if (event.key === "Delete" || event.key === "Backspace") {
-						if (selection().nodes.length) {
-							event.preventDefault();
-							removeSelection();
-						}
 						return;
 					}
 					if (
@@ -976,53 +1078,92 @@ function WorkflowCanvasEditorInner({ workflow, onUpdate }: WorkflowCanvasEditorP
 						setSearchOpen(false);
 						return;
 					}
-					if (!(event.ctrlKey || event.metaKey)) return;
-					const key = event.key.toLowerCase();
-					if (event.ctrlKey || event.metaKey) {
-						// Toonflow's zoomIn / zoomOut / fitView shortcuts.
-						if (event.key === "=" || event.key === "+") {
+					if (event.key === "Delete" || event.key === "Backspace") {
+						// 只选中连线时不做任何事，交给 ReactFlow 的 deleteKeyCode 删除。
+						if (selection().nodes.length) {
 							event.preventDefault();
-							void flowRef.current?.zoomIn({ duration: 150 });
+							removeSelection();
 						}
-						if (event.key === "-") {
+						return;
+					}
+					// 整理画布：Alt + Shift + F（官方 arrange）。
+					if (event.altKey && event.shiftKey && key === "f") {
+						event.preventDefault();
+						arrangeCanvas();
+						return;
+					}
+					// 工具：V 移动、H 抓手，按住 Space 临时抓手（官方 moveTool / handTool / pan）。
+					if (!primary && !event.altKey) {
+						if (key === "v" || key === "h") {
 							event.preventDefault();
-							void flowRef.current?.zoomOut({ duration: 150 });
+							setTool(key === "h" ? "hand" : "move");
+							return;
 						}
-						if (event.key === "0") {
+						if (event.key === " " || event.code === "Space") {
+							// 空格默认会滚动页面，也会「点」当前聚焦的按钮。
 							event.preventDefault();
-							void flowRef.current?.fitView({ padding: 0.2, duration: 300 });
+							setPanHeld(true);
+							return;
 						}
 					}
-					if (key === "g") {
+					// 打组 / 合并分组 / 解组：Ctrl / ⌘ + G、Alt + G、Shift + G。
+					// 同时按住多个修饰键时与官方一致：带 Shift 一律解组，Alt 才合并。
+					if (key === "g" && (primary || event.altKey || event.shiftKey)) {
 						event.preventDefault();
 						if (event.shiftKey) ungroupSelection();
 						else if (event.altKey) mergeSelectionGroups();
 						else groupSelection();
+						return;
+					}
+					// 撤销 / 重做：Ctrl / ⌘ + Z、Shift + Z、Ctrl + Y。
+					if (key === "z" && (primary || event.shiftKey)) {
+						event.preventDefault();
+						if (event.shiftKey) redo();
+						else undo();
+						return;
+					}
+					if (key === "y" && primary) {
+						event.preventDefault();
+						redo();
+						return;
+					}
+					if (!primary) return;
+					// 放大 / 缩小 / 适应视图：Ctrl / ⌘ + =、-、0。
+					if (event.key === "=" || event.key === "+") {
+						event.preventDefault();
+						void flowRef.current?.zoomIn({ duration: 150 });
+						return;
+					}
+					if (event.key === "-") {
+						event.preventDefault();
+						void flowRef.current?.zoomOut({ duration: 150 });
+						return;
+					}
+					if (event.key === "0") {
+						event.preventDefault();
+						void flowRef.current?.fitView({ padding: 0.2, duration: 300 });
+						return;
 					}
 					if (key === "f") {
 						event.preventDefault();
 						setSearchOpen(true);
-					}
-					if (key === "z") {
-						event.preventDefault();
-						if (event.shiftKey) redo();
-						else undo();
-					}
-					if (key === "y") {
-						event.preventDefault();
-						redo();
+						return;
 					}
 					if (key === "c" && selection().nodes.length) {
 						event.preventDefault();
 						copy();
+						return;
 					}
+					// 剪贴板里没有节点时保留原生粘贴，交给 onPaste 处理文本和媒体。
 					if (key === "v" && clipboard.current) {
 						event.preventDefault();
 						paste();
+						return;
 					}
 					if (key === "d") {
 						event.preventDefault();
 						duplicateNode();
+						return;
 					}
 					if (key === "a") {
 						event.preventDefault();
@@ -1044,7 +1185,7 @@ function WorkflowCanvasEditorInner({ workflow, onUpdate }: WorkflowCanvasEditorP
 					}}
 				/>
 				<ReactFlow<CanvasNode, CanvasEdge>
-					className="workflow-canvas-flow"
+					className={cn("workflow-canvas-flow", handMode && "workflow-canvas-hand")}
 					nodes={nodes}
 					edges={showEdges ? highlightActiveEdges : []}
 					nodeTypes={nodeTypes}
@@ -1145,9 +1286,21 @@ function WorkflowCanvasEditorInner({ workflow, onUpdate }: WorkflowCanvasEditorP
 					// reports as ctrlKey + wheel) zooms around the pointer. xyflow's
 					// pan-on-scroll handler gives exactly that once zoomOnScroll is off.
 					zoomOnScroll={false}
-					selectionOnDrag
-					panOnDrag={[1, 2]}
+					// 官方 index.vue：`panOnDrag = handMode ? true : [1]`、`selectionKeyCode = !handMode`。
+					// 移动工具下左键拖动是**框选**（中键才平移），抓手工具 / 按住 Space 才平移整张画布；
+					// 这样多选、打组都能只用鼠标完成。
+					panOnDrag={handMode ? true : [1]}
+					selectionOnDrag={!handMode}
+					selectionKeyCode={handMode ? null : undefined}
+					selectionMode={SelectionMode.Partial}
 					zoomOnDoubleClick={false}
+					// 只选中连线时由 ReactFlow 删除（Delete / Backspace），节点删除走 onKeyDown。
+					deleteKeyCode={["Backspace", "Delete"]}
+					// 拉框选的过程中隐藏选区悬浮条（官方 userSelectionActive）。
+					onSelectionStart={() => setSelecting(true)}
+					onSelectionEnd={() => setSelecting(false)}
+					// Ctrl / ⌘ + 滚轮都以指针为中心缩放，跨平台与帮助文案一致。
+					zoomActivationKeyCode={["Control", "Meta"]}
 					onNodeDragStart={(event) => {
 						editGroup.current = null;
 						setContextMenu(null);
@@ -1272,6 +1425,21 @@ function WorkflowCanvasEditorInner({ workflow, onUpdate }: WorkflowCanvasEditorP
 						});
 					}}
 				/>
+				{selectionAnchor && !selecting && (
+					<CanvasSelectionToolbar
+						anchor={selectionAnchor}
+						bounds={{
+							width: canvasRef.current?.clientWidth ?? 0,
+							height: canvasRef.current?.clientHeight ?? 0,
+						}}
+						canArrange={selectedCanArrange}
+						hasGroup={selectedHasGroup}
+						onArrange={arrangeSelection}
+						onDuplicate={() => duplicateNode()}
+						onGroup={groupSelection}
+						onUngroup={() => ungroupSelection()}
+					/>
+				)}
 				<div
 					role="status"
 					className="absolute right-4 top-4 flex items-center gap-2 rounded-md border border-border bg-background/95 px-3 py-2 text-sm shadow-sm"
@@ -1293,32 +1461,27 @@ function WorkflowCanvasEditorInner({ workflow, onUpdate }: WorkflowCanvasEditorP
 				</div>
 				<div className="absolute bottom-4 left-4 z-20 flex items-center gap-0.5 rounded-lg border border-border bg-card/95 p-1 shadow-sm">
 					<ToolButton label="素材库" onClick={() => setLibraryOpen((value) => !value)}>
-						<FolderOpen />
+						<Folders />
+					</ToolButton>
+					<ToolButton label="整理画布" onClick={arrangeCanvas}>
+						<Network />
+					</ToolButton>
+					<ToolButton label="移动工具（V）" pressed={!handMode} onClick={() => setTool("move")}>
+						<MousePointer2 />
 					</ToolButton>
 					<ToolButton
-						label="整理画布"
-						onClick={() => {
-							setLayoutSnapshot(graphRef.current);
-							applyGraph(
-								arrangeWorkflowNodes(
-									graphRef.current,
-									new Map(nodes.map((node) => [node.id, node.measured ?? {}])),
-								),
-								"整理画布",
-							);
-							requestAnimationFrame(() => {
-								void flowRef.current?.fitView({ padding: 0.2, duration: 300 });
-							});
-						}}
+						label="抓手工具（H，按住 Space 临时）"
+						pressed={handMode}
+						onClick={() => setTool("hand")}
 					>
-						<LayoutGrid />
+						<Hand />
 					</ToolButton>
 					<ToolButton
 						label="显示或隐藏地图"
 						pressed={showMap}
 						onClick={() => setShowMap((value) => !value)}
 					>
-						<Focus />
+						<MapIcon />
 					</ToolButton>
 					<ToolButton
 						label="网格吸附"
@@ -1332,7 +1495,7 @@ function WorkflowCanvasEditorInner({ workflow, onUpdate }: WorkflowCanvasEditorP
 						pressed={showEdges}
 						onClick={() => setShowEdges((value) => !value)}
 					>
-						<Waypoints />
+						<Route />
 					</ToolButton>
 					<ToolButton
 						label="适应视图"
@@ -1509,24 +1672,37 @@ function WorkflowCanvasEditorInner({ workflow, onUpdate }: WorkflowCanvasEditorP
 				{helpOpen && (
 					<div
 						data-workflow-popup=""
-						className="absolute bottom-16 left-4 z-20 w-80 rounded-lg border border-border bg-card p-4 text-sm shadow-md"
+						className="absolute bottom-16 left-4 z-20 flex max-h-[70%] w-96 max-w-[calc(100%-2rem)] flex-col rounded-lg border border-border bg-card p-4 text-sm shadow-md"
 					>
-						<div className="mb-3 flex justify-between">
-							<strong>画布操作</strong>
+						<div className="mb-2 flex items-start justify-between gap-2">
+							<div>
+								<strong>画布操作</strong>
+								<p className="text-xs text-muted-foreground">键位与鼠标手势，与设置 → 快捷键同源</p>
+							</div>
 							<button aria-label="关闭帮助" onClick={() => setHelpOpen(false)}>
 								<X className="size-4" />
 							</button>
 						</div>
-						<p>双击空白处：添加节点；Tab：在画布中间添加节点；右键：操作菜单。</p>
-						<p>左键拖动空白处框选；中键 / 右键或空格拖动画布；滚轮平移，Ctrl / ⌘ + 滚轮缩放。</p>
-						<p>Ctrl / ⌘ + =、-、0：放大、缩小、适应视图。</p>
-						<p>拖动端口连接；点击连线弹出「断开连接」，移开即关闭。</p>
-						<p>按住 Alt 拖动节点：复制节点；Alt + Ctrl（⌥⌘）：连副本一起复制连线。</p>
-						<p>Ctrl / ⌘ + C、V、D：复制、粘贴、创建副本。</p>
-						<p>Ctrl / ⌘ + G：打组；Alt + G：合并分组；Shift + G：解组。</p>
-						<p>Ctrl / ⌘ + F：搜索节点。</p>
-						<p>Ctrl / ⌘ + Z：撤销；Shift + Z 或 Ctrl + Y：重做。</p>
-						<p>Delete / Backspace：删除选中的节点或连线。</p>
+						<div className="min-h-0 space-y-3 overflow-y-auto pr-1">
+							{canvasShortcutGroups.map((group) => (
+								<section key={group.label} className="space-y-1">
+									<h3 className="px-1 text-xs font-semibold text-muted-foreground">
+										{group.label}
+									</h3>
+									{group.items.map((item) => (
+										<div
+											key={item.label}
+											className="flex items-start justify-between gap-3 rounded px-1 py-0.5"
+										>
+											<span className="min-w-0">{item.label}</span>
+											<kbd className="shrink-0 rounded-sm border border-border bg-ide-editor px-1.5 py-0.5 font-mono text-[11px] leading-5 text-muted-foreground">
+												{canvasShortcutText(item)}
+											</kbd>
+										</div>
+									))}
+								</section>
+							))}
+						</div>
 					</div>
 				)}
 				{edgeMenu && (
@@ -1586,12 +1762,14 @@ function WorkflowCanvasEditorInner({ workflow, onUpdate }: WorkflowCanvasEditorP
 								selectionMode={picker.nodeId ? "single" : "multiple"}
 								confirmLabel="加入画布"
 								description="选择项目素材或上传本地文件。"
-								onUploadAsset={(file) => uploadMediaAsset(file, workflow.projectId)}
+								onUploadAsset={(file, folderId) =>
+									uploadMediaAsset(file, workflow.projectId, folderId)
+								}
 								onOpenChange={(open) => {
 									if (!open) setPicker(null);
 								}}
 								onConfirmSelection={(assets) => {
-									insertAssets(assets, picker.position, picker.nodeId);
+									insertAssets(assets, picker.position, { nodeId: picker.nodeId });
 									setPicker(null);
 								}}
 							/>
@@ -1674,6 +1852,13 @@ function WorkflowCanvasEditorInner({ workflow, onUpdate }: WorkflowCanvasEditorP
 				}}
 			/>
 		</NodeConfigContext.Provider>
+	);
+}
+
+/** 输入类控件里的按键与粘贴都归控件自己处理，画布快捷键不抢。 */
+function isEditableTarget(target: EventTarget | null) {
+	return (
+		target instanceof Element && !!target.closest("input,textarea,select,[contenteditable=true]")
 	);
 }
 
@@ -1778,41 +1963,53 @@ function CanvasContextMenu({
 		>
 			{menu.selection ? (
 				<>
-					<MenuButton label="成组" onClick={onGroup} />
-					<MenuButton label="合并分组" onClick={onMergeGroups} />
-					<MenuButton label="解组" onClick={onUngroup} />
-					<MenuButton label="复制选中节点" onClick={() => onCopy()} />
-					<MenuButton label="创建副本" onClick={() => onDuplicate()} />
-					{(["horizontal", "vertical", "grid"] as const).map((layout, index) => (
-						<MenuButton
-							key={layout}
-							label={["水平排列", "垂直排列", "网格排列"][index]}
-							onClick={() => onArrangeSelection(layout)}
-						/>
-					))}
-					<MenuButton label={`删除选中节点（${selectionCount}）`} onClick={onDeleteSelection} />
+					<MenuButton label="成组" icon={Boxes} onClick={onGroup} />
+					<MenuButton label="合并分组" icon={Merge} onClick={onMergeGroups} />
+					<MenuButton label="解组" icon={Ungroup} onClick={onUngroup} />
+					<MenuButton label="复制选中节点" icon={Copy} onClick={() => onCopy()} />
+					<MenuButton label="创建副本" icon={CopyPlus} onClick={() => onDuplicate()} />
+					<MenuButton
+						label="水平排列"
+						icon={Columns3}
+						onClick={() => onArrangeSelection("horizontal")}
+					/>
+					<MenuButton
+						label="垂直排列"
+						icon={Rows3}
+						onClick={() => onArrangeSelection("vertical")}
+					/>
+					<MenuButton
+						label="宫格排列"
+						icon={LayoutGrid}
+						onClick={() => onArrangeSelection("grid")}
+					/>
+					<MenuButton
+						label={`删除选中节点（${selectionCount}）`}
+						icon={Trash2}
+						onClick={onDeleteSelection}
+					/>
 				</>
 			) : menu.nodeId ? (
 				<>
-					{isGroup && <MenuButton label="解组" onClick={onUngroup} />}
-					<MenuButton label="复制节点" onClick={() => onCopy(menu.nodeId!)} />
-					<MenuButton label="创建副本" onClick={() => onDuplicate(menu.nodeId!)} />
-					<MenuButton label="删除节点" onClick={() => onDelete(menu.nodeId!)} />
-					<MenuButton label="添加节点" onClick={onOpenNodes} />
+					{isGroup && <MenuButton label="解组" icon={Ungroup} onClick={onUngroup} />}
+					<MenuButton label="复制节点" icon={Copy} onClick={() => onCopy(menu.nodeId!)} />
+					<MenuButton label="创建副本" icon={CopyPlus} onClick={() => onDuplicate(menu.nodeId!)} />
+					<MenuButton label="删除节点" icon={Trash2} onClick={() => onDelete(menu.nodeId!)} />
+					<MenuButton label="添加节点" icon={Plus} onClick={onOpenNodes} />
 				</>
 			) : menu.mode === "actions" ? (
 				<>
-					<MenuButton label="上传" onClick={onUpload} />
-					<MenuButton label="添加节点" onClick={onOpenNodes} />
+					<MenuButton label="上传" icon={Upload} onClick={onUpload} />
+					<MenuButton label="添加节点" icon={Plus} onClick={onOpenNodes} />
 					<div className="my-1 border-t border-border" />
-					<MenuButton label="撤销" disabled={!canUndo} onClick={onUndo} />
-					<MenuButton label="重做" disabled={!canRedo} onClick={onRedo} />
+					<MenuButton label="撤销" icon={Undo2} disabled={!canUndo} onClick={onUndo} />
+					<MenuButton label="重做" icon={Redo2} disabled={!canRedo} onClick={onRedo} />
 					<div className="my-1 border-t border-border" />
-					<MenuButton label="粘贴节点、文本或媒体" onClick={onPaste} />
+					<MenuButton label="粘贴节点、文本或媒体" icon={Clipboard} onClick={onPaste} />
 				</>
 			) : (
 				<>
-					<MenuButton label="返回操作菜单" onClick={onBack} />
+					<MenuButton label="返回操作菜单" icon={ChevronLeft} onClick={onBack} />
 					<div className="border-t border-border" />
 					{menu.connection && (
 						<p className="px-2 py-1 text-xs text-muted-foreground">选择兼容节点并连接</p>
@@ -1826,6 +2023,7 @@ function CanvasContextMenu({
 							<MenuButton
 								key={type}
 								label={getNodeCapability(type).label}
+								icon={nodeIconComponents[getNodeCapability(type).icon]}
 								onClick={() => onAdd(type)}
 							/>
 						))}
@@ -1837,10 +2035,12 @@ function CanvasContextMenu({
 
 function MenuButton({
 	label,
+	icon: Icon,
 	onClick,
 	disabled,
 }: {
 	label: string;
+	icon?: typeof Plus;
 	onClick?: () => void;
 	disabled?: boolean;
 }) {
@@ -1852,7 +2052,7 @@ function MenuButton({
 			role="menuitem"
 			className="disabled:opacity-40 disabled:pointer-events-none flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm hover:bg-muted"
 		>
-			<Plus className="size-4" />
+			{Icon ? <Icon className="size-4" /> : <Plus className="size-4" />}
 			{label}
 		</button>
 	);

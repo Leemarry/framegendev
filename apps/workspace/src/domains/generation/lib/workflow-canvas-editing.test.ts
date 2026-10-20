@@ -6,6 +6,7 @@ import {
 	ungroupWorkflowNodes,
 	mergeWorkflowGroups,
 	workflowAbsolutePosition,
+	workflowOutputPositions,
 	workflowSelectionTree,
 	connectionToNewNode,
 	arrangeWorkflowSelection,
@@ -27,6 +28,19 @@ const graph: WorkflowGraph = {
 };
 
 describe("canvas editing", () => {
+	it("places processed outputs beside a grouped source and below existing results", () => {
+		const grouped = groupWorkflowNodes(graph, ["a"]);
+		const source = grouped.nodes.find((node) => node.id === "a")!;
+		const sizes = new Map([[source.id, { width: 400, height: 240 }]]);
+		const first = workflowOutputPositions(source, grouped.nodes, 1, sizes)[0];
+		expect(first).toEqual({ x: 480, y: 40 });
+		const existing = { ...graph.nodes[1], position: first, width: 320, height: 280 };
+		const positions = workflowOutputPositions(source, [...grouped.nodes, existing], 2, sizes);
+		expect(positions).toEqual([
+			{ x: 480, y: 360 },
+			{ x: 480, y: 680 },
+		]);
+	});
 	it("preserves child world coordinates through grouping, copying and ungrouping", () => {
 		const grouped = groupWorkflowNodes(graph, ["a", "b"]);
 		const group = grouped.nodes[0];

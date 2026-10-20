@@ -375,11 +375,11 @@ describe("material folder workflows", () => {
 		});
 		mount();
 		await screen.findByRole("button", { name: "预览 root.png" });
-		fireEvent.click(screen.getByRole("button", { name: "筛选素材" }));
-		fireEvent.keyDown(screen.getByRole("combobox", { name: "浏览范围" }), { key: "Enter" });
-		fireEvent.keyDown(await screen.findByRole("option", { name: "全部素材" }), { key: "Enter" });
+		// 浏览范围现在由工具栏的两态切换控制，不再藏在筛选弹窗里。
+		fireEvent.click(screen.getByRole("button", { name: "扁平" }));
 		expect(screen.getByRole("button", { name: "预览 nested.png" })).toBeInTheDocument();
 		expect(screen.queryByRole("button", { name: "打开文件夹 Child" })).not.toBeInTheDocument();
+		fireEvent.click(screen.getByRole("button", { name: "筛选素材" }));
 		expect(screen.getByRole("checkbox", { name: "包含子文件夹" })).toBeDisabled();
 		fireEvent.change(screen.getByRole("textbox", { name: "筛选标签" }), {
 			target: { value: "nested" },
@@ -391,8 +391,7 @@ describe("material folder workflows", () => {
 		await waitFor(() =>
 			expect(screen.queryByRole("button", { name: "预览 root.png" })).not.toBeInTheDocument(),
 		);
-		fireEvent.click(screen.getByRole("button", { name: "筛选素材" }));
-		expect(screen.getByRole("combobox", { name: "浏览范围" })).toHaveTextContent("目录浏览");
+		expect(screen.getByRole("button", { name: "文件夹" })).toHaveAttribute("aria-pressed", "true");
 		expect(updateMediaAssetFields).not.toHaveBeenCalled();
 	});
 

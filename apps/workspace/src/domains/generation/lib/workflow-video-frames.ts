@@ -1,5 +1,6 @@
 import type { WorkflowGraph, WorkflowNode } from "./workflow-schema-v4";
 import { resolveWorkflowOutput } from "./workflow-node-output";
+import type { GenerationParam } from "../api/generation";
 
 /**
  * Video generation modes, ported from Toonflow's `videoGenerationNode`.
@@ -43,7 +44,7 @@ export const workflowVideoModeLimits: Partial<
 > = {
 	text: { min: 0, max: 0 },
 	singleImage: { min: 1, max: 1 },
-	startEndRequired: { min: 1, max: 2 },
+	startEndRequired: { min: 2, max: 2 },
 	endFrameOptional: { min: 1, max: 2 },
 	startFrameOptional: { min: 1, max: 2 },
 };
@@ -72,14 +73,38 @@ export function preferredWorkflowVideoMode(
 	if (imageCount === 0) return allowed.has("text") ? "text" : (available[0] ?? "text");
 	if (imageCount === 1) {
 		if (allowed.has("singleImage")) return "singleImage";
+		if (allowed.has("endFrameOptional")) return "endFrameOptional";
 		if (allowed.has("startFrameOptional")) return "startFrameOptional";
 		if (allowed.has("startEndRequired")) return "startEndRequired";
 		return available[0] ?? "singleImage";
 	}
-	if (allowed.has("startEndRequired")) return "startEndRequired";
+	if (imageCount === 2 && allowed.has("startEndRequired")) return "startEndRequired";
 	if (allowed.has("mixed")) return "mixed";
+	if (allowed.has("endFrameOptional")) return "endFrameOptional";
+	if (allowed.has("startFrameOptional")) return "startFrameOptional";
 	if (allowed.has("singleImage")) return "singleImage";
 	return available[0] ?? "mixed";
+}
+
+/** Only explicit model declarations offer modes; reference support alone does not
+ * imply support for first/last frames. Older routes keep their reference contract. */
+export function workflowVideoModes(params: GenerationParam[]): WorkflowVideoMode[] {
+	return (params.find((param) => param.name === "videoMode")?.options ?? [])
+		.map((option) => option.value)
+		.filter((value): value is WorkflowVideoMode => Object.hasOwn(workflowVideoModeLabels, value));
+}
+
+export function resolveWorkflowVideoMode(
+	params: GenerationParam[],
+	selected: unknown,
+	imageCount: number,
+): WorkflowVideoMode | undefined {
+	const available = workflowVideoModes(params);
+	if (!available.length) return undefined;
+	const mode = available.find((value) => value === selected);
+	const limit = mode ? workflowVideoModeLimits[mode] : undefined;
+	if (mode && (!limit || (imageCount >= limit.min && imageCount <= limit.max))) return mode;
+	return preferredWorkflowVideoMode(imageCount, available);
 }
 
 /** Connected image sources for a node, ordered the way the user wired them. */
@@ -98,45 +123,4 @@ export function workflowVideoImages(graph: WorkflowGraph, node: WorkflowNode) {
 				typeof item.output.value === "string" &&
 				item.output.value.trim() !== "",
 		);
-}
-
-/**
- * Resolve which connected image is the first frame and which is the last.
- *
- * Ported from Toonflow `videoGenerationNode/src/index.vue`:
- * - frame modes only;
- * - `startFrameOptional` with a single image treats it as the LAST frame;
- * - otherwise image #0 is the first frame and image #1 the last frame.
- */
-export function resolveWorkflowVideoFrames(
-	mode: WorkflowVideoMode,
-	images: Array<{ output?: { value: unknown } | undefined }>,
-): { firstFrame?: string; lastFrame?: string } {
-	if (!isWorkflowVideoFrameMode(mode)) return {};
-	const url = (index: number) => {
-		const value = images[index]?.output?.value;
-		return typeof value === "string" && value.trim() ? value : undefined;
-	};
-	const firstFrame = mode !== "startFrameOptional" || images.length > 1 ? url(0) : undefined;
-	const lastIndex = mode === "startFrameOptional" && images.length === 1 ? 0 : 1;
-	return { firstFrame, lastFrame: url(lastIndex) };
-}
-
-/**
- * Order reference URLs so the provider receives frames in the documented
- * order. Volcengine tags every image as `reference_image`, so order is the
- * only signal; first frame must come before the last frame.
- */
-export function orderWorkflowVideoReferences(
-	urls: string[],
-	frames: { firstFrame?: string; lastFrame?: string },
-): string[] {
-	const ordered: string[] = [];
-	const push = (url?: string) => {
-		if (url && !ordered.includes(url)) ordered.push(url);
-	};
-	push(frames.firstFrame);
-	push(frames.lastFrame);
-	for (const url of urls) push(url);
-	return ordered;
 }

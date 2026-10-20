@@ -213,6 +213,124 @@ describe("custom provider configuration", () => {
 		view.unmount();
 		expect(signal.aborted).toBe(true);
 	});
+	it("configures a video model with declared capability lists and endpoint overrides", async () => {
+		mocks.save.mockResolvedValue(provider);
+		render(
+			<CustomProviderDialog
+				provider={provider}
+				existing={[provider]}
+				onClose={vi.fn()}
+				onSaved={vi.fn()}
+			/>,
+		);
+		fireEvent.click(screen.getByRole("button", { name: "手动添加模型" }));
+		const protocolSelects = screen.getAllByLabelText("模型协议");
+		fireEvent.change(protocolSelects[protocolSelects.length - 1], {
+			target: { value: "openai-video" },
+		});
+		// Video models declare references instead of image-only flags.
+		expect(screen.queryByLabelText("文生图")).not.toBeInTheDocument();
+		fireEvent.change(screen.getAllByLabelText("模型 ID").at(-1)!, {
+			target: { value: "seedance-2.0" },
+		});
+		fireEvent.change(screen.getByLabelText("时长（秒）（逗号分隔）"), {
+			target: { value: "5, 10" },
+		});
+		fireEvent.change(screen.getByLabelText("画面比例（逗号分隔）"), {
+			target: { value: "16:9, 9:16" },
+		});
+		fireEvent.change(screen.getByLabelText("查询路径（需含 {id}）"), {
+			target: { value: "/tasks/{id}" },
+		});
+		fireEvent.click(screen.getByRole("button", { name: "保存配置" }));
+		await waitFor(() => expect(mocks.save).toHaveBeenCalled());
+		const definition = mocks.save.mock.calls[0][0].definition;
+		const saved = definition.models[definition.models.length - 1];
+		expect(saved.protocol).toBe("openai-video");
+		expect(saved.kind).toBe("video");
+		expect(saved.durations).toEqual(["5", "10"]);
+		expect(saved.ratios).toEqual(["16:9", "9:16"]);
+		expect(saved.pollPath).toBe("/tasks/{id}");
+	});
+	it("configures an audio model with explicit endpoints and no reference or ratio fields", async () => {
+		mocks.save.mockResolvedValue(provider);
+		render(
+			<CustomProviderDialog
+				provider={provider}
+				existing={[provider]}
+				onClose={vi.fn()}
+				onSaved={vi.fn()}
+			/>,
+		);
+		fireEvent.click(screen.getByRole("button", { name: "手动添加模型" }));
+		const protocolSelects = screen.getAllByLabelText("模型协议");
+		fireEvent.change(protocolSelects[protocolSelects.length - 1], {
+			target: { value: "openai-audio" },
+		});
+		// Audio has no common endpoint layout, so the paths are marked required and
+		// ratio/resolution/reference fields must not appear at all.
+		expect(screen.queryByLabelText("文生图")).not.toBeInTheDocument();
+		expect(screen.queryByLabelText("画面比例（逗号分隔）")).not.toBeInTheDocument();
+		expect(screen.queryByLabelText("分辨率（逗号分隔）")).not.toBeInTheDocument();
+		expect(
+			screen.queryByLabelText("最多参考素材数量（0 表示不支持参考资料）"),
+		).not.toBeInTheDocument();
+		fireEvent.change(screen.getAllByLabelText("模型 ID").at(-1)!, {
+			target: { value: "music-1" },
+		});
+		fireEvent.change(screen.getByLabelText("时长（秒）（逗号分隔）"), {
+			target: { value: "30, 60" },
+		});
+		fireEvent.change(screen.getByLabelText("提交路径（必填）"), {
+			target: { value: "/music/generations" },
+		});
+		fireEvent.change(screen.getByLabelText("查询路径（必填，需含 {id}）"), {
+			target: { value: "/music/generations/{id}" },
+		});
+		fireEvent.click(screen.getByRole("button", { name: "保存配置" }));
+		await waitFor(() => expect(mocks.save).toHaveBeenCalled());
+		const definition = mocks.save.mock.calls[0][0].definition;
+		const saved = definition.models[definition.models.length - 1];
+		expect(saved.protocol).toBe("openai-audio");
+		expect(saved.kind).toBe("audio");
+		expect(saved.durations).toEqual(["30", "60"]);
+		expect(saved.submitPath).toBe("/music/generations");
+		expect(saved.pollPath).toBe("/music/generations/{id}");
+		expect(saved.ratios).toBeUndefined();
+	});
+	it("configures a ComfyUI workflow model with its pasted graph and output kind", async () => {
+		mocks.save.mockResolvedValue(provider);
+		render(
+			<CustomProviderDialog
+				provider={provider}
+				existing={[provider]}
+				onClose={vi.fn()}
+				onSaved={vi.fn()}
+			/>,
+		);
+		fireEvent.click(screen.getByRole("button", { name: "手动添加模型" }));
+		const protocolSelects = screen.getAllByLabelText("模型协议");
+		fireEvent.change(protocolSelects[protocolSelects.length - 1], {
+			target: { value: "comfyui" },
+		});
+		// The workflow replaces the OpenAI-shaped fields entirely.
+		expect(screen.queryByLabelText("文生图")).not.toBeInTheDocument();
+		expect(screen.queryByLabelText("提交路径")).not.toBeInTheDocument();
+		fireEvent.change(screen.getAllByLabelText("模型 ID").at(-1)!, {
+			target: { value: "minimax-h3" },
+		});
+		fireEvent.change(screen.getByLabelText("产物类型"), { target: { value: "image" } });
+		fireEvent.change(screen.getByLabelText("工作流 JSON"), {
+			target: { value: '{"6":{"class_type":"CLIPTextEncode","inputs":{"text":"{{prompt}}"}}}' },
+		});
+		fireEvent.click(screen.getByRole("button", { name: "保存配置" }));
+		await waitFor(() => expect(mocks.save).toHaveBeenCalled());
+		const definition = mocks.save.mock.calls[0][0].definition;
+		const saved = definition.models[definition.models.length - 1];
+		expect(saved.protocol).toBe("comfyui");
+		expect(saved.kind).toBe("image");
+		expect(saved.workflow).toContain("{{prompt}}");
+	});
 	it("renders a real add entry and keeps configuration separate from verification", async () => {
 		render(
 			<SWRConfig

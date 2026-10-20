@@ -689,7 +689,7 @@ const buildSectionContextByLaneId = (
 			headingText: lane.title,
 			markdown: lane.sourceMarkdown,
 			plainText: plainTextFromMarkdown(lane.sourceMarkdown),
-			prompt: createSectionGenerationPrompt(lane.sourceMarkdown, lane.title),
+			prompt: createSectionGenerationPrompt(lane.sourceMarkdown),
 		});
 	}
 

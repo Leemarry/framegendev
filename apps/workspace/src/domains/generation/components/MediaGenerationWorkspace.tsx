@@ -99,6 +99,7 @@ import {
 	openDocumentationUrl,
 	voicePreviewPlaybackBlockedMessage,
 } from "../lib/generation-surface-helpers";
+import { generationKindCopyOf } from "../lib/generation-kind-copy";
 import { cn } from "@/shared/lib/utils";
 
 type GenerationExtraValue<T> = T | ((prompt: string) => T);
@@ -106,44 +107,19 @@ export type MediaGenerationWorkspaceViewMode = "edit" | "history";
 
 export type { PromptEditorProps } from "@/domains/generation/components/PromptEditor";
 
-const generationKindCopy: Record<
-	GenerationKind,
-	{
-		emptyResultText: string;
-		generatedLabel: string;
-		mediaLabel: string;
-		promptPlaceholder: string;
-		submitLabel: string;
-	}
-> = {
-	audio: {
-		emptyResultText: "生成后会在这里显示可试听的音频素材。",
-		generatedLabel: "音频",
-		mediaLabel: "音频",
-		promptPlaceholder: "输入要合成的语音文案、语气、角色声线和节奏",
-		submitLabel: "生成语音",
-	},
-	image: {
-		emptyResultText: "生成后会在这里显示图片素材。",
-		generatedLabel: "图像",
-		mediaLabel: "图片",
-		promptPlaceholder: "描述要生成的图片素材",
-		submitLabel: "生成图片",
-	},
-	text: {
-		emptyResultText: "生成后会在这里显示文本结果。",
-		generatedLabel: "文本",
-		mediaLabel: "文本",
-		promptPlaceholder: "描述要生成或改写的文本内容",
-		submitLabel: "生成文本",
-	},
-	video: {
-		emptyResultText: "生成后会在这里显示可预览的视频素材。",
-		generatedLabel: "视频",
-		mediaLabel: "视频",
-		promptPlaceholder: "描述当前分镜的视频镜头、运动、机位、时长、画幅和质量",
-		submitLabel: "生成视频",
-	},
+/**
+ * 本面板的提示词占位符。
+ *
+ * 为什么这一个字段没有放进 `lib/generation-kind-copy.ts`：
+ * 占位符的详略取决于面板排版——嵌入式面板一行放得下「描述要生成的图片素材」，
+ * 独立生成页用的是更长的引导句。同一个图片种类，两处该说不一样的话，
+ * 强行合成一份只会让某一处读起来别扭。其余词汇（标签、按钮、空态）全部走共享表。
+ */
+const promptPlaceholders: Record<GenerationKind, string> = {
+	audio: "输入要合成的语音文案、语气、角色声线和节奏",
+	image: "描述要生成的图片素材",
+	text: "描述要生成或改写的文本内容",
+	video: "描述当前分镜的视频镜头、运动、机位、时长、画幅和质量",
 };
 
 const appendPromptOptimizeReference = (currentPrompt: string, referencePrompt: string) => {
@@ -342,11 +318,11 @@ export const MediaGenerationWorkspace: React.FC<MediaGenerationWorkspaceProps> =
 	const { historyWidth, nudgeHistoryWidth, startHistoryResize } = useMediaGenerationWorkspaceLayout(
 		{ rightPaneRef, workspaceRef },
 	);
-	const generatedKindLabel = generationKindCopy[kind].generatedLabel;
-	const resolvedSubmitLabel = submitLabel ?? generationKindCopy[kind].submitLabel;
-	const resolvedPromptPlaceholder = promptPlaceholder ?? generationKindCopy[kind].promptPlaceholder;
-	const resolvedEmptyResultText = emptyResultText ?? generationKindCopy[kind].emptyResultText;
-	const mediaKindLabel = generationKindCopy[kind].mediaLabel;
+	const generatedKindLabel = generationKindCopyOf(kind).kindLabel;
+	const resolvedSubmitLabel = submitLabel ?? generationKindCopyOf(kind).submitLabel;
+	const resolvedPromptPlaceholder = promptPlaceholder ?? promptPlaceholders[kind];
+	const resolvedEmptyResultText = emptyResultText ?? generationKindCopyOf(kind).emptyResultText;
+	const mediaKindLabel = generationKindCopyOf(kind).assetLabel;
 	const referenceButtonLabel = kind === "image" ? "参考图" : "参考素材";
 	const materialImportAssetKind = materialImportAssetKindForGenerationKind(kind);
 	const pendingDefaultSelectedAssetRef = useRef<GenerationAsset | null>(null);
@@ -633,8 +609,8 @@ export const MediaGenerationWorkspace: React.FC<MediaGenerationWorkspaceProps> =
 		projectId,
 	});
 	const uploadMaterialImportAsset = useCallback(
-		async (file: File) => {
-			const mediaAsset = await uploadMediaAsset(file, resolvedMediaAssetProjectId);
+		async (file: File, folderId?: string) => {
+			const mediaAsset = await uploadMediaAsset(file, resolvedMediaAssetProjectId, folderId);
 			await ws.mutateMediaAssets();
 			return mediaAsset;
 		},

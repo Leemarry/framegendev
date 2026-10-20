@@ -94,7 +94,7 @@ describe("section context", () => {
 
 		const section = createMarkdownSectionContext(editor, "doc-1", headingRangeAt(editor, 0));
 
-		expect(section?.prompt).toMatch(/^## 沈闯（普通状态）/u);
+		expect(section?.prompt).not.toContain("## 沈闯（普通状态）");
 		expect(section?.prompt).toContain("**形象定位**");
 		expect(section?.prompt).toContain("- 湿透落水状态");
 		expect(section?.prompt).toContain("### 标志性细节");
@@ -105,7 +105,7 @@ describe("section context", () => {
 		editor.destroy();
 	});
 
-	it("uses the original heading format when the section body is empty", () => {
+	it("returns an empty prompt when the section body is empty", () => {
 		const editor = new Editor({
 			extensions: [StarterKit, SectionIdAnchor, Markdown],
 			content: "## 主角 底层青年 / 低阶散修",
@@ -114,7 +114,7 @@ describe("section context", () => {
 
 		const section = createMarkdownSectionContext(editor, "doc-1", headingRangeAt(editor, 0));
 
-		expect(section?.prompt).toBe("## 主角 底层青年 / 低阶散修");
+		expect(section?.prompt).toBe("");
 
 		editor.destroy();
 	});

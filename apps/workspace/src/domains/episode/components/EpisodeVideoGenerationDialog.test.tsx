@@ -71,7 +71,7 @@ describe("useEpisodeVideoGenerationRequest", () => {
 				},
 			},
 		});
-		expect(workspaceProps?.initialPrompt).toContain(`## ${selectedClip?.title}`);
+		expect(workspaceProps?.initialPrompt).not.toContain(`## ${selectedClip?.title}`);
 		expect(workspaceProps?.initialPrompt).toContain(selectedClip?.prompt ?? "");
 		expect(workspaceProps?.initialPrompt).not.toContain("画面内容：");
 		expect(workspaceProps?.initialPrompt).not.toContain("要求：");
@@ -147,7 +147,7 @@ describe("useEpisodeVideoGenerationRequest", () => {
 			onOpenReferenceGeneration,
 		});
 		const storyboardSectionBlockId = createSectionBlockId("story-doc", 2, 1, "第 01 组");
-		expect(workspaceProps?.initialPrompt).toContain("## 第 01 组");
+		expect(workspaceProps?.initialPrompt).not.toContain("## 第 01 组");
 		expect(workspaceProps?.initialPrompt).toContain("**动作：**");
 		expect(workspaceProps?.initialPrompt).toContain(
 			"@[沈阔（普通状态）](mention://character-doc/section_character?kind=section&category=character)",

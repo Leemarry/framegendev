@@ -57,6 +57,7 @@ import {
 } from "@/domains/generation/hooks/useGenerationWorkspace.helpers";
 import { safeGenerationHistoryErrorText } from "@/domains/generation/hooks/generationErrorDisplay";
 import { dialogContentMotion } from "@/shared/components/ui/dialog-motion";
+import { generationKindCopyOf } from "@/domains/generation/lib/generation-kind-copy";
 import { cn } from "@/shared/lib/utils";
 
 export const HistoryGenerationList: React.FC<{
@@ -766,8 +767,8 @@ const HistoryImagePlaceholder: React.FC<{ record: HistoryImagePlaceholderRecord 
 const historyAssetCardAspectClassName = (kind: GenerationKind) =>
 	kind === "video" ? "aspect-video" : "aspect-[4/3]";
 
-const historyAssetMediaLabel = (kind: GenerationKind) =>
-	kind === "image" ? "图片" : kind === "audio" ? "音频" : kind === "video" ? "视频" : "文本";
+// 素材实体的叫法取自 lib/generation-kind-copy.ts 的 assetLabel，不在本地再判一次。
+const historyAssetMediaLabel = (kind: GenerationKind) => generationKindCopyOf(kind).assetLabel;
 
 const historyAssetDeleteTitle = (kind: GenerationKind) =>
 	kind === "image"

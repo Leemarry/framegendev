@@ -2,8 +2,10 @@ import { describe, expect, it } from "vitest";
 import {
 	getNodeCapability,
 	nodeCapabilities,
+	nodeContentKind,
 	nodeMediaKindOf,
 	nodeOutputKindOfDataType,
+	nodeTools,
 	resolveNodeCapabilities,
 } from "./workflow-node-capabilities";
 
@@ -53,25 +55,77 @@ describe("node capability registry", () => {
 });
 
 describe("resolveNodeCapabilities", () => {
-	it("offers frame capture only when a video is present", () => {
+	it("keeps every declared tool but only enables the ones whose output exists", () => {
 		const withVideo = resolveNodeCapabilities({ type: "videoGeneration", outputKind: "video" });
-		expect(withVideo.tools).toContain("captureFirst");
-		expect(withVideo.tools).toContain("captureLast");
+		expect(withVideo.tools.map((tool) => tool.id)).toContain("captureFirst");
+		expect(withVideo.tools.find((tool) => tool.id === "captureFirst")?.enabled).toBe(true);
 		const withoutVideo = resolveNodeCapabilities({
 			type: "videoGeneration",
 			outputKind: "image",
 		});
-		expect(withoutVideo.tools).not.toContain("captureFirst");
-		expect(withoutVideo.tools).not.toContain("captureLast");
+		// 空节点仍列出完整功能清单，只是置灰，和 Toonflow 一致。
+		expect(withoutVideo.tools.map((tool) => tool.id)).toContain("captureFirst");
+		expect(withoutVideo.tools.find((tool) => tool.id === "captureFirst")?.enabled).toBe(false);
+	});
+
+	it("still lists the complete toolset for a node with no output at all", () => {
+		const result = resolveNodeCapabilities({ type: "videoGeneration" });
+		expect(result.kind).toBeUndefined();
+		expect(result.tools.map((tool) => tool.id)).toContain("trim");
+		expect(result.tools.map((tool) => tool.id)).toContain("captureLast");
+		// 不依赖输出的工具（编辑文本、打开导演台）永远可用。
+		expect(
+			resolveNodeCapabilities({ type: "director3D" }).tools.find(
+				(tool) => tool.id === "openDirector",
+			)?.enabled,
+		).toBe(true);
 	});
 
 	it("gives image nodes and image generators the same image tools", () => {
 		// A generated image and an uploaded image are the same node capability set.
 		for (const type of ["imageNode", "imageGeneration"]) {
 			const tools = resolveNodeCapabilities({ type, outputKind: "image" }).tools;
-			expect(tools).toContain("panorama");
-			expect(tools).toContain("imageTools");
+			const ids = tools.map((tool) => tool.id);
+			for (const id of ["panorama", "panoramaImage", "inpaint", "lighting", "angle"])
+				expect(ids).toContain(id);
+			for (const id of ["grid", "mark", "crop"]) expect(ids).toContain(id);
+			expect(tools.every((tool) => tool.enabled)).toBe(true);
 		}
+	});
+
+	it("offers 历史记录 only on generators, like the official top bar", () => {
+		// 官方 mediaHistory 只挂在 imageGeneration / videoGeneration 上。
+		for (const type of ["imageGeneration", "videoGeneration"]) {
+			const ids = resolveNodeCapabilities({ type }).tools.map((tool) => tool.id);
+			expect(ids).toContain("history");
+		}
+		for (const type of ["imageNode", "videoNode", "audioNode", "textNode"]) {
+			const ids = resolveNodeCapabilities({ type }).tools.map((tool) => tool.id);
+			expect(ids).not.toContain("history");
+		}
+	});
+
+	it("keeps declaration order and only menus what the official UI menus", () => {
+		// 顺序沿用节点声明（等于官方 topActions 顺序），视图不再重排。
+		const image = resolveNodeCapabilities({ type: "imageNode", outputKind: "image" }).tools;
+		expect(image.map((tool) => tool.id)).toEqual([
+			"panorama",
+			"panoramaImage",
+			"inpaint",
+			"lighting",
+			"angle",
+			"grid",
+			"crop",
+			"mark",
+		]);
+		// 官方只有视频节点的「截帧」是下拉。
+		expect(image.every((tool) => tool.group === "inline")).toBe(true);
+		const video = resolveNodeCapabilities({ type: "videoNode", outputKind: "video" }).tools;
+		expect(video.filter((tool) => tool.group === "menu").map((tool) => tool.id)).toEqual([
+			"captureCurrent",
+			"captureFirst",
+			"captureLast",
+		]);
 	});
 
 	it("enables the frame picker only where frames exist", () => {
@@ -82,14 +136,22 @@ describe("resolveNodeCapabilities", () => {
 		expect(nodeCapabilities.textNode.framePicker).toBeFalsy();
 	});
 
-	it("lets asset nodes replace their source", () => {
-		for (const type of ["imageNode", "videoNode", "audioNode"]) {
+	it("lets every media node replace its source, material or generated", () => {
+		// Toonflow 的素材节点和生成节点都有「替换{名词}」。
+		for (const type of [
+			"imageNode",
+			"videoNode",
+			"audioNode",
+			"imageGeneration",
+			"videoGeneration",
+			"audioGeneration",
+		]) {
 			expect(resolveNodeCapabilities({ type, outputKind: "image" }).common.replace).toBe(true);
 		}
 	});
 
-	it("does not offer replacement on generator nodes", () => {
-		for (const type of ["imageGeneration", "videoGeneration", "audioGeneration", "textNode"]) {
+	it("does not offer replacement on nodes without media output", () => {
+		for (const type of ["textNode", "director3D"]) {
 			expect(resolveNodeCapabilities({ type, outputKind: "image" }).common.replace).toBe(false);
 		}
 	});
@@ -103,23 +165,21 @@ describe("resolveNodeCapabilities", () => {
 		}
 	});
 
-	it("shows no kind tools for a node without output", () => {
-		const result = resolveNodeCapabilities({ type: "videoGeneration" });
-		expect(result.tools).toEqual([]);
-		expect(result.kind).toBeUndefined();
-	});
-
-	it("never shows a tool outside its declared output kinds", () => {
+	it("never declares a tool whose required kind disagrees with the node content", () => {
 		for (const [type, capability] of Object.entries(nodeCapabilities)) {
-			for (const kind of ["text", "image", "video", "audio"] as const) {
-				const tools = resolveNodeCapabilities({ type, outputKind: kind }).tools;
-				for (const tool of tools) {
-					const definition = capability.tools.includes(tool)
-						? capability.tools.find((item) => item === tool)
-						: undefined;
-					expect(definition).toBeDefined();
-				}
+			const contentKind = nodeContentKind(capability);
+			for (const id of capability.tools) {
+				const definition = nodeTools[id];
+				expect(definition).toBeDefined();
+				if (!definition.appliesTo.length) continue;
+				expect(definition.appliesTo).toContain(contentKind);
 			}
+			// 节点声明的工具 id 必须都在注册表里，视图才分发得到实现。
+			expect(
+				resolveNodeCapabilities({ type })
+					.tools.map((tool) => tool.id)
+					.sort(),
+			).toEqual([...capability.tools].sort());
 		}
 	});
 

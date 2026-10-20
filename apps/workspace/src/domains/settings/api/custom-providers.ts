@@ -1,10 +1,14 @@
 import http from "@/shared/lib/http";
+import type { ParamCombo } from "@/api/types/generation";
 
 export type CustomProtocol =
 	| "openai-completions"
 	| "openai-responses"
 	| "anthropic-messages"
-	| "openai-images";
+	| "openai-images"
+	| "openai-video"
+	| "openai-audio"
+	| "comfyui";
 
 /**
  * 供应商的接入方式。
@@ -18,7 +22,7 @@ export type CustomProviderMode = "aggregate" | "custom";
 export interface CustomModel {
 	id: string;
 	name: string;
-	kind: "text" | "image";
+	kind: "text" | "image" | "video" | "audio";
 	protocol: CustomProtocol;
 	streaming: boolean;
 	tools: boolean;
@@ -31,6 +35,43 @@ export interface CustomModel {
 	sizes?: string[];
 	qualities?: string[];
 	outputFormats?: string[];
+	/** 异步媒体协议：时长、比例、分辨率会变成生成面板的下拉选项。 */
+	durations?: string[];
+	ratios?: string[];
+	resolutions?: string[];
+	/** 模式和联动约束由模型定义；没有声明就不推断首尾帧能力。 */
+	videoModes?: string[];
+	paramCombos?: ParamCombo[];
+	/**
+	 * 异步媒体协议：三个接口路径覆盖。
+	 * 视频留空时用 `/videos`、`/videos/{id}`、`/videos/{id}/content`；
+	 * 音频没有统一布局，提交与查询路径必须自己填。
+	 */
+	submitPath?: string;
+	pollPath?: string;
+	contentPath?: string;
+	/**
+	 * ComfyUI 协议：用「保存（API 格式）」导出的工作流 JSON。
+	 * 提交时替换 {{prompt}} / {{negative_prompt}} / {{seed}} / {{width}} /
+	 * {{height}} / {{length}} / {{image}} / {{image_N}} 这些占位符。
+	 */
+	workflow?: string;
+	/**
+	 * ComfyUI 协议：把「4 秒」换算成工作流帧数的网格，
+	 * frames = ceil((秒 × fps − offset) / step) × step + offset。
+	 */
+	frameGrid?: CustomFrameGrid;
+	/**
+	 * ComfyUI 协议：分辨率 × 比例 → 实际像素。`{"0.2MP":{"16:9":[608,352]}}`。
+	 * 预设名（0.2MP、768p）不是可推导的数字，所以必须声明。
+	 */
+	pixels?: Record<string, Record<string, [number, number]>>;
+}
+/** ComfyUI 工作流的帧数网格声明。 */
+export interface CustomFrameGrid {
+	fps: number;
+	step: number;
+	offset: number;
 }
 export interface CustomProviderDefinition {
 	schemaVersion: 1;
@@ -126,14 +167,37 @@ export const customProviderError = (error: unknown) =>
 		? String(error.message)
 		: "操作失败，请重试";
 
+/**
+ * 协议决定产物类型，新增协议只改这一处。
+ * 与后端 `custom.ProtocolValues` 保持一致。
+ */
+export const protocolKinds: Record<CustomProtocol, CustomModel["kind"]> = {
+	"openai-completions": "text",
+	"openai-responses": "text",
+	"anthropic-messages": "text",
+	"openai-images": "image",
+	"openai-video": "video",
+	"openai-audio": "audio",
+	comfyui: "video",
+};
+
+/** 模型卡片与种类标签的文案来源，新增 kind 只改这一处。 */
+export const customModelKindLabels: Record<CustomModel["kind"], string> = {
+	text: "文本",
+	image: "图片",
+	video: "视频",
+	audio: "音频",
+};
+
 export const emptyCustomModel = (protocol: CustomProtocol = "openai-completions"): CustomModel => ({
 	id: "",
 	name: "",
-	kind: protocol === "openai-images" ? "image" : "text",
+	kind: protocolKinds[protocol],
 	protocol,
 	streaming: false,
 	tools: false,
 	vision: false,
-	generation: protocol === "openai-images",
+	// 只有文本以外的协议需要声明生成能力。
+	generation: protocolKinds[protocol] !== "text",
 	editing: false,
 });

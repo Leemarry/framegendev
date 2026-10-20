@@ -1,4 +1,8 @@
-import type { CustomModel, CustomProtocol } from "../api/custom-providers";
+import {
+	customModelKindLabels,
+	type CustomModel,
+	type CustomProtocol,
+} from "../api/custom-providers";
 
 /**
  * 聚合供应商的模型能力推断。
@@ -156,5 +160,7 @@ export const inferAggregateModels = (
 };
 
 /** 模型卡片上的种类标签，聚合模式下用来让用户看清推断了什么。 */
-export const aggregateModelKindLabel = (model: CustomModel): string =>
-	model.kind === "image" ? (model.editing ? "图片 · 可改图" : "图片") : "文本";
+export const aggregateModelKindLabel = (model: CustomModel): string => {
+	const label = customModelKindLabels[model.kind];
+	return model.kind === "image" && model.editing ? `${label} · 可改图` : label;
+};

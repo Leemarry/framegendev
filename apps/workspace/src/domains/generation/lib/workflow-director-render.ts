@@ -122,15 +122,25 @@ export function createDirectorStage(
 	scene.background = new THREE.Color(getComputedStyle(canvas).backgroundColor || "white");
 	const camera = new THREE.PerspectiveCamera(50, document.settings.aspect, 0.01, 10000);
 	const controls = interactive ? new OrbitControls(camera, canvas) : undefined;
-	const ambient = new THREE.HemisphereLight("white", "gray", document.settings.ambient);
+	const { lighting } = document.settings;
+	// 全局光只铺底不投影，太阳光负责方向和阴影；两套都能单独关掉。
+	const ambient = new THREE.HemisphereLight(
+		"white",
+		"gray",
+		lighting.globalEnabled ? lighting.globalIntensity : 0,
+	);
 	scene.add(ambient);
-	const sun = new THREE.DirectionalLight(document.settings.lightColor, document.settings.sunlight);
-	const az = (document.settings.azimuth * Math.PI) / 180;
-	const el = (document.settings.elevation * Math.PI) / 180;
+	const sun = new THREE.DirectionalLight(
+		lighting.sunColor,
+		lighting.sunEnabled ? lighting.sunIntensity : 0,
+	);
+	const az = (lighting.sunAzimuth * Math.PI) / 180;
+	const el = (lighting.sunElevation * Math.PI) / 180;
 	sun.position
 		.set(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el))
 		.multiplyScalar(20);
-	sun.castShadow = true;
+	sun.castShadow = lighting.sunEnabled;
+	sun.visible = lighting.sunEnabled;
 	sun.shadow.mapSize.set(1024, 1024);
 	Object.assign(sun.shadow.camera, { left: -15, right: 15, top: 15, bottom: -15, far: 80 });
 	scene.add(sun);

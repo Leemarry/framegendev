@@ -55,8 +55,14 @@ func (workflow *GenerationService) resolveGenerationRoute(request GenerationMess
 	if request.Kind != "" && request.Kind != string(m.Kind) || request.Provider != "" && request.Provider != d.ProviderID() || request.Model != "" && request.Model != m.ID || request.FamilyID != "" && request.FamilyID != route.FamilyID || request.VersionID != "" && request.VersionID != route.VersionID {
 		return core.ModelRoute{}, fmt.Errorf("请求与自定义模型配置不一致")
 	}
-	if m.Kind == core.KindText {
+	if m.Protocol == custom.ComfyUI {
+		// ComfyUI is its own transport (workflow JSON + /prompt + /history), not an
+		// OpenAI media shape, so it is chosen before the kind-based providers.
+		route.RuntimeProvider = &custom.ComfyUIProvider{Definition: d, Model: m}
+	} else if m.Kind == core.KindText {
 		route.RuntimeProvider, err = runtime.NewMultimodalTextProvider(&custom.TextProvider{Definition: d, Model: m, APIKey: key})
+	} else if m.Kind == core.KindVideo || m.Kind == core.KindAudio {
+		route.RuntimeProvider = &custom.AsyncMediaProvider{Definition: d, Model: m, APIKey: key}
 	} else {
 		route.RuntimeProvider = &custom.ImageProvider{Definition: d, Model: m, APIKey: key}
 	}
@@ -70,6 +76,19 @@ func (workflow *GenerationService) findGenerationRoute(id string) (core.ModelRou
 	}
 	route, err := workflow.resolveGenerationRoute(GenerationMessageRequest{RouteID: id})
 	return route, err == nil
+}
+
+// routeForStoredGenerationTask resolves persisted and provider-prefixed task IDs
+// through the same live connection store used by submission.
+func (workflow *GenerationService) routeForStoredGenerationTask(id string, task GenerationTaskRecord, found bool) (core.ModelRoute, error) {
+	routeID := task.RouteID
+	if !found {
+		routeID, _, _ = strings.Cut(id, ":")
+	}
+	if strings.HasPrefix(routeID, "custom-") {
+		return workflow.resolveGenerationRoute(GenerationMessageRequest{RouteID: routeID})
+	}
+	return RouteForStoredGenerationTask(id, task, found)
 }
 
 // TextRouteForAgentRuntimeModel resolves both built-in and dynamic OpenCode model selections.

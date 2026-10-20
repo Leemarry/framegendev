@@ -41,6 +41,11 @@ import {
 } from "@/domains/workspace/lib/workbench-route";
 import { cn } from "@/shared/lib/utils";
 
+// The project session list only feeds the "N 个执行中" indicator in the panel
+// header, so it is polled only while a run is actually in flight; an idle panel
+// must not hit the API every few seconds for a badge that cannot change.
+const agentSessionsPollIntervalMs = 3000;
+
 export const AgentPanel: React.FC<{
 	width?: number;
 	globalScope?: boolean;
@@ -68,10 +73,17 @@ export const AgentPanel: React.FC<{
 	const navigate = useNavigate();
 	const routeProjectId = getRouteProjectId(location.search);
 	const projectId = globalScope ? null : (routeProjectId ?? storedProjectId);
+	const sessionsPollInterval = useCallback(
+		(latest?: AgentSessionSummary[]) =>
+			isRunning || (latest ?? []).some((session) => session.running)
+				? agentSessionsPollIntervalMs
+				: 0,
+		[isRunning],
+	);
 	const { data: sessions = [], error: sessionsError } = useSWR(
 		!readOnly && (globalScope || projectId) ? agentSessionsKey(projectId) : null,
 		() => listAgentSessions(projectId),
-		{ refreshInterval: 3000 },
+		{ refreshInterval: sessionsPollInterval },
 	);
 	// Count sessions, not the child agents or tool calls within one task.
 	const runningTasks = new Map(

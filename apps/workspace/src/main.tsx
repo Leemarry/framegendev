@@ -8,6 +8,7 @@ import { ThemeProvider } from "./providers/ThemeProvider";
 import { DialogCallHost } from "@/shared/components/callable/DialogCallHost";
 import { analytics } from "@/shared/analytics";
 import { desktopRuntime } from "@/shared/desktop/runtime";
+import { isMacPlatform } from "@/lib/platform";
 import "@/styles/index.css";
 
 const runtime = desktopRuntime();
@@ -16,14 +17,9 @@ const AppRouter =
 	window.location.protocol === "file:" || window.location.protocol === "app:"
 		? HashRouter
 		: BrowserRouter;
-const platformSignal = `${window.navigator.platform} ${window.navigator.userAgent}`;
-const isMacLikePlatform =
-	window.mediagoDesktop?.platform === "darwin" ||
-	/\b(Mac|iPhone|iPad|iPod)\b/i.test(platformSignal);
-
 document.documentElement.classList.toggle("is-desktop", isDesktop);
 document.documentElement.classList.toggle("is-electron", runtime === "electron");
-document.documentElement.classList.toggle("is-desktop-macos", isDesktop && isMacLikePlatform);
+document.documentElement.classList.toggle("is-desktop-macos", isDesktop && isMacPlatform);
 
 analytics.init();
 

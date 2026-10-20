@@ -60,8 +60,20 @@ func TestGenerationBackgroundRouting(t *testing.T) {
 			wantSubmit: true,
 		},
 		{
-			name:  "audio keeps foreground behavior",
+			name:  "synchronous audio keeps foreground behavior",
 			route: coregeneration.ModelRoute{Kind: coregeneration.KindAudio},
+		},
+		{
+			name:       "asynchronous audio submits in server background",
+			route:      coregeneration.ModelRoute{Kind: coregeneration.KindAudio, Async: true},
+			wantSubmit: true,
+		},
+		{
+			// A local ComfyUI image workflow is async too: it returns a prompt id
+			// and the poller fetches the frame.
+			name:       "asynchronous image submits in server background",
+			route:      coregeneration.ModelRoute{Kind: coregeneration.KindImage, Async: true},
+			wantSubmit: true,
 		},
 		{
 			name:  "text keeps foreground behavior",

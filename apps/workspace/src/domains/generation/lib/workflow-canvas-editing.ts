@@ -1,5 +1,6 @@
 import type { WorkflowGraph, WorkflowNode, WorkflowEdge } from "./workflow-schema-v4";
 import { validateConnection, inferEdgeDataType } from "./node-connection";
+import { nodeCanvasWidth } from "./workflow-node-capabilities";
 
 export interface PendingConnection {
 	nodeId: string;
@@ -35,6 +36,54 @@ export function connectionToNewNode(
 }
 
 export type SelectionLayout = "horizontal" | "vertical" | "grid";
+
+/** 派生节点（创建副本、标记保存等）相对源节点的落位偏移。 */
+export const WORKFLOW_SPINOFF_OFFSET = { x: 32, y: 32 } as const;
+
+/**
+ * 派生节点的绝对落位：贴在源节点右下方，和「创建副本」完全一致。
+ * 供任何「从某个节点产出一个新节点」的动作复用，避免各自写一套偏移。
+ */
+export function workflowSpinoffPosition(node: WorkflowNode, nodes: WorkflowNode[]) {
+	const origin = workflowAbsolutePosition(node, nodes);
+	return {
+		x: origin.x + WORKFLOW_SPINOFF_OFFSET.x,
+		y: origin.y + WORKFLOW_SPINOFF_OFFSET.y,
+	};
+}
+
+/** Place processed outputs to the right of their source, reserving a collision-free column. */
+export function workflowOutputPositions(
+	source: WorkflowNode,
+	nodes: WorkflowNode[],
+	count: number,
+	sizes: Map<string, { width?: number; height?: number }> = new Map(),
+) {
+	const origin = workflowAbsolutePosition(source, nodes);
+	const sourceWidth = sizes.get(source.id)?.width ?? source.width ?? 360;
+	const x = origin.x + sourceWidth + 80;
+	let y = origin.y;
+	const width = Math.max(320, sourceWidth);
+	const height = count * 320;
+	const boxes = nodes
+		.map((node) => ({
+			...workflowAbsolutePosition(node, nodes),
+			width: sizes.get(node.id)?.width ?? node.width ?? 360,
+			height: sizes.get(node.id)?.height ?? node.height ?? 260,
+		}))
+		.sort((a, b) => a.y - b.y);
+	for (const box of boxes) {
+		if (
+			box.x < x + width &&
+			box.x + box.width > x &&
+			box.y < y + height &&
+			box.y + box.height > y
+		) {
+			y = box.y + box.height + 40;
+		}
+	}
+	return Array.from({ length: count }, (_, index) => ({ x, y: y + index * 320 }));
+}
 
 export function workflowAbsolutePosition(node: WorkflowNode, nodes: WorkflowNode[]) {
 	const position = { ...node.position };
@@ -236,7 +285,7 @@ export function arrangeWorkflowSelection(
 	nodes.forEach((node, index) => {
 		widths[index % columns] = Math.max(
 			widths[index % columns],
-			sizes.get(node.id)?.width ?? (node.type.endsWith("Generation") ? 360 : 220),
+			sizes.get(node.id)?.width ?? nodeCanvasWidth(node.type),
 		);
 		const row = Math.floor(index / columns);
 		heights[row] = Math.max(heights[row] ?? 0, sizes.get(node.id)?.height ?? 180);
@@ -358,7 +407,7 @@ export function arrangeWorkflowNodes(
 		const column = levels.get(node.id) ?? lastLevel;
 		widths[column] = Math.max(
 			widths[column],
-			sizes.get(node.id)?.width ?? node.width ?? (node.type.endsWith("Generation") ? 360 : 220),
+			sizes.get(node.id)?.width ?? node.width ?? nodeCanvasWidth(node.type),
 		);
 	}
 	const rows = new Map<number, number>();

@@ -421,9 +421,10 @@ func parseEpisodeStoryboardGroupContent(content string) (string, string, string)
 func createEpisodeFromMarkdownHeadings(document mediamcp.WorkspaceDocument) model.EpisodeRecord {
 	sections := readEpisodeMarkdownSections(document.Content)
 	if len(sections) == 0 {
+		// 文档还没有任何 section 时仍保留一条承载卡片的时间线片段，但内容留空：
+		// 空文档没有正文，不能凭空造出提示词文案。
 		sections = []episodeMarkdownSection{{
-			title:   firstNonEmpty(document.Title, "未命名"),
-			content: firstNonEmpty(strings.TrimSpace(document.Content), "剧集草稿备注。"),
+			title: firstNonEmpty(document.Title, "未命名"),
 		}}
 	}
 
@@ -437,7 +438,7 @@ func createEpisodeFromMarkdownHeadings(document mediamcp.WorkspaceDocument) mode
 			Title:   section.title,
 			Start:   start,
 			End:     end,
-			Content: firstNonEmpty(section.content, "来自 Markdown 备注的草稿场景。"),
+			Content: section.content,
 			Status:  "draft",
 			Prompt:  section.content,
 			Source:  "Markdown 标题",

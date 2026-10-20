@@ -116,3 +116,47 @@ func TestCustomGenerationRouteSnapshotAndPersistence(t *testing.T) {
 		t.Fatalf("unexpected requests: %d", calls.Load())
 	}
 }
+
+func TestCustomComfyUITaskPollingPersistsResultAfterReload(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/history/prompt-1":
+			_, _ = w.Write([]byte(`{"prompt-1":{"status":{"completed":true},"outputs":{"1":{"images":[{"filename":"result.png","type":"output"}]}}}}`))
+		case "/view":
+			w.Header().Set("Content-Type", "image/png")
+			_, _ = w.Write([]byte("image-bytes"))
+		default:
+			t.Errorf("unexpected request: %s", r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer server.Close()
+	path := filepath.Join(t.TempDir(), "settings.db")
+	store, err := repository.NewAppSettingRepository(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	settingsSvc := settings.NewSettingsWithStores(repository.NewAPIKeyStore(path), nil, store)
+	m := custom.Model{ID: "local", Name: "Local", Protocol: custom.ComfyUI, Kind: core.KindImage, Generation: true, Workflow: `{"1":{"class_type":"SaveImage","inputs":{}}}`}
+	d := custom.Definition{SchemaVersion: 1, ID: "local", Name: "Local", BaseURL: server.URL, Enabled: true, Models: []custom.Model{m}}
+	if _, err := settingsSvc.SaveCustomProvider(context.Background(), "", settings.CustomProviderMutation{Definition: d}); err != nil {
+		t.Fatal(err)
+	}
+	tasks := newTestGenerationTaskService(t, path, nil)
+	task := GenerationTaskRecord{ID: "generation-local", RouteID: d.RouteID(m), Provider: d.ProviderID(), Model: m.ID, Kind: "image", Status: "submitted", ProviderTaskID: d.RouteID(m) + ":prompt-1"}
+	if err := tasks.Upsert(task); err != nil {
+		t.Fatal(err)
+	}
+	workflow := NewGenerationService(settingsSvc, tasks, newTestMediaAssets(t, path, t.TempDir()))
+	workflow.PollGenerationTask(context.Background(), task)
+	completed, found, err := tasks.Get(task.ID)
+	if err != nil || !found || completed.Status != "completed" {
+		t.Fatalf("poll: %+v %v", completed, err)
+	}
+	if len(completed.Assets) != 1 || !strings.Contains(completed.Assets[0].URL, "/media-assets/") {
+		t.Fatalf("result was not imported: %+v", completed.Assets)
+	}
+	if _, err := workflow.newGenerationProviderForTask(task.ProviderTaskID); err != nil {
+		t.Fatal(err)
+	}
+}

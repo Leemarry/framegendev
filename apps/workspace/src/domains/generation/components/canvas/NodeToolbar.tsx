@@ -1,12 +1,8 @@
-import { AlignLeft, AudioLines, Image as ImageIcon, Video, Boxes, LayoutGrid } from "lucide-react";
 import { Button } from "@/shared/components/ui/button";
 import { cn } from "@/shared/lib/utils";
 import type { WorkflowNode } from "../../lib/workflow-schema-v4";
-import {
-	listNodeCapabilities,
-	nodeCategoryOrder,
-	type NodeIconName,
-} from "../../lib/workflow-node-capabilities";
+import { listNodeCapabilities, nodeCategoryOrder } from "../../lib/workflow-node-capabilities";
+import { nodeIconComponents } from "./canvasIcons";
 
 type NodeType = WorkflowNode["type"];
 
@@ -14,16 +10,6 @@ interface NodeToolbarProps {
 	onCreateNode: (type: NodeType, label: string) => void;
 	className?: string;
 }
-
-/** 能力表里的图标标识 -> 具体图标组件；只在这里解析，lib 层不依赖 UI。 */
-export const nodeIconByName: Record<NodeIconName, typeof ImageIcon> = {
-	text: AlignLeft,
-	image: ImageIcon,
-	video: Video,
-	audio: AudioLines,
-	director: Boxes,
-	default: LayoutGrid,
-};
 
 /**
  * 节点工具栏（画布左侧悬浮）。
@@ -51,7 +37,7 @@ export function NodeToolbar({ onCreateNode, className }: NodeToolbarProps) {
 					<div className="space-y-1">
 						<div className="text-xs text-muted-foreground px-2 py-1">{group.title}</div>
 						{group.items.map((capability) => {
-							const Icon = nodeIconByName[capability.icon];
+							const Icon = nodeIconComponents[capability.icon];
 							return (
 								<ToolButton
 									key={capability.type}

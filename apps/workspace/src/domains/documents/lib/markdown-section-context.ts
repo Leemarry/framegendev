@@ -41,7 +41,7 @@ export const markdownSectionContextFromDocument = (
 		headingText,
 		markdown,
 		plainText: markdownSectionPlainText(markdown),
-		prompt: createSectionGenerationPrompt(markdown, headingText),
+		prompt: createSectionGenerationPrompt(markdown),
 	};
 };
 

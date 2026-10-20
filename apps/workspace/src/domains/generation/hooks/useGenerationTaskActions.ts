@@ -22,6 +22,7 @@ import {
 	taskIdFromGenerationEntryId,
 	type ChatMessage,
 } from "./useGenerationWorkspace.helpers";
+import { generationKindCopyOf } from "../lib/generation-kind-copy";
 
 interface UseGenerationTaskActionsOptions {
 	conversationId?: string | null;
@@ -405,5 +406,5 @@ const errorMessage = (error: unknown, fallback: string) => {
 	return fallback;
 };
 
-const generationKindLabel = (kind: GenerationKind) =>
-	kind === "video" ? "视频" : kind === "audio" ? "音频" : kind === "text" ? "文本" : "图片";
+// 素材实体的叫法取自 lib/generation-kind-copy.ts 的 assetLabel，不在本地再判一次。
+const generationKindLabel = (kind: GenerationKind) => generationKindCopyOf(kind).assetLabel;

@@ -22,3 +22,27 @@
 .workflow-canvas-flow .react-flow__connection-path {
 	stroke: var(--primary);
 }
+
+/* 节点底部提示词面板：出现时轻微上浮，避免选中节点后整块面板硬弹出来。
+   面板自身用 -translate-x-1/2 居中，动画里必须把这段位移一起带上。 */
+.workflow-canvas-flow [data-node-panel] {
+	animation: workflow-node-panel-in 140ms ease-out;
+}
+
+@keyframes workflow-node-panel-in {
+	from {
+		opacity: 0;
+		transform: translate(-50%, 4px);
+	}
+
+	to {
+		opacity: 1;
+		transform: translate(-50%, 0);
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.workflow-canvas-flow [data-node-panel] {
+		animation: none;
+	}
+}

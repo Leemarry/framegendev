@@ -1691,6 +1691,7 @@ describe("MediaGenerationWorkspace", () => {
 		fireEvent.click(await screen.findByRole("button", { name: "保存编辑图" }));
 
 		await waitFor(() => {
+			// 编辑图片走的是另一条上传路径，不经过素材库选择器的文件夹参数。
 			expect(mediaApiMocks.uploadMediaAsset).toHaveBeenCalledWith(expect.any(File), "project-a");
 			expect(importMediaAssetsToHistory).toHaveBeenCalledWith(
 				[
@@ -1908,7 +1909,8 @@ describe("MediaGenerationWorkspace", () => {
 		});
 
 		await waitFor(() => {
-			expect(mediaApiMocks.uploadMediaAsset).toHaveBeenCalledWith(file, "project-a");
+			// 素材库选择器上传时第三位是目标文件夹（扁平视图下为空）。
+			expect(mediaApiMocks.uploadMediaAsset).toHaveBeenCalledWith(file, "project-a", undefined);
 		});
 		expect(mutateMediaAssets).toHaveBeenCalled();
 		expect(await screen.findByText("uploaded.png")).toBeTruthy();

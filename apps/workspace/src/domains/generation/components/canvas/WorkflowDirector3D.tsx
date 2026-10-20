@@ -1,3 +1,4 @@
+import { PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { GenerationModalShell } from "@/domains/documents/components/GenerationModalShell";
 import { Button } from "@/shared/components/ui/button";
@@ -19,6 +20,7 @@ import {
 	recordDirectorFrame,
 	type DirectorDocument,
 	type DirectorCamera,
+	type DirectorLighting,
 	type DirectorObject,
 	type DirectorJoint,
 	type DirectorVector,
@@ -28,6 +30,7 @@ import {
 	renderDirectorVideo,
 	type DirectorStage,
 } from "../../lib/workflow-director-render";
+import { DirectorSunDial } from "./DirectorSunDial";
 
 const selectClass = "w-full rounded border border-input bg-background p-1 text-sm";
 function VectorFields({
@@ -151,6 +154,8 @@ function DirectorEditor({
 	...props
 }: Parameters<typeof WorkflowDirector3D>[0] & { initial: DirectorDocument }) {
 	const [document, setDocument] = useState(initial);
+	/** 场景面板默认展开；它是浮层，不占舞台宽度，可一键收成图标栏。 */
+	const [scenePanel, setScenePanel] = useState(true);
 	const [objectId, setObjectId] = useState(initial.objects[0]?.id ?? "");
 	const [joint, setJoint] = useState<DirectorJoint>("rightElbow");
 	const [time, setTime] = useState(0);
@@ -174,6 +179,8 @@ function DirectorEditor({
 	const mounted = useRef(true);
 	const toast = useToast();
 	const selected = preview.objects.find((o) => o.id === objectId);
+	// 输入端口接了文本节点时，用户要求由上游提供，生成按钮不该被空提示词挡住。
+	const hasUpstreamInput = props.graph.edges.some((edge) => edge.target === props.node.id);
 	const plan = document.plans.find((p) => p.id === document.selectedPlanId);
 	const update = (next: DirectorDocument) => {
 		try {
@@ -223,6 +230,11 @@ function DirectorEditor({
 		);
 	const editCamera = (camera: DirectorCamera) =>
 		editPose({ ...document, camera: plan ? document.camera : camera }, { camera });
+	const editLighting = (patch: Partial<DirectorLighting>) =>
+		update({
+			...document,
+			settings: { ...document.settings, lighting: { ...document.settings.lighting, ...patch } },
+		});
 	const editCameraRef = useRef(editCamera);
 	editCameraRef.current = editCamera;
 	useEffect(() => {
@@ -362,7 +374,8 @@ function DirectorEditor({
 		controller.current = abort;
 		const timeout = setTimeout(() => abort.abort(new Error("动画生成超过 10 分钟")), 600_000);
 		try {
-			if (!config.prompt?.trim()) throw new Error("请描述场景、动作和运镜要求");
+			// 用户要求可以来自输入端口连接的文本节点，所以这里不强制手打提示词；
+			// 真正的校验在 workflowNodeRequest 里（两者都空才报错）。
 			const catalog = await getGenerationModels();
 			const request = workflowNodeRequest(
 				props.graph,
@@ -428,219 +441,288 @@ function DirectorEditor({
 			className="nodrag nopan nowheel flex h-full min-h-0 flex-col"
 			onKeyDown={(e) => e.stopPropagation()}
 		>
-			<div className="flex min-h-0 flex-1 flex-col md:flex-row">
-				<aside className="w-full space-y-3 overflow-auto border-r border-border p-3 md:w-64 md:shrink-0">
-					<fieldset disabled={!!busy || playing} className="space-y-3">
-						<h3 className="text-sm font-medium">场景与人物</h3>
-						<select
-							aria-label="添加布景"
-							value=""
-							className={selectClass}
-							onChange={(e) => {
-								const shape = directorShapes.find((s) => s === e.target.value);
-								if (!shape) return;
-								const object = createDirectorObject(shape, document.objects.length);
-								update({ ...document, objects: [...document.objects, object] });
-								setObjectId(object.id);
-							}}
-						>
-							<option value="">添加人偶或布景…</option>
-							{directorShapes.map((shape) => (
-								<option key={shape} value={shape}>
-									{shape === "mannequin" ? "关节人偶" : shape}
-								</option>
-							))}
-						</select>
-						<select
-							aria-label="场景物体"
-							value={objectId}
-							className={selectClass}
-							onChange={(e) => setObjectId(e.target.value)}
-						>
-							<option value="">选择物体</option>
-							{document.objects.map((o) => (
-								<option key={o.id} value={o.id}>
-									{o.name}
-								</option>
-							))}
-						</select>
-						{selected && (
-							<>
-								<Input
-									aria-label="物体名称"
-									value={selected.name}
-									onChange={(e) => patchObject({ name: e.target.value })}
-								/>
-								<label className="flex justify-between text-xs">
-									物体颜色
-									<input
-										aria-label="物体颜色"
-										type="color"
-										value={selected.color}
-										onChange={(e) => patchObject({ color: e.target.value })}
+			<div className="relative flex min-h-0 flex-1 flex-col md:flex-row">
+				{/*
+				 * 官方导演台是「舞台占满 + 右侧 360px」，场景控件浮在舞台上。
+				 * 这里同样让面板浮起来：展开时盖在舞台左侧、不挤压宽度，收起后退成一条图标栏。
+				 */}
+				<aside
+					className={
+						scenePanel
+							? "absolute inset-y-0 left-0 z-20 flex w-full flex-col gap-2 overflow-auto border-r border-border bg-card p-3 shadow-lg md:w-64"
+							: "flex w-full shrink-0 flex-col gap-2 overflow-auto border-r border-border p-2 md:w-11"
+					}
+				>
+					<Button
+						size="icon"
+						variant="ghost"
+						className="shrink-0 self-start"
+						aria-label={scenePanel ? "收起场景面板" : "展开场景面板"}
+						title={scenePanel ? "收起场景面板" : "展开场景面板"}
+						aria-pressed={scenePanel}
+						onClick={() => setScenePanel(!scenePanel)}
+					>
+						{scenePanel ? (
+							<PanelLeftClose className="size-4" />
+						) : (
+							<PanelLeftOpen className="size-4" />
+						)}
+					</Button>
+					{scenePanel && (
+						<fieldset disabled={!!busy || playing} className="space-y-3">
+							<h3 className="text-sm font-medium">场景与人物</h3>
+							<select
+								aria-label="添加布景"
+								value=""
+								className={selectClass}
+								onChange={(e) => {
+									const shape = directorShapes.find((s) => s === e.target.value);
+									if (!shape) return;
+									const object = createDirectorObject(shape, document.objects.length);
+									update({ ...document, objects: [...document.objects, object] });
+									setObjectId(object.id);
+								}}
+							>
+								<option value="">添加人偶或布景…</option>
+								{directorShapes.map((shape) => (
+									<option key={shape} value={shape}>
+										{shape === "mannequin" ? "关节人偶" : shape}
+									</option>
+								))}
+							</select>
+							<select
+								aria-label="场景物体"
+								value={objectId}
+								className={selectClass}
+								onChange={(e) => setObjectId(e.target.value)}
+							>
+								<option value="">选择物体</option>
+								{document.objects.map((o) => (
+									<option key={o.id} value={o.id}>
+										{o.name}
+									</option>
+								))}
+							</select>
+							{selected && (
+								<>
+									<Input
+										aria-label="物体名称"
+										value={selected.name}
+										onChange={(e) => patchObject({ name: e.target.value })}
 									/>
-								</label>
-								<VectorFields
-									label="物体位置"
-									value={selected.position}
-									onChange={(position) => patchObject({ position })}
-								/>
-								<VectorFields
-									label="物体旋转（弧度）"
-									value={selected.rotation}
-									onChange={(rotation) => patchObject({ rotation })}
-								/>
-								<VectorFields
-									label="物体缩放"
-									min={0.01}
-									max={1000}
-									value={selected.scale}
-									onChange={(scale) => patchObject({ scale })}
-								/>
-								{selected.shape === "mannequin" && (
-									<>
-										<select
-											aria-label="人偶关节"
-											value={joint}
-											className={selectClass}
-											onChange={(e) => setJoint(e.target.value as DirectorJoint)}
-										>
-											{directorJoints.map((name) => (
-												<option key={name}>{name}</option>
-											))}
-										</select>
-										<VectorFields
-											label="关节旋转（弧度）"
-											min={-Math.PI * 2}
-											max={Math.PI * 2}
-											value={selected.pose[joint] ?? [0, 0, 0]}
-											onChange={(value) =>
-												patchObject({ pose: { ...selected.pose, [joint]: value } })
-											}
+									<label className="flex justify-between text-xs">
+										物体颜色
+										<input
+											aria-label="物体颜色"
+											type="color"
+											value={selected.color}
+											onChange={(e) => patchObject({ color: e.target.value })}
 										/>
-										<label className="flex gap-2 text-xs">
-											<input
-												type="checkbox"
-												checked={selected.hiddenParts.includes(joint)}
-												onChange={(e) =>
-													patchObject({
-														hiddenParts: e.target.checked
-															? [...selected.hiddenParts, joint]
-															: selected.hiddenParts.filter((part) => part !== joint),
-													})
+									</label>
+									<VectorFields
+										label="物体位置"
+										value={selected.position}
+										onChange={(position) => patchObject({ position })}
+									/>
+									<VectorFields
+										label="物体旋转（弧度）"
+										value={selected.rotation}
+										onChange={(rotation) => patchObject({ rotation })}
+									/>
+									<VectorFields
+										label="物体缩放"
+										min={0.01}
+										max={1000}
+										value={selected.scale}
+										onChange={(scale) => patchObject({ scale })}
+									/>
+									{selected.shape === "mannequin" && (
+										<>
+											<select
+												aria-label="人偶关节"
+												value={joint}
+												className={selectClass}
+												onChange={(e) => setJoint(e.target.value as DirectorJoint)}
+											>
+												{directorJoints.map((name) => (
+													<option key={name}>{name}</option>
+												))}
+											</select>
+											<VectorFields
+												label="关节旋转（弧度）"
+												min={-Math.PI * 2}
+												max={Math.PI * 2}
+												value={selected.pose[joint] ?? [0, 0, 0]}
+												onChange={(value) =>
+													patchObject({ pose: { ...selected.pose, [joint]: value } })
 												}
 											/>
-											隐藏此关节及下游部位
-										</label>
-									</>
-								)}
-								<Button
-									size="sm"
-									variant="outline"
-									onClick={() => {
-										update({
-											...document,
-											objects: document.objects.filter((o) => o.id !== objectId),
-											plans: document.plans.map((p) => ({
-												...p,
-												frames: p.frames.map((f) => ({
-													...f,
-													objects: Object.fromEntries(
-														Object.entries(f.objects).filter(([id]) => id !== objectId),
-													),
+											<label className="flex gap-2 text-xs">
+												<input
+													type="checkbox"
+													checked={selected.hiddenParts.includes(joint)}
+													onChange={(e) =>
+														patchObject({
+															hiddenParts: e.target.checked
+																? [...selected.hiddenParts, joint]
+																: selected.hiddenParts.filter((part) => part !== joint),
+														})
+													}
+												/>
+												隐藏此关节及下游部位
+											</label>
+										</>
+									)}
+									<Button
+										size="sm"
+										variant="outline"
+										onClick={() => {
+											update({
+												...document,
+												objects: document.objects.filter((o) => o.id !== objectId),
+												plans: document.plans.map((p) => ({
+													...p,
+													frames: p.frames.map((f) => ({
+														...f,
+														objects: Object.fromEntries(
+															Object.entries(f.objects).filter(([id]) => id !== objectId),
+														),
+													})),
 												})),
-											})),
-										});
-										setObjectId("");
-									}}
-								>
-									删除物体
-								</Button>
-							</>
-						)}
-						<details>
-							<summary className="cursor-pointer text-sm">画面与光照</summary>
-							<div className="mt-2 space-y-2">
-								<select
-									aria-label="画面比例"
-									className={selectClass}
-									value={document.settings.aspect}
-									onChange={(e) =>
-										update({
-											...document,
-											settings: { ...document.settings, aspect: Number(e.target.value) },
-										})
-									}
-								>
-									{[
-										[16 / 9, "16:9"],
-										[9 / 16, "9:16"],
-										[4 / 3, "4:3"],
-										[1, "1:1"],
-									].map(([value, label]) => (
-										<option key={value} value={value}>
-											{label}
-										</option>
-									))}
-								</select>
-								{(["grid", "sky"] as const).map((key) => (
-									<label key={key} className="flex gap-2 text-xs">
-										<input
-											type="checkbox"
-											checked={document.settings[key]}
-											onChange={(e) =>
-												update({
-													...document,
-													settings: { ...document.settings, [key]: e.target.checked },
-												})
-											}
-										/>
-										{key === "grid" ? "显示网格" : "显示天空"}
-									</label>
-								))}
-								{(
-									[
-										["ambient", "环境光", 0, 10],
-										["sunlight", "太阳强度", 0, 10],
-										["azimuth", "太阳方位角", -360, 360],
-										["elevation", "太阳高度角", -90, 90],
-									] as const
-								).map(([key, label, min, max]) => (
-									<NumberField
-										key={key}
-										label={label}
-										value={document.settings[key]}
-										min={min}
-										max={max}
-										onChange={(value) =>
-											update({ ...document, settings: { ...document.settings, [key]: value } })
-										}
-									/>
-								))}
-								<label className="flex justify-between text-xs">
-									光照颜色
-									<input
-										aria-label="光照颜色"
-										type="color"
-										value={document.settings.lightColor}
+											});
+											setObjectId("");
+										}}
+									>
+										删除物体
+									</Button>
+								</>
+							)}
+							<details>
+								<summary className="cursor-pointer text-sm">画面与光照</summary>
+								<div className="mt-2 space-y-2">
+									<select
+										aria-label="画面比例"
+										className={selectClass}
+										value={document.settings.aspect}
 										onChange={(e) =>
 											update({
 												...document,
-												settings: { ...document.settings, lightColor: e.target.value },
+												settings: { ...document.settings, aspect: Number(e.target.value) },
 											})
 										}
-									/>
-								</label>
-							</div>
-						</details>
-						<Button
-							size="sm"
-							variant="outline"
-							onClick={() => setJson(JSON.stringify(document, null, 2))}
-						>
-							场景 JSON 导入 / 导出
-						</Button>
-					</fieldset>
+									>
+										{[
+											[16 / 9, "16:9"],
+											[9 / 16, "9:16"],
+											[4 / 3, "4:3"],
+											[1, "1:1"],
+										].map(([value, label]) => (
+											<option key={value} value={value}>
+												{label}
+											</option>
+										))}
+									</select>
+									{(["grid", "sky"] as const).map((key) => (
+										<label key={key} className="flex gap-2 text-xs">
+											<input
+												type="checkbox"
+												checked={document.settings[key]}
+												onChange={(e) =>
+													update({
+														...document,
+														settings: { ...document.settings, [key]: e.target.checked },
+													})
+												}
+											/>
+											{key === "grid" ? "显示网格" : "显示天空"}
+										</label>
+									))}
+									<div className="space-y-2 rounded-md border border-border p-2">
+										<label className="flex items-center justify-between text-xs">
+											<span>
+												全局光照 <span className="text-muted-foreground">无阴影</span>
+											</span>
+											<input
+												aria-label="全局光照"
+												type="checkbox"
+												checked={document.settings.lighting.globalEnabled}
+												onChange={(e) => editLighting({ globalEnabled: e.target.checked })}
+											/>
+										</label>
+										<NumberField
+											label="全局强度"
+											value={document.settings.lighting.globalIntensity}
+											min={0}
+											max={10}
+											onChange={(value) => editLighting({ globalIntensity: value })}
+										/>
+									</div>
+									<div className="space-y-2 rounded-md border border-border p-2">
+										<label className="flex items-center justify-between text-xs">
+											<span>
+												太阳光 <span className="text-muted-foreground">有阴影</span>
+											</span>
+											<input
+												aria-label="太阳光"
+												type="checkbox"
+												checked={document.settings.lighting.sunEnabled}
+												onChange={(e) => editLighting({ sunEnabled: e.target.checked })}
+											/>
+										</label>
+										<div className="flex items-start gap-3">
+											<DirectorSunDial
+												azimuth={document.settings.lighting.sunAzimuth}
+												elevation={document.settings.lighting.sunElevation}
+												disabled={!document.settings.lighting.sunEnabled}
+												onChange={(sunAzimuth, sunElevation) =>
+													editLighting({ sunAzimuth, sunElevation })
+												}
+											/>
+											<div className="min-w-0 flex-1 space-y-1">
+												<label className="flex items-center justify-between text-xs">
+													颜色
+													<input
+														aria-label="太阳光颜色"
+														type="color"
+														value={document.settings.lighting.sunColor}
+														onChange={(e) => editLighting({ sunColor: e.target.value })}
+													/>
+												</label>
+												<NumberField
+													label="太阳强度"
+													value={document.settings.lighting.sunIntensity}
+													min={0}
+													max={10}
+													onChange={(value) => editLighting({ sunIntensity: value })}
+												/>
+												<NumberField
+													label="方位角"
+													value={document.settings.lighting.sunAzimuth}
+													min={-180}
+													max={180}
+													onChange={(value) => editLighting({ sunAzimuth: value })}
+												/>
+												<NumberField
+													label="高度角"
+													value={document.settings.lighting.sunElevation}
+													min={-90}
+													max={90}
+													onChange={(value) => editLighting({ sunElevation: value })}
+												/>
+											</div>
+										</div>
+									</div>
+								</div>
+							</details>
+							<Button
+								size="sm"
+								variant="outline"
+								onClick={() => setJson(JSON.stringify(document, null, 2))}
+							>
+								场景 JSON 导入 / 导出
+							</Button>
+						</fieldset>
+					)}
 				</aside>
 				<main className="flex min-h-0 min-w-0 flex-1 flex-col">
 					<div
@@ -949,7 +1031,7 @@ function DirectorEditor({
 						/>
 						<Button
 							className="w-full"
-							disabled={!config.modelId || !config.prompt?.trim()}
+							disabled={!config.modelId || (!config.prompt?.trim() && !hasUpstreamInput)}
 							onClick={() => void generate()}
 						>
 							生成动画

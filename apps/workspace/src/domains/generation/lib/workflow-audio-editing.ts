@@ -19,6 +19,30 @@ export function audioWaveformPeaks(channels: Float32Array[], count = 512): numbe
 	});
 }
 
+/**
+ * 读取音频文件的波形峰值，供节点内播放器画波形。
+ *
+ * 浏览器能播放、但 `decodeAudioData` 不支持的封装格式会抛错：调用方据此只提示
+ * 「无法显示波形」，播放本身不受影响（官方 `audioPlayer.vue` 同款处理）。
+ * 整段解码后只保留 128 个峰值；超长素材可改为服务端分段提取。
+ */
+export async function decodeAudioPeaks(
+	src: string,
+	signal?: AbortSignal,
+	count = 128,
+): Promise<number[]> {
+	const response = await fetch(src, { signal });
+	if (!response.ok) throw new Error("音频读取失败");
+	const bytes = await response.arrayBuffer();
+	signal?.throwIfAborted();
+	const buffer = await new OfflineAudioContext(1, 1, 48000).decodeAudioData(bytes);
+	signal?.throwIfAborted();
+	return audioWaveformPeaks(
+		Array.from({ length: buffer.numberOfChannels }, (_, index) => buffer.getChannelData(index)),
+		count,
+	);
+}
+
 export const clipDuration = (clip: AudioClip) =>
 	clip.reduce((sum, range) => sum + range.end - range.start, 0);
 

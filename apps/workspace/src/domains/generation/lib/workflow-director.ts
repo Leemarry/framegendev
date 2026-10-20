@@ -44,6 +44,21 @@ export type DirectorObject = DirectorTransform & {
 	hiddenParts: DirectorJoint[];
 };
 export type DirectorCamera = { position: DirectorVector; target: DirectorVector; fov: number };
+/**
+ * 两套光源，和官方导演台一致：
+ * 全局光均匀铺底、不投阴影；太阳光有方向、投阴影，方位角/高度角决定影子方向。
+ */
+export type DirectorLighting = {
+	globalEnabled: boolean;
+	globalIntensity: number;
+	sunEnabled: boolean;
+	sunColor: string;
+	sunIntensity: number;
+	/** 0° 在 +Z，顺时针递增。 */
+	sunAzimuth: number;
+	/** 90° 在正上方，负值表示落到地平线以下。 */
+	sunElevation: number;
+};
 export type DirectorFrame = {
 	id: string;
 	time: number;
@@ -66,11 +81,7 @@ export type DirectorDocument = {
 		aspect: number;
 		grid: boolean;
 		sky: boolean;
-		ambient: number;
-		sunlight: number;
-		azimuth: number;
-		elevation: number;
-		lightColor: string;
+		lighting: DirectorLighting;
 	};
 	plans: DirectorPlan[];
 	selectedPlanId: string;
@@ -79,6 +90,15 @@ export const directorDefaultCamera = (): DirectorCamera => ({
 	position: [3, 2.2, 4],
 	target: [0, 0.9, 0],
 	fov: 50,
+});
+export const directorDefaultLighting = (): DirectorLighting => ({
+	globalEnabled: true,
+	globalIntensity: 0.8,
+	sunEnabled: true,
+	sunColor: "#ffffff",
+	sunIntensity: 2,
+	sunAzimuth: 40,
+	sunElevation: 55,
 });
 export function createDirectorDocument(): DirectorDocument {
 	return {
@@ -89,11 +109,7 @@ export function createDirectorDocument(): DirectorDocument {
 			aspect: 16 / 9,
 			grid: true,
 			sky: true,
-			ambient: 0.8,
-			sunlight: 2,
-			azimuth: 40,
-			elevation: 55,
-			lightColor: "#ffffff",
+			lighting: directorDefaultLighting(),
 		},
 		plans: [],
 		selectedPlanId: "",
@@ -140,6 +156,31 @@ function color(value: unknown): string {
 	if (typeof value !== "string" || !/^#[0-9a-f]{6}$/i.test(value))
 		throw new Error("颜色必须为六位十六进制值");
 	return value;
+}
+/** 光照只影响画面，不是结构数据：越界就收敛，不因为一个滑块值让整份草稿打不开。 */
+function lightNumber(value: unknown, min: number, max: number, fallback: number): number {
+	if (typeof value !== "number" || !Number.isFinite(value)) return fallback;
+	return Math.min(max, Math.max(min, value));
+}
+function lightColor(value: unknown, fallback: string): string {
+	return typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value) ? value : fallback;
+}
+/**
+ * 读取光照设置，兼容早期平铺字段（ambient/sunlight/lightColor/azimuth/elevation）。
+ * 老画布里已经存下的导演节点必须还能打开，不能因为字段改名就整份解析失败。
+ */
+function parseLighting(value: unknown): DirectorLighting {
+	const v = value && typeof value === "object" ? (value as Record<string, unknown>) : {};
+	const defaults = directorDefaultLighting();
+	return {
+		globalEnabled: typeof v.globalEnabled === "boolean" ? v.globalEnabled : defaults.globalEnabled,
+		globalIntensity: lightNumber(v.globalIntensity ?? v.ambient, 0, 10, defaults.globalIntensity),
+		sunEnabled: typeof v.sunEnabled === "boolean" ? v.sunEnabled : defaults.sunEnabled,
+		sunColor: lightColor(v.sunColor ?? v.lightColor, defaults.sunColor),
+		sunIntensity: lightNumber(v.sunIntensity ?? v.sunlight, 0, 10, defaults.sunIntensity),
+		sunAzimuth: lightNumber(v.sunAzimuth ?? v.azimuth, -180, 180, defaults.sunAzimuth),
+		sunElevation: lightNumber(v.sunElevation ?? v.elevation, -90, 90, defaults.sunElevation),
+	};
 }
 function parseCamera(value: unknown): DirectorCamera {
 	const v = record(value);
@@ -256,11 +297,7 @@ export function parseDirectorDocument(value: unknown): DirectorDocument {
 			aspect: number(s.aspect, 0.25, 4),
 			grid: s.grid,
 			sky: s.sky,
-			ambient: number(s.ambient, 0, 10),
-			sunlight: number(s.sunlight, 0, 10),
-			azimuth: number(s.azimuth, -360, 360),
-			elevation: number(s.elevation, -90, 90),
-			lightColor: color(s.lightColor),
+			lighting: parseLighting(s.lighting ?? s),
 		},
 		plans,
 		selectedPlanId: v.selectedPlanId,

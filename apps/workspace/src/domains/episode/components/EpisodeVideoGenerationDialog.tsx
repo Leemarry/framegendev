@@ -351,16 +351,10 @@ export const buildEpisodeVideoPrompt = (
 		].join("\n");
 	}
 
-	const sourcePrompt = stripEpisodeVideoPromptInternalReferences(
-		sourceSection?.markdown || selectedClip.prompt || selectedClip.content || selectedClip.title,
-	).trim();
-	if (sourceSection) {
-		return createSectionGenerationPrompt(sourcePrompt, sourceSection.headingText);
-	}
-
-	const title = selectedClip.title.trim();
-	if (!sourcePrompt) return title;
-	return [`## ${title}`, "", sourcePrompt].filter(Boolean).join("\n");
+	// 分镜正文才是提示词内容；标题已经出现在弹窗标题和左侧资源栏，不再重复预填。
+	return createSectionGenerationPrompt(
+		sourceSection?.markdown || selectedClip.prompt || selectedClip.content || "",
+	);
 };
 
 const EpisodeVideoPromptMentionEditor: React.FC<

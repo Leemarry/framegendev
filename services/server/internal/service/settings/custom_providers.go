@@ -78,8 +78,10 @@ func (service *Settings) ListCustomProviders(ctx context.Context) ([]CustomProvi
 		if err != nil {
 			return nil, err
 		}
-		item.Configured = strings.TrimSpace(key) != ""
-		if item.Configured {
+		// A definition that authenticates nothing (a local ComfyUI instance) is
+		// complete without ever storing a credential.
+		item.Configured = strings.TrimSpace(key) != "" || !item.Definition.NeedsAPIKey()
+		if strings.TrimSpace(key) != "" {
 			item.Masked = "••••••••"
 		}
 		if item.Tests == nil {
@@ -155,8 +157,9 @@ func (service *Settings) SaveCustomProvider(ctx context.Context, id string, inpu
 	if err != nil {
 		return CustomProvider{}, err
 	}
-	item.Configured = strings.TrimSpace(key) != ""
-	if item.Configured {
+	// A local ComfyUI definition is usable without a stored credential.
+	item.Configured = strings.TrimSpace(key) != "" || !item.Definition.NeedsAPIKey()
+	if strings.TrimSpace(key) != "" {
 		item.Masked = "••••••••"
 	}
 	return item, nil
@@ -213,7 +216,7 @@ func (service *Settings) ResolveCustomRoute(ctx context.Context, routeID string)
 			if latest.Revision != item.Revision {
 				return custom.Definition{}, custom.Model{}, "", domain.ErrSettingsRevisionConflict
 			}
-			if strings.TrimSpace(key) == "" {
+			if strings.TrimSpace(key) == "" && item.Definition.NeedsAPIKey() {
 				return custom.Definition{}, custom.Model{}, "", ErrAPIKeyRequired
 			}
 			return item.Definition, model, key, nil

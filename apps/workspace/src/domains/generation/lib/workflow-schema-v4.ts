@@ -35,6 +35,31 @@ export interface NodeHandle {
  */
 export type NodeStatus = "idle" | "generating" | "succeeded" | "failed";
 
+/** 一次生成留下的输入记录；同一组输入只存一条，供该轮所有候选共用。 */
+export interface WorkflowGenerationRun {
+	id: string;
+	/** 这一轮实际发给模型的提示词（含文本引用拼进来的部分）。 */
+	prompt: string;
+	modelId?: string;
+	/** 这一轮引用的素材，url 在轮次内已去重。 */
+	references: Array<{ url: string; dataType: NodeDataType; label?: string }>;
+	createdAt: string;
+}
+
+/**
+ * 一张生成结果。
+ *
+ * `runId` 指回 `generationRuns` 里的输入记录，`attempt` 是「第几次生成」，
+ * 两者都是短字段：候选再多，提示词也只存一份。
+ */
+export interface WorkflowCandidate {
+	url: string;
+	dataType: NodeDataType;
+	assetId?: string;
+	runId?: string;
+	attempt?: number;
+}
+
 /**
  * 工作流节点（v4）
  */
@@ -64,8 +89,16 @@ export interface WorkflowNode {
 		status?: NodeStatus; // 节点状态
 		taskId?: string;
 		generationStartedAt?: string;
-		candidates?: Array<{ url: string; dataType: NodeDataType; assetId?: string }>;
+		/** 每次生成产出的一条候选；用户在这里挑最终结果。 */
+		candidates?: WorkflowCandidate[];
 		selectedCandidate?: number;
+		/**
+		 * 生成轮次的输入记录（提示词 / 模型 / 引用素材），候选通过 `runId` 引用。
+		 * 输入相同就复用同一条，避免每张候选都抄一份提示词。
+		 */
+		generationRuns?: WorkflowGenerationRun[];
+		/** 该节点已生成过多少次，新候选的「第几次」由它递增得出。 */
+		generationCount?: number;
 		error?: string; // 错误信息
 	};
 }

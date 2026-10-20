@@ -249,7 +249,7 @@ describe("AudioGenerationDialog", () => {
 		});
 
 		await waitFor(() => {
-			expect(mocks.uploadMediaAsset).toHaveBeenCalledWith(file, "project-a");
+			expect(mocks.uploadMediaAsset).toHaveBeenCalledWith(file, "project-a", undefined);
 		});
 		expect(await screen.findByText("上传旁白.mp3")).toBeTruthy();
 		expect(

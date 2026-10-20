@@ -10,15 +10,14 @@ import type { NodeDataType, NodeHandle } from "./workflow-schema-v4";
  * 新增特殊节点 = 在 `nodeCapabilities` 加一行；需要新动作时再补一条 `nodeTools`。
  */
 
-/** 节点能产出或消费的媒体种类。 */
+/** 节点产出或消费的媒体种类。 */
 export type NodeOutputKind = "text" | "image" | "video" | "audio";
 
-/** 节点在画布左侧工具栏里的分组。 */
+/** 画布左侧工具条的分组。 */
 export type NodeCategory = "generation" | "material" | "special";
 
-export const nodeOutputKindOfDataType = (
-	dataType: NodeDataType | undefined,
-): NodeOutputKind | undefined => {
+/** 输出数据类型 -> 种类；未知类型（如 MASK）不归入任何种类。 */
+export const nodeOutputKindOfDataType = (dataType?: NodeDataType): NodeOutputKind | undefined => {
 	switch (dataType) {
 		case "IMAGE":
 			return "image";
@@ -34,16 +33,68 @@ export const nodeOutputKindOfDataType = (
 	}
 };
 
-/** 图标标识；具体图标组件在视图层映射，避免 lib 依赖 UI 包。 */
-export type NodeIconName = "text" | "image" | "video" | "audio" | "director" | "default";
+/**
+ * 节点图标标识。与官方每个节点 `defineOptions({ icon })` 一一对应：
+ * 素材节点与生成节点用不同图标，工具栏、「添加节点」菜单、节点壳共用这一份。
+ */
+export type NodeIconName =
+	| "text"
+	| "image"
+	| "video"
+	| "audio"
+	| "imageGeneration"
+	| "videoGeneration"
+	| "audioGeneration"
+	| "director"
+	| "default";
+
+/**
+ * 工具栏按钮的图标标识。对齐官方各节点 `topActions` 的 `:icon`，
+ * 同样只在视图层映射到具体图标组件。
+ */
+export type ToolIconName =
+	| "text"
+	| "panorama"
+	| "brush"
+	| "sun"
+	| "rotate"
+	| "grid"
+	| "crop"
+	| "pencil"
+	| "photoScan"
+	| "history"
+	| "scissors"
+	| "music"
+	| "layers"
+	| "gauge"
+	| "director";
 
 /** 节点工具栏上的一个动作。实现一次，可被多个节点按 id 共用。 */
 export interface NodeToolDefinition {
 	id: string;
 	label: string;
-	/** 工具栏分组：来源处理排前面，编辑类排后面。 */
-	group: "source" | "edit";
-	/** 该工具适用的输出种类；空数组表示不按输出种类限制。 */
+	/** 按钮图标；官方 `topActions` / `topRightActions` 每个动作都带图标。 */
+	icon: ToolIconName;
+	/**
+	 * 摆放方式，对齐官方各节点的实际做法：
+	 * - `inline`：直接平铺在浮动工具栏上（官方图片/音频/视频节点的做法，按钮全可见）；
+	 * - `menu`：收进一个下拉（官方只有视频节点的「截帧」是下拉）。
+	 * 只决定摆放，不决定出现与否。
+	 */
+	group: "inline" | "menu";
+	/**
+	 * 位于分隔线的哪一侧，对应官方 nodeSkeleton 的 `topActions` / `topRightActions`：
+	 * 左侧平铺节点动作，右侧放标记、截帧以及下载、全屏等通用图标。
+	 */
+	side: "left" | "right";
+	/**
+	 * 该工具需要节点具备哪种输出。
+	 *
+	 * 只决定**是否可用**，不决定**是否出现**——出现与否由节点自己的 `tools` 声明。
+	 * 空数组表示不依赖输出（编辑文本、打开导演台），永远可用。
+	 * 没有输出的节点仍会显示输出相关工具，但按钮置灰，和 Toonflow 一致：
+	 * 用户能看到「这个节点能做什么」，而不是对着空工具栏猜。
+	 */
 	appliesTo: readonly NodeOutputKind[];
 }
 
@@ -52,23 +103,160 @@ export interface NodeToolDefinition {
  * 一个工具只实现一次，多个节点共享。
  */
 export const nodeTools = {
-	editText: { id: "editText", label: "编辑文本", group: "source", appliesTo: ["text"] },
-	panorama: { id: "panorama", label: "全景取景", group: "source", appliesTo: ["image"] },
-	imageTools: { id: "imageTools", label: "图片工具", group: "edit", appliesTo: ["image"] },
-	trim: { id: "trim", label: "截取片段", group: "source", appliesTo: ["video"] },
-	extractAudio: { id: "extractAudio", label: "提取音轨", group: "source", appliesTo: ["video"] },
-	separate: { id: "separate", label: "分离音视频", group: "source", appliesTo: ["video"] },
-	captureFirst: { id: "captureFirst", label: "截取首帧", group: "edit", appliesTo: ["video"] },
-	captureLast: { id: "captureLast", label: "截取尾帧", group: "edit", appliesTo: ["video"] },
+	editText: {
+		id: "editText",
+		label: "编辑文本",
+		icon: "text",
+		group: "inline",
+		side: "left",
+		appliesTo: [],
+	},
+	panorama: {
+		id: "panorama",
+		label: "全景取景",
+		icon: "panorama",
+		group: "inline",
+		side: "left",
+		appliesTo: ["image"],
+	},
+	panoramaImage: {
+		id: "panoramaImage",
+		label: "全景图",
+		icon: "panorama",
+		group: "inline",
+		side: "left",
+		appliesTo: ["image"],
+	},
+	history: {
+		id: "history",
+		label: "历史记录",
+		icon: "history",
+		group: "inline",
+		side: "left",
+		appliesTo: [],
+	},
+	inpaint: {
+		id: "inpaint",
+		label: "局部重绘",
+		icon: "brush",
+		group: "inline",
+		side: "left",
+		appliesTo: ["image"],
+	},
+	lighting: {
+		id: "lighting",
+		label: "打光",
+		icon: "sun",
+		group: "inline",
+		side: "left",
+		appliesTo: ["image"],
+	},
+	angle: {
+		id: "angle",
+		label: "多角度",
+		icon: "rotate",
+		group: "inline",
+		side: "left",
+		appliesTo: ["image"],
+	},
+	grid: {
+		id: "grid",
+		label: "宫格切分",
+		icon: "grid",
+		group: "inline",
+		side: "left",
+		appliesTo: ["image"],
+	},
+	// 官方把「标记」放在 topRightActions，和下载、全屏同侧，且只有图标。
+	mark: {
+		id: "mark",
+		label: "标记",
+		icon: "pencil",
+		group: "inline",
+		side: "right",
+		appliesTo: ["image"],
+	},
+	crop: {
+		id: "crop",
+		label: "裁剪",
+		icon: "crop",
+		group: "inline",
+		side: "left",
+		appliesTo: ["image"],
+	},
+	trim: {
+		id: "trim",
+		label: "截取片段",
+		icon: "scissors",
+		group: "inline",
+		side: "left",
+		appliesTo: ["video"],
+	},
+	extractAudio: {
+		id: "extractAudio",
+		label: "提取音轨",
+		icon: "music",
+		group: "inline",
+		side: "left",
+		appliesTo: ["video"],
+	},
+	separate: {
+		id: "separate",
+		label: "分离音视频",
+		icon: "layers",
+		group: "inline",
+		side: "left",
+		appliesTo: ["video"],
+	},
+	// 官方把「截帧」三项放进 topRightActions 的下拉里，这里保持一致。
 	captureCurrent: {
 		id: "captureCurrent",
 		label: "截取当前帧",
-		group: "edit",
+		icon: "photoScan",
+		group: "menu",
+		side: "right",
 		appliesTo: ["video"],
 	},
-	speed: { id: "speed", label: "保持音高变速", group: "source", appliesTo: ["audio"] },
-	audioEditor: { id: "audioEditor", label: "剪辑音频", group: "source", appliesTo: ["audio"] },
-	openDirector: { id: "openDirector", label: "打开导演台", group: "source", appliesTo: [] },
+	captureFirst: {
+		id: "captureFirst",
+		label: "截取首帧",
+		icon: "photoScan",
+		group: "menu",
+		side: "right",
+		appliesTo: ["video"],
+	},
+	captureLast: {
+		id: "captureLast",
+		label: "截取尾帧",
+		icon: "photoScan",
+		group: "menu",
+		side: "right",
+		appliesTo: ["video"],
+	},
+	speed: {
+		id: "speed",
+		label: "保持音高变速",
+		icon: "gauge",
+		group: "inline",
+		side: "left",
+		appliesTo: ["audio"],
+	},
+	audioEditor: {
+		id: "audioEditor",
+		label: "剪辑音频",
+		icon: "scissors",
+		group: "inline",
+		side: "left",
+		appliesTo: ["audio"],
+	},
+	openDirector: {
+		id: "openDirector",
+		label: "打开导演台",
+		icon: "director",
+		group: "inline",
+		side: "left",
+		appliesTo: [],
+	},
 } as const satisfies Record<string, NodeToolDefinition>;
 
 export type NodeToolId = keyof typeof nodeTools;
@@ -97,7 +285,7 @@ const defaultCommonActions: CommonNodeActions = {
 /** 一个节点类型的完整声明。 */
 export interface NodeCapability {
 	type: string;
-	/** 画布左侧工具栏里的名字。 */
+	/** 画布左侧工具条里的名字。 */
 	label: string;
 	/** 生成按钮文案用的名词，如「视频」「图片」。 */
 	noun: string;
@@ -109,8 +297,10 @@ export interface NodeCapability {
 	settingsKind?: NodeOutputKind;
 	/** 属性面板中由专属面板接管、通用参数列表要跳过的参数名。 */
 	panelOwnedParams?: readonly string[];
-	/** 该节点可用的工具，按显示顺序；会再按输出种类过滤。 */
+	/** 该节点可用的工具，按显示顺序，对齐官方 topActions 的排列。 */
 	tools: readonly NodeToolId[];
+	/** 下拉菜单的按钮文案；缺省用「{noun}工具」。 */
+	toolMenuLabel?: string;
 	/**
 	 * 这些类型的引用在该节点上最多只能连一条。
 	 * 用于「音频生成只能引用一份图片或音频」这类按节点不同的连线约束。
@@ -120,7 +310,7 @@ export interface NodeCapability {
 	framePicker?: boolean;
 	/** 选中时是否展开提示词/参数面板。 */
 	expandedPanel?: boolean;
-	/** 是否使用生成类的宽版尺寸。 */
+	/** 是否使用宽版尺寸（官方 360px）：生成类节点。 */
 	wide?: boolean;
 	/** 纯文本节点：内容以文本渲染且可直接编辑。 */
 	textual?: boolean;
@@ -167,7 +357,8 @@ export const nodeCapabilities: Record<string, NodeCapability> = {
 			{ id: "output", type: "source", dataType: "IMAGE", label: "图像" },
 		],
 		dropMedia: true,
-		tools: ["panorama", "imageTools"],
+		// 顺序照官方 imageNode 的 topActions：全景图 → 局部重绘 → 打光 → 多角度 → 宫格切分 → 替换图片，标记在右侧。
+		tools: ["panorama", "panoramaImage", "inpaint", "lighting", "angle", "grid", "crop", "mark"],
 		common: { replace: true },
 	},
 	videoNode: {
@@ -182,7 +373,8 @@ export const nodeCapabilities: Record<string, NodeCapability> = {
 		],
 		dropMedia: true,
 		framePicker: true,
-		tools: ["trim", "extractAudio", "separate", "captureFirst", "captureLast", "captureCurrent"],
+		toolMenuLabel: "截帧",
+		tools: ["extractAudio", "separate", "trim", "captureCurrent", "captureFirst", "captureLast"],
 		common: { replace: true },
 	},
 	audioNode: {
@@ -196,14 +388,15 @@ export const nodeCapabilities: Record<string, NodeCapability> = {
 			{ id: "output", type: "source", dataType: "AUDIO", label: "音频" },
 		],
 		dropMedia: true,
-		tools: ["speed", "audioEditor"],
+		// 官方 audioNode：截取音轨 → 音频变速 → 替换音频。
+		tools: ["audioEditor", "speed"],
 		common: { replace: true },
 	},
 	imageGeneration: {
 		type: "imageGeneration",
 		label: "图片生成",
 		noun: "图片",
-		icon: "image",
+		icon: "imageGeneration",
 		category: "generation",
 		handles: [
 			{
@@ -218,13 +411,25 @@ export const nodeCapabilities: Record<string, NodeCapability> = {
 		settingsKind: "image",
 		expandedPanel: true,
 		wide: true,
-		tools: ["panorama", "imageTools"],
+		// 官方 imageGeneration：与 imageNode 同序，多一个「历史记录」。
+		tools: [
+			"panorama",
+			"panoramaImage",
+			"inpaint",
+			"lighting",
+			"angle",
+			"grid",
+			"history",
+			"crop",
+			"mark",
+		],
+		common: { replace: true },
 	},
 	videoGeneration: {
 		type: "videoGeneration",
 		label: "视频生成",
 		noun: "视频",
-		icon: "video",
+		icon: "videoGeneration",
 		category: "generation",
 		handles: [
 			{
@@ -248,13 +453,24 @@ export const nodeCapabilities: Record<string, NodeCapability> = {
 		expandedPanel: true,
 		wide: true,
 		framePicker: true,
-		tools: ["trim", "extractAudio", "separate", "captureFirst", "captureLast", "captureCurrent"],
+		toolMenuLabel: "截帧",
+		// 官方 videoGeneration：提取音轨 → 分离音视频 → 截取片段 → 历史记录 → 替换视频。
+		tools: [
+			"extractAudio",
+			"separate",
+			"trim",
+			"history",
+			"captureCurrent",
+			"captureFirst",
+			"captureLast",
+		],
+		common: { replace: true },
 	},
 	audioGeneration: {
 		type: "audioGeneration",
 		label: "音频生成",
 		noun: "音频",
-		icon: "audio",
+		icon: "audioGeneration",
 		category: "generation",
 		handles: [
 			{
@@ -270,7 +486,8 @@ export const nodeCapabilities: Record<string, NodeCapability> = {
 		singleReferenceOf: ["IMAGE", "AUDIO"],
 		expandedPanel: true,
 		wide: true,
-		tools: ["speed", "audioEditor"],
+		tools: ["audioEditor", "speed"],
+		common: { replace: true },
 	},
 	director3D: {
 		type: "director3D",
@@ -348,7 +565,7 @@ export const nodeCapabilities: Record<string, NodeCapability> = {
 	},
 };
 
-/** 画布左侧工具栏的分组顺序与标题。 */
+/** 画布左侧工具条的分组顺序与标题。 */
 export const nodeCategoryOrder: readonly { category: NodeCategory; title: string }[] = [
 	{ category: "generation", title: "生成" },
 	{ category: "material", title: "素材" },
@@ -387,34 +604,71 @@ export function getNodeCapability(type: string): NodeCapability {
 	return nodeCapabilities[type] ?? fallbackCapability;
 }
 
+/** 节点在画布上的两档标准宽度（px），官方节点壳同款。 */
+export const NODE_CANVAS_WIDTH = { narrow: 220, wide: 360 } as const;
+
 /**
- * 从节点的端口推出它能承载的素材种类，供素材选择器决定只列哪一类素材。
- * 优先看输出端口，没有输出端口再看输入端口。
+ * 节点在画布上的默认宽度；已加载的图片/视频按 workflowMediaLayout 适配。
+ *
+ * 空节点渲染与自动排布的未测量兜底从这里取，避免各处再手抄
+ * 「`type.endsWith("Generation") ? 360 : 220`」这类副本。
  */
-export function nodeMediaKindOf(type: string): "image" | "video" | "audio" {
-	const handles = getNodeCapability(type).handles;
+export function nodeCanvasWidth(type: string): number {
+	return getNodeCapability(type).wide ? NODE_CANVAS_WIDTH.wide : NODE_CANVAS_WIDTH.narrow;
+}
+
+/**
+ * 节点承载的内容种类：由输出端口推出，没有输出端口时看输入端口。
+ *
+ * 与「当前输出」不同：一个空的视频节点仍然是视频节点，
+ * 所以工具出现与否用它判断，可用与否才看当前输出。
+ */
+export function nodeContentKind(capability: NodeCapability): NodeOutputKind | undefined {
+	const handles = capability.handles;
 	const reference =
 		handles.find((handle) => handle.type === "source") ??
 		handles.find((handle) => handle.type === "target");
 	const dataType = Array.isArray(reference?.dataType) ? reference.dataType[0] : reference?.dataType;
-	const kind = nodeOutputKindOfDataType(dataType);
+	return nodeOutputKindOfDataType(dataType);
+}
+
+/**
+ * 从节点的端口推出它能承载的素材种类，供素材选择器决定只列哪一类素材。
+ * 文本节点按图片处理，因为选择器只有图片/视频/音频三类素材。
+ */
+export function nodeMediaKindOf(type: string): "image" | "video" | "audio" {
+	const kind = nodeContentKind(getNodeCapability(type));
 	return kind === "video" || kind === "audio" ? kind : "image";
 }
 
-/** 解析后的节点能力：通用动作 + 按输出种类过滤后的工具。 */
+/** 一个工具在当前节点上的可用状态。 */
+export interface ResolvedNodeTool {
+	id: NodeToolId;
+	label: string;
+	/** 按钮图标；视图据此渲染，不再按工具 id 判断。 */
+	icon: ToolIconName;
+	/** 工具所属分组，决定铺在工具栏上还是收进下拉菜单。 */
+	group: NodeToolDefinition["group"];
+	/** 位于分隔线哪一侧，对应官方 topActions / topRightActions。 */
+	side: NodeToolDefinition["side"];
+	/** 节点当前有该工具需要的输出；无输出的节点仍显示按钮，但这里是 false。 */
+	enabled: boolean;
+}
+
+/** 解析后的节点能力：通用动作 + 该节点的全部工具。 */
 export interface ResolvedNodeCapability {
 	capability: NodeCapability;
 	common: CommonNodeActions;
 	kind?: NodeOutputKind;
-	/** 已按输出种类过滤、并按分组排好序的工具 id。 */
-	tools: NodeToolId[];
+	/** 节点声明的全部工具，按官方 topActions 顺序。 */
+	tools: ResolvedNodeTool[];
 }
 
 /**
  * 解析一个节点当前的能力集合。
  *
- * - 工具按 `appliesTo` 过滤：没有输出时媒体类工具不出现；
- *   不限输出种类的工具（如打开导演台）始终可用。
+ * - 工具**出现与否**只看节点声明的 `tools`，所以空节点也能看到完整的功能清单；
+ * - 工具**可用与否**看 `appliesTo` 与当前输出种类是否匹配，空节点上的媒体工具置灰；
  * - `common` 由默认值与节点覆盖合并而来。
  */
 export function resolveNodeCapabilities({
@@ -425,19 +679,26 @@ export function resolveNodeCapabilities({
 	outputKind?: NodeOutputKind;
 }): ResolvedNodeCapability {
 	const capability = getNodeCapability(type);
-	const order = { source: 0, edit: 1 } as const;
+	// 摆放顺序沿用节点自己在 `tools` 里的声明（已按官方 topActions 排序），这里不再重排；
+	// 视图只按 `group` 决定「平铺」还是「收进下拉」。
 	const tools = capability.tools
-		.filter((id) => {
-			const tool: NodeToolDefinition | undefined = nodeTools[id];
-			if (!tool) return false;
-			if (!tool.appliesTo.length) return true;
-			return outputKind ? tool.appliesTo.includes(outputKind) : false;
-		})
-		.sort((left, right) => order[nodeTools[left].group] - order[nodeTools[right].group]);
+		.filter((id) => id in nodeTools)
+		.map((id) => {
+			const tool: NodeToolDefinition = nodeTools[id];
+			return {
+				id,
+				label: tool.label,
+				icon: tool.icon,
+				group: tool.group,
+				side: tool.side,
+				enabled:
+					tool.appliesTo.length === 0 || (outputKind ? tool.appliesTo.includes(outputKind) : false),
+			};
+		});
 	return {
 		capability,
 		common: { ...defaultCommonActions, ...capability.common },
 		kind: outputKind,
-		tools: [...tools],
+		tools,
 	};
 }

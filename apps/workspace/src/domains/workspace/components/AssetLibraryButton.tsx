@@ -10,8 +10,10 @@ import {
 	FileText,
 	Film,
 	FolderOpen,
+	FolderTree,
 	Image as ImageIcon,
 	Images,
+	LayoutGrid,
 	LibraryBig,
 	Loader2,
 	MoveRight,
@@ -44,6 +46,7 @@ import {
 import { getProjects, projectsKey } from "@/domains/projects/api/projects";
 import { generationAssetSource } from "@/domains/generation/hooks/useGenerationWorkspace.helpers";
 import { selectedGenerationResourceDescriptorMap } from "@/domains/generation/lib/selected-resources";
+import { generationKindCopyOf } from "@/domains/generation/lib/generation-kind-copy";
 import {
 	fetchTextAsset,
 	formatBytes,
@@ -1220,6 +1223,42 @@ export const AssetLibraryWorkspace: React.FC<{
 							<FolderPlus className="size-4" />
 						</Button>
 					) : null}
+					{folderControls ? (
+						/*
+						 * 浏览范围原本藏在筛选弹窗的「浏览范围」下拉里，等于没有；
+						 * 提到工具栏做成两态切换，和素材库选择器里的「扁平 / 文件夹」保持一致。
+						 */
+						<div
+							role="group"
+							aria-label="素材展示方式"
+							className="flex shrink-0 items-center gap-0.5 rounded-md border border-border p-0.5"
+						>
+							<Button
+								type="button"
+								variant={browseScope === "all" ? "secondary" : "ghost"}
+								size="sm"
+								className="h-7 gap-1 rounded-sm px-2 text-xs"
+								aria-pressed={browseScope === "all"}
+								aria-label="扁平"
+								onClick={() => setBrowseScope("all")}
+							>
+								<LayoutGrid className="size-3.5" />
+								扁平
+							</Button>
+							<Button
+								type="button"
+								variant={browseScope === "directory" ? "secondary" : "ghost"}
+								size="sm"
+								className="h-7 gap-1 rounded-sm px-2 text-xs"
+								aria-pressed={browseScope === "directory"}
+								aria-label="文件夹"
+								onClick={() => setBrowseScope("directory")}
+							>
+								<FolderTree className="size-3.5" />
+								文件夹
+							</Button>
+						</div>
+					) : null}
 					<div className="asset-library-search">
 						<Search className="size-4" />
 						<Input
@@ -1270,17 +1309,6 @@ export const AssetLibraryWorkspace: React.FC<{
 							align="end"
 							collisionPadding={16}
 						>
-							{folderControls ? (
-								<AssetLibrarySelect
-									label="浏览范围"
-									value={browseScope}
-									options={[
-										{ label: "目录浏览", value: "directory" },
-										{ label: "全部素材", value: "all" },
-									]}
-									onValueChange={(value) => setBrowseScope(value === "all" ? "all" : "directory")}
-								/>
-							) : null}
 							{folderControls ? (
 								<label className="flex items-center gap-2 text-xs text-muted-foreground">
 									<input
@@ -2608,13 +2636,10 @@ const resourceTypeLabel = (type: AssetLibraryResourceType) => {
 	return selectedGenerationResourceDescriptorMap[type]?.label ?? type;
 };
 
-const kindLabel = (kind: AssetLibraryKind) => {
-	if (kind === "image") return "图片";
-	if (kind === "video") return "视频";
-	if (kind === "audio") return "音频";
-	if (kind === "text") return "文本";
-	return "文件";
-};
+// 四种媒体种类的叫法取自 lib/generation-kind-copy.ts 的 assetLabel；
+// `binary` 是素材库独有的兜底种类（无预览的文件），不在生成种类里，留在本地处理。
+const kindLabel = (kind: AssetLibraryKind) =>
+	kind === "binary" ? "文件" : generationKindCopyOf(kind).assetLabel;
 
 const sourceTypeLabel = (source: AssetLibrarySource) => {
 	if (source === "selected") return "已选资源";

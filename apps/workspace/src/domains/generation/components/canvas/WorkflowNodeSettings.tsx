@@ -1,92 +1,64 @@
 import useSWR from "swr";
-import { generationModelsKey, getGenerationModels } from "../../api/generation";
+import {
+	generationModelsKey,
+	getGenerationModels,
+	type GenerationKind,
+} from "../../api/generation";
 import { getNodeCapability } from "../../lib/workflow-node-capabilities";
 import type { WorkflowNode } from "../../lib/workflow-schema-v4";
+import {
+	GenerationModelSelect,
+	generationModelOptions,
+	type GenerationModelOption,
+} from "../GenerationModelSelect";
 import { Button } from "@/shared/components/ui/button";
 import { Input } from "@/shared/components/ui/input";
 
 type Config = NonNullable<WorkflowNode["data"]["config"]>;
 const selectClass = "h-9 w-full rounded-md border border-input bg-background px-2 text-foreground";
 
+/** 选中模型时重置参数：模型换了，旧参数名可能不再存在。 */
+export const configWithModel = (config: Config, option: GenerationModelOption): Config => ({
+	...config,
+	modelId: option.id,
+	params: Object.fromEntries(
+		option.params
+			.filter((param) => param.default !== undefined)
+			.map((param) => [param.name, param.default]),
+	),
+});
+
 /**
- * 通用参数列表。
+ * 只渲染模型参数，不含模型选择。
  *
- * 节点对应的媒体种类、以及由专属面板接管的参数名，都从能力表
- * `workflow-node-capabilities.ts` 读取，这里不再判断节点类型。
+ * 画布节点的提示词面板把模型选择放进了底部工具条（与官方一致），
+ * 参数列表仍复用这里，避免第三份参数渲染逻辑。
  */
-export function WorkflowNodeSettings({
-	type,
+export function WorkflowNodeParamFields({
+	kind,
 	config,
 	onChange,
+	exclude,
 }: {
-	type: string;
+	kind?: GenerationKind;
 	config: Config;
 	onChange: (config: Config) => void;
+	/** 由专属面板接管的参数名，这里不再重复渲染。 */
+	exclude?: readonly string[];
 }) {
-	const catalog = useSWR(generationModelsKey, getGenerationModels);
-	const capability = getNodeCapability(type);
-	const kind = capability.settingsKind;
-	const models = kind
-		? catalog.data?.routes?.some((route) => route.kind === kind)
-			? catalog.data.routes.filter((route) => route.kind === kind)
-			: (catalog.data?.models ?? []).filter((model) => model.kind === kind)
-		: [];
-	const panelOwned = new Set(capability.panelOwnedParams ?? []);
-	const selected = models.find((model) => model.id === config.modelId);
+	const catalog = useSWR(kind ? generationModelsKey : null, getGenerationModels);
+	const options = kind ? generationModelOptions(catalog.data, kind) : [];
+	const selected = options.find((option) => option.id === config.modelId);
+	const excluded = new Set(exclude ?? []);
 	const setParam = (name: string, value: unknown) =>
 		onChange({ ...config, params: { ...config.params, [name]: value } });
+
+	if (!kind || !selected) return null;
+
 	return (
 		<>
-			<label className="block space-y-1 text-xs text-muted-foreground">
-				生成模型
-				<select
-					aria-label="生成模型"
-					className={selectClass}
-					value={config.modelId ?? ""}
-					onChange={(event) => {
-						const model = models.find((item) => item.id === event.target.value);
-						onChange({
-							...config,
-							modelId: event.target.value,
-							params: Object.fromEntries(
-								(model?.params ?? [])
-									.filter((param) => param.default !== undefined)
-									.map((param) => [param.name, param.default]),
-							),
-						});
-					}}
-				>
-					<option value="">{catalog.isLoading ? "加载模型…" : "选择生成模型"}</option>
-					{config.modelId && !selected && (
-						<option value={config.modelId}>{config.modelId}（当前不可用）</option>
-					)}
-					{models.map((model) => (
-						<option
-							key={model.id}
-							value={model.id}
-							disabled={
-								("status" in model && model.status !== "available") ||
-								("configured" in model && model.configured === false)
-							}
-						>
-							{model.label} · {model.provider}
-						</option>
-					))}
-				</select>
-			</label>
-			{catalog.error && (
-				<p role="alert" className="text-xs text-error-foreground">
-					模型加载失败
-					<Button variant="ghost" size="sm" onClick={() => void catalog.mutate()}>
-						重试
-					</Button>
-				</p>
-			)}
-			{!catalog.isLoading && !catalog.error && !models.length && (
-				<p className="text-xs text-muted-foreground">暂无可用模型，请先在生成设置中配置模型。</p>
-			)}
-			{selected?.params
-				.filter((param) => !panelOwned.has(param.name))
+			{selected.params
+				.filter((param) => !excluded.has(param.name))
 				.map((param) => {
 					const value = config.params?.[param.name] ?? param.default ?? "";
 					return (
@@ -136,6 +108,61 @@ export function WorkflowNodeSettings({
 						</label>
 					);
 				})}
+		</>
+	);
+}
+
+/**
+ * 通用参数面板：模型选择 + 参数列表。
+ *
+ * 节点对应的生成种类、以及由专属面板接管的参数名，都从能力表
+ * `workflow-node-capabilities.ts` 读取，这里不再判断节点类型。
+ */
+export function WorkflowNodeSettings({
+	type,
+	config,
+	onChange,
+}: {
+	type: string;
+	config: Config;
+	onChange: (config: Config) => void;
+}) {
+	const catalog = useSWR(generationModelsKey, getGenerationModels);
+	const capability = getNodeCapability(type);
+	const kind = capability.settingsKind;
+	const options = kind ? generationModelOptions(catalog.data, kind) : [];
+	const available = options.some((option) => !option.unavailableReason);
+
+	return (
+		<>
+			<label className="block space-y-1 text-xs text-muted-foreground">
+				生成模型
+				<GenerationModelSelect
+					kind={kind ?? "image"}
+					value={config.modelId}
+					disabled={!kind}
+					className="h-9 w-full max-w-none justify-between rounded-md border border-input bg-background px-2 text-foreground"
+					ariaLabel="生成模型"
+					onChange={(option) => onChange(configWithModel(config, option))}
+				/>
+			</label>
+			{catalog.error && (
+				<p role="alert" className="text-xs text-error-foreground">
+					模型加载失败
+					<Button variant="ghost" size="sm" onClick={() => void catalog.mutate()}>
+						重试
+					</Button>
+				</p>
+			)}
+			{!catalog.isLoading && !catalog.error && !available && (
+				<p className="text-xs text-muted-foreground">暂无可用模型，请先在生成设置中配置模型。</p>
+			)}
+			<WorkflowNodeParamFields
+				kind={kind}
+				config={config}
+				onChange={onChange}
+				exclude={capability.panelOwnedParams}
+			/>
 		</>
 	);
 }

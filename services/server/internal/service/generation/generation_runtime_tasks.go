@@ -705,7 +705,7 @@ func (workflow *GenerationService) PollPendingGenerationTasks(ctx context.Contex
 
 // PollGenerationTask polls one generation task and persists the result.
 func (workflow *GenerationService) PollGenerationTask(ctx context.Context, task generationTaskRecord) {
-	route, err := RouteForStoredGenerationTask(task.ID, task, true)
+	route, err := workflow.routeForStoredGenerationTask(task.ID, task, true)
 	if err != nil {
 		_ = workflow.generationTasks.RecordAttempt(task.ID, "poll", task.Status, "后台轮询的供应商未配置。", err)
 		return

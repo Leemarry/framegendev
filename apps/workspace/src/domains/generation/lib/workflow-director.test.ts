@@ -90,3 +90,71 @@ describe("director scene persistence and motion", () => {
 		expect(withMediaInputs(graph)).toBe(graph);
 	});
 });
+
+describe("director lighting", () => {
+	const doc = () => {
+		const value = createDirectorDocument();
+		value.objects.push(createDirectorObject("box"));
+		return recordDirectorFrame(value, 0);
+	};
+
+	it("keeps global and sun light as separate switchable sources", () => {
+		const value = doc();
+		value.settings.lighting = {
+			globalEnabled: false,
+			globalIntensity: 3,
+			sunEnabled: true,
+			sunColor: "#ffddaa",
+			sunIntensity: 4.5,
+			sunAzimuth: -120,
+			sunElevation: 12,
+		};
+		const restored = parseDirectorDocument(JSON.parse(JSON.stringify(value)));
+		expect(restored.settings.lighting).toEqual(value.settings.lighting);
+	});
+
+	it("migrates 早期平铺光照字段 without losing saved scenes", () => {
+		const legacy = JSON.parse(JSON.stringify(doc()));
+		legacy.settings = {
+			aspect: 16 / 9,
+			grid: true,
+			sky: false,
+			ambient: 1.5,
+			sunlight: 3,
+			azimuth: 90,
+			elevation: 30,
+			lightColor: "#aabbcc",
+		};
+		expect(parseDirectorDocument(legacy).settings.lighting).toEqual({
+			globalEnabled: true,
+			globalIntensity: 1.5,
+			sunEnabled: true,
+			sunColor: "#aabbcc",
+			sunIntensity: 3,
+			sunAzimuth: 90,
+			sunElevation: 30,
+		});
+	});
+
+	it("clamps 越界光照 instead of拒绝整份草稿", () => {
+		const value = JSON.parse(JSON.stringify(doc()));
+		value.settings.lighting = {
+			globalEnabled: true,
+			globalIntensity: 999,
+			sunEnabled: true,
+			sunColor: "rainbow",
+			sunIntensity: -5,
+			sunAzimuth: 1000,
+			sunElevation: -400,
+		};
+		expect(parseDirectorDocument(value).settings.lighting).toEqual({
+			globalEnabled: true,
+			globalIntensity: 10,
+			sunEnabled: true,
+			sunColor: "#ffffff",
+			sunIntensity: 0,
+			sunAzimuth: 180,
+			sunElevation: -90,
+		});
+	});
+});

@@ -1,52 +1,60 @@
-import { createContext, lazy, Suspense, useContext, useRef, useState } from "react";
+import {
+	createContext,
+	lazy,
+	Suspense,
+	useCallback,
+	useContext,
+	useEffect,
+	useRef,
+	useState,
+} from "react";
 import { MarkdownHybridEditor as TextEditor } from "@/domains/documents/components/MarkdownHybridEditor";
 import {
 	Handle,
 	Position,
 	NodeToolbar,
 	useNodeConnections,
+	useStore,
 	type Node,
 	type NodeProps,
 } from "@xyflow/react";
-import {
-	AudioLines,
-	Image as ImageIcon,
-	LayoutGrid,
-	Video,
-	Boxes,
-	Copy,
-	Download,
-	Maximize,
-	X,
-	Pencil,
-	FolderPlus,
-	RefreshCw,
-	AlignLeft,
-} from "lucide-react";
-import { WorkflowNodeSettings } from "./WorkflowNodeSettings";
-import { WorkflowVideoSettings } from "./WorkflowVideoSettings";
+import { Copy, Download, Maximize, Replace, X, FolderPlus, RefreshCw, Pencil } from "lucide-react";
+import { CanvasLoadingVeil } from "./CanvasLoadingVeil";
+import { useStableImageURL } from "@/hooks/useStableImageURL";
+import { CanvasAudioPlayer } from "./CanvasAudioPlayer";
+import { CanvasVideoPlayer } from "./CanvasVideoPlayer";
+import { WorkflowNodePromptPanel } from "./WorkflowNodePromptPanel";
+import { PromptEditor } from "../PromptEditor";
 import { WorkflowVideoFramePicker } from "./WorkflowVideoFramePicker";
 import { resolveWorkflowOutput } from "../../lib/workflow-node-output";
+import { workflowCandidateRun } from "../../lib/workflow-node-candidates";
+import { workflowMediaLayout, type WorkflowMediaSize } from "../../lib/workflow-media-layout";
 import { workflowVideoImages } from "../../lib/workflow-video-frames";
 import {
+	nodeCanvasWidth,
 	nodeOutputKindOfDataType,
 	resolveNodeCapabilities,
 	getNodeCapability,
-	nodeTools,
-	type NodeIconName,
 	type NodeToolId,
 } from "../../lib/workflow-node-capabilities";
-import useSWR from "swr";
-import { generationModelsKey, getGenerationModels } from "../../api/generation";
 import { WorkflowAudioEditor } from "./WorkflowAudioEditor";
 import { WorkflowAVTools, type AVAction } from "./WorkflowAVTools";
 import { WorkflowMediaTools, type MediaTool } from "./WorkflowMediaTools";
+import { WorkflowNodeHistory } from "./WorkflowNodeHistory";
+import { ImageMarkCanvas, ImageMarkToolbar, useImageMark } from "./WorkflowImageMark";
 import { WorkflowImageTools } from "./WorkflowImageTools";
-import { workflowImageToolLabels, type WorkflowImageTool } from "../../lib/workflow-image-tools";
+import type { WorkflowImageTool } from "../../lib/workflow-image-tools";
+import { workflowSpinoffPosition } from "../../lib/workflow-canvas-editing";
+import { nodeIconComponents, toolIconComponents } from "./canvasIcons";
 import type { WorkflowNode, WorkflowGraph } from "../../lib/workflow-schema-v4";
 import { Button } from "@/shared/components/ui/button";
+import {
+	DropdownMenu,
+	DropdownMenuContent,
+	DropdownMenuItem,
+	DropdownMenuTrigger,
+} from "@/shared/components/ui/dropdown-menu";
 import { Input } from "@/shared/components/ui/input";
-import { Textarea } from "@/shared/components/ui/textarea";
 import { GenerationModalShell } from "@/domains/documents/components/GenerationModalShell";
 import { uploadMediaAsset, type MediaAsset } from "@/domains/workspace/api/media";
 import { apiResourceURL } from "@/shared/lib/api-base";
@@ -60,15 +68,7 @@ const WorkflowPanorama = lazy(() =>
 	import("./WorkflowPanorama").then((module) => ({ default: module.WorkflowPanorama })),
 );
 
-/** 图标标识 -> 具体图标组件；只在这一处映射，能力表本身不依赖 UI 包。 */
-const nodeIconComponents: Record<NodeIconName, typeof ImageIcon> = {
-	text: AlignLeft,
-	image: ImageIcon,
-	video: Video,
-	audio: AudioLines,
-	director: Boxes,
-	default: LayoutGrid,
-};
+/** 图标映射在 canvasIcons.ts：节点壳、工具栏、「添加节点」菜单共用同一份。 */
 
 export type CanvasNode = Node<{ node: WorkflowNode }>;
 export const NodeConfigContext = createContext<{
@@ -89,7 +89,17 @@ export const NodeConfigContext = createContext<{
 		config: NonNullable<WorkflowNode["data"]["config"]>,
 		label: string,
 	) => void;
-	insertAssets: (assets: MediaAsset[], position: { x: number; y: number }, nodeId?: string) => void;
+	insertAssets: (
+		assets: MediaAsset[],
+		position: { x: number; y: number },
+		options?: {
+			nodeId?: string;
+			outputOf?: string;
+			connectFrom?: { nodeId: string; handleId: string };
+			label?: string;
+			action?: string;
+		},
+	) => void;
 	/** Opens Toonflow's 「保存到素材库」 dialog for this node's outputs. */
 	saveToLibrary?: (id: string) => void;
 } | null>(null);
@@ -152,7 +162,6 @@ export function WorkflowNodeView({ data, selected }: NodeProps<CanvasNode>) {
 		generationLocked,
 		pickMedia,
 		remove,
-		duplicate,
 		copy,
 		graph,
 		disconnect,
@@ -174,22 +183,65 @@ export function WorkflowNodeView({ data, selected }: NodeProps<CanvasNode>) {
 	const [imageTool, setImageTool] = useState<WorkflowImageTool | null>(null);
 	const [panoramaOpen, setPanoramaOpen] = useState(false);
 	const [avAction, setAVAction] = useState<AVAction | null>(null);
+	const [historyOpen, setHistoryOpen] = useState(false);
 	const [busy, setBusy] = useState(false);
 	const [revision, setRevision] = useState(0);
+	const [mediaSize, setMediaSize] = useState<WorkflowMediaSize>();
+	const [hovered, setHovered] = useState(false);
+	/**
+	 * 下拉菜单是否展开。菜单内容 portal 到 body，鼠标移进菜单会离开工具栏，
+	 * 所以菜单开着时工具栏必须钉住，否则菜单会被连带卸载。
+	 */
+	const [menuOpen, setMenuOpen] = useState(false);
+	const rootRef = useRef<HTMLDivElement>(null);
 	const videoRef = useRef<HTMLVideoElement>(null);
+	/**
+	 * 浮动工具栏由 NodeToolbar portal 到 `.react-flow__renderer`，和节点容器是兄弟关系，
+	 * 鼠标从节点移向工具栏时一定会先触发节点的 pointerleave。
+	 * 所以用「延迟关闭 + 进入工具栏时取消」避免工具栏闪没，可点按体验与官方 topSlot 一致。
+	 */
+	const hoverCloseTimer = useRef<number | null>(null);
+	const cancelHoverClose = useCallback(() => {
+		if (hoverCloseTimer.current === null) return;
+		window.clearTimeout(hoverCloseTimer.current);
+		hoverCloseTimer.current = null;
+	}, []);
+	const openHover = useCallback(() => {
+		cancelHoverClose();
+		setHovered(true);
+	}, [cancelHoverClose]);
+	const scheduleHoverClose = useCallback(() => {
+		cancelHoverClose();
+		hoverCloseTimer.current = window.setTimeout(() => {
+			hoverCloseTimer.current = null;
+			setHovered(false);
+		}, 220);
+	}, [cancelHoverClose]);
+	useEffect(() => {
+		const wrapper = rootRef.current?.closest(".react-flow__node");
+		if (!wrapper) return;
+		const enter = () => openHover();
+		const leave = () => scheduleHoverClose();
+		wrapper.addEventListener("pointerenter", enter);
+		wrapper.addEventListener("pointerleave", leave);
+		return () => {
+			wrapper.removeEventListener("pointerenter", enter);
+			wrapper.removeEventListener("pointerleave", leave);
+			cancelHoverClose();
+		};
+	}, [openHover, scheduleHoverClose, cancelHoverClose]);
+	/** 多选时只保留右侧批量工具条，避免每张卡都弹出工具栏。 */
+	const multiSelected = useStore((state) => state.nodes.filter((item) => item.selected).length > 1);
+	/**
+	 * 正在拉框选（鼠标还没松开）。框选途中经过的节点会被逐个置为 selected，
+	 * 若此时渲染「提示词与参数面板」，表现就是框选把文本节点下面的面板全拽出来。
+	 * 官方同样在 userSelectionActive 期间隐藏这些逐节点 UI。
+	 */
+	const selecting = useStore((state) => state.userSelectionActive ?? false);
 	const config = node.data.config ?? {};
-	// 只有声明了视频设置面板的节点才需要模型目录；其余节点不请求。
-	const catalog = useSWR(
-		capability.settingsKind === "video" ? generationModelsKey : null,
-		getGenerationModels,
-	);
-	const videoRoute = catalog.data?.routes?.find(
-		(route) =>
-			route.kind === "video" &&
-			(route.id === config.modelId || route.legacyModelId === config.modelId),
-	);
-	const videoImageCount =
-		capability.settingsKind === "video" ? workflowVideoImages(graph, node).length : 0;
+	// 生成种类决定底部面板显示什么；没有生成能力的节点不渲染提示词面板。
+	const settingsKind = capability.settingsKind;
+	const videoImageCount = settingsKind === "video" ? workflowVideoImages(graph, node).length : 0;
 	// 节点的行为全部来自能力表，这里不再按类型判断。
 	const isText = capability.textual === true;
 	const canDropMedia = capability.dropMedia === true;
@@ -198,6 +250,28 @@ export function WorkflowNodeView({ data, selected }: NodeProps<CanvasNode>) {
 		output && output.dataType !== "TEXT" && typeof output.value === "string"
 			? apiResourceURL(output.value)
 			: undefined;
+	// 切换候选时用「稳定地址」：旧图留到新图解码完再换，避免中间闪一帧空白。
+	const shownImageURL = useStableImageURL(output?.dataType === "IMAGE" ? mediaURL : undefined);
+	const visualMedia = output?.dataType === "IMAGE" || output?.dataType === "VIDEO";
+	// Keep the displayed frame's geometry while a replacement is still decoding.
+	const currentMediaSize = visualMedia ? mediaSize : undefined;
+	const mediaLayout = currentMediaSize && workflowMediaLayout(currentMediaSize);
+	// The media shell has a 4px inset and a 1px border on each side.
+	const canvasWidth = mediaLayout ? mediaLayout.width + 10 : nodeCanvasWidth(node.type);
+	const recordMediaSize = (size: WorkflowMediaSize) => {
+		if (workflowMediaLayout(size)) {
+			setMediaSize(size);
+		}
+	};
+	const toolbarAlign = useStore((state) => {
+		const [tx, , zoom] = state.transform;
+		const width = state.width ?? 0;
+		if (!width) return "center" as const;
+		const center = tx + (node.position.x + canvasWidth / 2) * zoom;
+		if (center > width * 0.55) return "end" as const;
+		if (center < width * 0.45) return "start" as const;
+		return "center" as const;
+	});
 	const prompt =
 		isText && output && ["TEXT", "STRING"].includes(output.dataType)
 			? String(output.value)
@@ -207,7 +281,33 @@ export function WorkflowNodeView({ data, selected }: NodeProps<CanvasNode>) {
 	// 一张能力表驱动所有节点类型的工具栏：新节点只需加一行能力声明。
 	const outputKind = nodeOutputKindOfDataType(output?.dataType);
 	const capabilities = resolveNodeCapabilities({ type: node.type, outputKind });
-	const tools = capabilities.tools;
+	/** 浮动工具栏：悬停即出现，单选时也保持出现（与 Toonflow 的 topSlot 一致）。 */
+	const showToolbar = hovered || menuOpen || (selected && !multiSelected);
+	const sourceTools = capabilities.tools.filter(
+		(tool) => tool.group === "inline" && tool.side === "left",
+	);
+	// 分隔线右侧：内联工具（标记）+ 通用图标；菜单类工具（截帧）走下拉，不内联。
+	const rightTools = capabilities.tools.filter(
+		(tool) => tool.group === "inline" && tool.side === "right",
+	);
+	const editTools = capabilities.tools.filter((tool) => tool.group === "menu");
+	/** 官方「截帧」是只有图标的下拉触发器，图标取自能力表里第一项。 */
+	const EditToolIcon = toolIconComponents[editTools[0]?.icon ?? "photoScan"];
+	/**
+	 * 标记：官方是节点内联画笔（工具条顶替悬浮条），保存后新建一个
+	 * 「… - 标记」图片节点，并从源节点拉一条连线过去。
+	 */
+	const mark = useImageMark({
+		src: mediaURL,
+		label: nodeLabel(node),
+		projectId,
+		onSaved: (assets) =>
+			insertAssets(assets, workflowSpinoffPosition(node, graph.nodes), {
+				label: `${nodeLabel(node)} - 标记`,
+				connectFrom: sources[0] ? { nodeId: node.id, handleId: sources[0].id } : undefined,
+				action: "标记图片",
+			}),
+	});
 	/** 工具 id -> 打开的面板或立即执行的动作。 */
 	const runTool = (tool: NodeToolId) => {
 		switch (tool) {
@@ -217,8 +317,25 @@ export function WorkflowNodeView({ data, selected }: NodeProps<CanvasNode>) {
 			case "panorama":
 				setPanoramaOpen(true);
 				return;
-			case "imageTools":
-				setImageTool("inpaint");
+			case "history":
+				setHistoryOpen(true);
+				return;
+			// 工具 id 是「全景图」（生成），面板内部的模式名是 "panorama"。
+			case "panoramaImage":
+				setImageTool("panorama");
+				return;
+			case "inpaint":
+			case "lighting":
+			case "angle":
+				setImageTool(tool);
+				return;
+			case "grid":
+			case "crop":
+				setMediaTool(tool);
+				return;
+			// 标记在节点内联进行，不走弹窗。
+			case "mark":
+				mark.start();
 				return;
 			case "trim":
 			case "extractAudio":
@@ -243,9 +360,29 @@ export function WorkflowNodeView({ data, selected }: NodeProps<CanvasNode>) {
 				return;
 		}
 	};
+	/**
+	 * 选中候选：同步节点输出与 params.assetId。
+	 * 卡片缩略图和「历史记录」弹窗都走这里，避免两处各写一份。
+	 */
+	const selectCandidate = (index: number) => {
+		const candidate = node.data.candidates?.[index];
+		if (!candidate) return;
+		update(node.id, {
+			selectedCandidate: index,
+			outputs: {
+				...node.data.outputs,
+				[sources[0]?.id ?? "output"]: { dataType: candidate.dataType, value: candidate.url },
+			},
+			config: { ...config, params: { ...config.params, assetId: candidate.assetId } },
+		});
+	};
 	const references = graph.edges
 		.filter((edge) => edge.target === node.id)
-		.map((edge) => ({ edge, source: graph.nodes.find((item) => item.id === edge.source) }));
+		.map((edge) => ({
+			edge,
+			label: graph.nodes.find((item) => item.id === edge.source)?.data.label ?? "引用节点",
+			output: resolveWorkflowOutput(graph, edge.source, edge.sourceHandle).output,
+		}));
 	const setPrompt = (value: string) =>
 		update(node.id, {
 			// Text-node editing is also the source used by its generation request.
@@ -362,7 +499,7 @@ export function WorkflowNodeView({ data, selected }: NodeProps<CanvasNode>) {
 				new File([blob], `${nodeLabel(node)} · ${label}.png`, { type: "image/png" }),
 				projectId,
 			);
-			insertAssets([asset], { x: node.position.x + 300, y: node.position.y });
+			insertAssets([asset], workflowSpinoffPosition(node, graph.nodes));
 			toast.success(`已截取${label}为图片节点`);
 		} catch (error) {
 			toast.error("截帧失败", { description: String(error) });
@@ -378,115 +515,176 @@ export function WorkflowNodeView({ data, selected }: NodeProps<CanvasNode>) {
 		output?.dataType === "IMAGE" ? (
 			<img
 				key={revision}
-				className={cn("w-full rounded object-contain", large ? "max-h-[75vh]" : "max-h-60")}
-				src={mediaURL}
+				className={cn(
+					"block max-w-full rounded object-contain",
+					large ? "max-h-[75vh]" : "h-full w-full",
+				)}
+				src={shownImageURL ?? mediaURL}
 				alt={nodeLabel(node)}
 				draggable={false}
+				onLoad={
+					large
+						? undefined
+						: (event) =>
+								recordMediaSize({
+									width: event.currentTarget.naturalWidth,
+									height: event.currentTarget.naturalHeight,
+								})
+				}
 			/>
 		) : output?.dataType === "VIDEO" ? (
-			<video
+			<CanvasVideoPlayer
 				key={revision}
-				ref={large ? undefined : videoRef}
-				className="nodrag nopan nowheel max-h-[70vh] w-full rounded"
-				src={mediaURL}
-				crossOrigin="anonymous"
-				controls
-				playsInline
-				preload="metadata"
+				src={mediaURL ?? ""}
+				videoRef={large ? undefined : videoRef}
+				compact={!large}
+				onMediaSize={large ? undefined : recordMediaSize}
 			/>
 		) : (
-			<audio
-				key={revision}
-				className="nodrag nopan nowheel w-full"
-				src={mediaURL}
-				controls
-				preload="metadata"
-			/>
+			<CanvasAudioPlayer key={revision} src={mediaURL ?? ""} />
 		);
 	return (
 		<div
+			ref={rootRef}
 			className={cn(
-				"relative text-left",
-				capability.wide ? "w-[360px]" : "w-[220px]",
+				"relative text-left transition-[width] duration-200 ease-out motion-reduce:transition-none",
 				selected && "z-10",
 			)}
+			style={{ width: canvasWidth }}
 		>
 			<NodeToolbar
-				isVisible={selected}
+				isVisible={showToolbar}
 				position={Position.Top}
 				offset={14}
-				className="nodrag nopan nowheel flex max-w-[90vw] items-center gap-0.5 overflow-x-auto rounded-lg border border-border bg-card p-1 shadow-md"
+				align={toolbarAlign}
+				// 官方是一条不裁切的长条：左半节点动作、右侧标记/下载/全屏/复制。
+				// 之前加了 max-w + overflow-x-auto，窄节点上右侧那半被滚出可视区，看起来就像没有。
+				className="nodrag nopan nowheel flex w-max max-w-none items-center gap-0.5 rounded-lg border border-border bg-card p-1 shadow-md"
 				onPointerDown={(event) => event.stopPropagation()}
+				onPointerEnter={openHover}
+				onPointerLeave={scheduleHoverClose}
 			>
-				<Button
-					size="sm"
-					variant="ghost"
-					disabled={busy || (!mediaURL && !isText)}
-					onClick={() => (saveToLibrary ? saveToLibrary(node.id) : void outputAction("save"))}
-				>
-					<FolderPlus className="size-4" />
-					保存到素材库
-				</Button>
-				{/* 类型专属工具来自能力表；图片工具按具体工具逐项展开。 */}
-				{tools
-					.filter((tool) => tool !== "imageTools")
-					.map((tool) => (
+				{mark.active ? (
+					<ImageMarkToolbar mark={mark} />
+				) : (
+					<>
 						<Button
-							key={tool}
 							size="sm"
 							variant="ghost"
-							disabled={busy && tool !== "editText"}
-							onClick={() => runTool(tool)}
+							disabled={busy || (!mediaURL && !isText)}
+							onClick={() => (saveToLibrary ? saveToLibrary(node.id) : void outputAction("save"))}
 						>
-							{nodeTools[tool].label}
+							<FolderPlus className="size-4" />
+							保存到素材库
 						</Button>
-					))}
-				{tools.includes("imageTools") && addImageTool && (
-					<>
-						{(Object.keys(workflowImageToolLabels) as WorkflowImageTool[]).map((mode) => (
-							<Button key={mode} size="sm" variant="ghost" onClick={() => setImageTool(mode)}>
-								{workflowImageToolLabels[mode]}
+						{/* 顺序完全照能力表声明（等于官方 topActions 顺序）：官方每个动作都是「图标 + 文字」。 */}
+						{sourceTools.map((tool) => {
+							const ToolIcon = toolIconComponents[tool.icon];
+							return (
+								<Button
+									key={tool.id}
+									size="sm"
+									variant="ghost"
+									title={tool.label}
+									disabled={busy || !tool.enabled}
+									onClick={() => runTool(tool.id)}
+								>
+									<ToolIcon className="size-4" />
+									{tool.label}
+								</Button>
+							);
+						})}
+						{capabilities.common.replace && (
+							<Button size="sm" variant="ghost" onClick={() => pickMedia(node.id)}>
+								<Replace className="size-4" />
+								替换{capability.noun}
 							</Button>
-						))}
+						)}
+						{/* 分隔线之后是官方 topRightActions + 通用图标。 */}
+						<span aria-hidden="true" className="mx-1 h-4 w-px shrink-0 bg-border" />
+						{rightTools.map((tool) => {
+							const ToolIcon = toolIconComponents[tool.icon];
+							return (
+								<Button
+									key={tool.id}
+									size="icon"
+									variant="ghost"
+									title={tool.label}
+									aria-label={tool.label}
+									disabled={busy || !tool.enabled}
+									onClick={() => runTool(tool.id)}
+								>
+									<ToolIcon className="size-4" />
+								</Button>
+							);
+						})}
+						{editTools.length > 0 && (
+							<DropdownMenu
+								open={menuOpen}
+								onOpenChange={(open) => {
+									setMenuOpen(open);
+									if (open) {
+										cancelHoverClose();
+										setHovered(true);
+									}
+								}}
+							>
+								<DropdownMenuTrigger asChild>
+									<Button
+										size="icon"
+										variant="ghost"
+										className="nodrag nopan"
+										title="截取视频帧"
+										aria-label="截取视频帧"
+										disabled={busy || !editTools.some((tool) => tool.enabled)}
+									>
+										<EditToolIcon className="size-4" />
+									</Button>
+								</DropdownMenuTrigger>
+								<DropdownMenuContent align="center">
+									{editTools.map((tool) => (
+										<DropdownMenuItem
+											key={tool.id}
+											disabled={!tool.enabled}
+											onSelect={() => runTool(tool.id)}
+										>
+											{tool.label}
+										</DropdownMenuItem>
+									))}
+								</DropdownMenuContent>
+							</DropdownMenu>
+						)}
+						<Button
+							size="icon"
+							variant="ghost"
+							title="下载"
+							aria-label="下载"
+							disabled={busy || (!mediaURL && !isText)}
+							onClick={() => void outputAction("download")}
+						>
+							<Download className="size-4" />
+						</Button>
+						<Button
+							size="icon"
+							variant="ghost"
+							title="全屏"
+							aria-label="全屏"
+							disabled={!mediaURL && !isText}
+							onClick={() => setPreview(true)}
+						>
+							<Maximize className="size-4" />
+						</Button>
+						<Button
+							size="icon"
+							variant="ghost"
+							title="复制节点"
+							aria-label="复制节点"
+							onClick={() => copy(node.id)}
+						>
+							<Copy className="size-4" />
+						</Button>
 					</>
 				)}
-				{capabilities.common.replace && (
-					<Button size="sm" variant="ghost" onClick={() => pickMedia(node.id)}>
-						替换{capability.noun}
-					</Button>
-				)}
-				<Button
-					size="icon"
-					variant="ghost"
-					title="复制节点"
-					aria-label="复制节点"
-					onClick={() => copy(node.id)}
-				>
-					<Copy className="size-4" />
-				</Button>
-				<Button size="sm" variant="ghost" onClick={() => duplicate(node.id)}>
-					创建副本
-				</Button>
-				<Button
-					size="icon"
-					variant="ghost"
-					title="下载"
-					aria-label="下载"
-					disabled={busy || (!mediaURL && !isText)}
-					onClick={() => void outputAction("download")}
-				>
-					<Download className="size-4" />
-				</Button>
-				<Button
-					size="icon"
-					variant="ghost"
-					title="全屏预览"
-					aria-label="全屏预览"
-					disabled={!mediaURL && !isText}
-					onClick={() => setPreview(true)}
-				>
-					<Maximize className="size-4" />
-				</Button>
 			</NodeToolbar>
 			<div className="group flex h-7 items-center gap-1.5 px-1 text-sm text-foreground">
 				<Icon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
@@ -523,7 +721,12 @@ export function WorkflowNodeView({ data, selected }: NodeProps<CanvasNode>) {
 						{nodeLabel(node)}
 					</span>
 				)}
-				{selected && (
+				{currentMediaSize && !selected && !hovered && !renaming && (
+					<span className="shrink-0 text-[10px] tabular-nums text-muted-foreground">
+						{currentMediaSize.width} × {currentMediaSize.height}
+					</span>
+				)}
+				{(selected || hovered) && (
 					<div className="nodrag nopan flex shrink-0">
 						<button
 							aria-label="刷新预览"
@@ -546,8 +749,15 @@ export function WorkflowNodeView({ data, selected }: NodeProps<CanvasNode>) {
 			</div>
 			<div
 				className={cn(
-					"relative min-h-32 rounded-lg border bg-card p-2 shadow-sm",
-					selected ? "border-primary ring-1 ring-primary/20" : "border-border",
+					"relative rounded-xl border bg-card transition-[border-color,box-shadow] duration-150",
+					visualMedia && mediaURL ? "p-1" : "min-h-32 p-2",
+					// 选中用实心主色描边；悬浮时给一圈更淡的描边，让人一眼看出「鼠标在这个节点上」，
+					// 不必先点一下才知道选中了谁。
+					selected
+						? "border-primary ring-1 ring-primary/20"
+						: hovered
+							? "border-primary/50 ring-1 ring-primary/10 shadow-md"
+							: "border-border",
 				)}
 			>
 				{isText ? (
@@ -566,7 +776,14 @@ export function WorkflowNodeView({ data, selected }: NodeProps<CanvasNode>) {
 						</Button>
 					</div>
 				) : mediaURL ? (
-					renderMedia()
+					<div
+						className="relative flex items-center justify-center overflow-hidden rounded-lg bg-muted/40 transition-[height] duration-200 ease-out motion-reduce:transition-none"
+						style={visualMedia ? { height: mediaLayout?.height ?? 160 } : undefined}
+					>
+						{renderMedia()}
+						{/* 标记画布盖在图片上，和官方一样就地涂画。 */}
+						<ImageMarkCanvas mark={mark} />
+					</div>
 				) : (
 					<div className="flex min-h-36 flex-col items-center justify-center gap-2 text-muted-foreground">
 						<Icon className="size-12 stroke-1" aria-hidden="true" />
@@ -580,7 +797,7 @@ export function WorkflowNodeView({ data, selected }: NodeProps<CanvasNode>) {
 								上传或选择素材
 							</Button>
 						)}
-						{tools.includes("openDirector") && (
+						{capabilities.tools.some((tool) => tool.id === "openDirector" && tool.enabled) && (
 							<Button
 								className="nodrag nopan"
 								size="sm"
@@ -607,42 +824,33 @@ export function WorkflowNodeView({ data, selected }: NodeProps<CanvasNode>) {
 						className="nodrag nopan nowheel mt-2 flex gap-1 overflow-x-auto"
 						aria-label="候选结果"
 					>
-						{node.data.candidates.map((candidate, index) => (
-							<button
-								key={`${candidate.url}-${index}`}
-								aria-label={`选择候选 ${index + 1}`}
-								aria-pressed={(node.data.selectedCandidate ?? 0) === index}
-								className={cn(
-									"shrink-0 rounded border p-1 text-xs",
-									(node.data.selectedCandidate ?? 0) === index
-										? "border-primary bg-primary/10"
-										: "border-border",
-								)}
-								onClick={() =>
-									update(node.id, {
-										selectedCandidate: index,
-										outputs: {
-											...node.data.outputs,
-											[sources[0]?.id ?? "output"]: {
-												dataType: candidate.dataType,
-												value: candidate.url,
-											},
-										},
-										config: { ...config, params: { ...config.params, assetId: candidate.assetId } },
-									})
-								}
-							>
-								{candidate.dataType === "IMAGE" ? (
-									<img
-										src={apiResourceURL(candidate.url)}
-										className="size-12 rounded object-cover"
-										alt={`候选 ${index + 1}`}
-									/>
-								) : (
-									`候选 ${index + 1}`
-								)}
-							</button>
-						))}
+						{node.data.candidates.map((candidate, index) => {
+							const active = (node.data.selectedCandidate ?? 0) === index;
+							const run = workflowCandidateRun(node, candidate);
+							return (
+								<button
+									key={`${candidate.url}-${index}`}
+									aria-label={`选择候选 ${index + 1}`}
+									aria-pressed={active}
+									title={run?.prompt || undefined}
+									className={cn(
+										"shrink-0 rounded border p-0.5 text-[10px]",
+										active ? "border-primary bg-primary/10" : "border-border",
+									)}
+									onClick={() => selectCandidate(index)}
+								>
+									{candidate.dataType === "IMAGE" ? (
+										<img
+											src={apiResourceURL(candidate.url)}
+											className="size-8 rounded object-cover"
+											alt={`候选 ${index + 1}`}
+										/>
+									) : (
+										`候选 ${index + 1}`
+									)}
+								</button>
+							);
+						})}
 					</div>
 				)}
 				{[...targets, ...sources].map((handle) => {
@@ -670,92 +878,24 @@ export function WorkflowNodeView({ data, selected }: NodeProps<CanvasNode>) {
 					);
 				})}
 			</div>
-			{selected && capability.expandedPanel && (
-				<div
-					className="nodrag nopan nowheel absolute left-1/2 top-full z-20 mt-3 w-[660px] max-w-[80vw] -translate-x-1/2 space-y-3 rounded-xl border border-border bg-card p-4 shadow-md"
-					onPointerDown={(event) => event.stopPropagation()}
-				>
-					{!!references.length && (
-						<div className="flex flex-wrap gap-2">
-							{references.map(({ edge, source }, index) => {
-								const value = resolveWorkflowOutput(graph, edge.source, edge.sourceHandle).output;
-								return (
-									<div
-										key={edge.id}
-										className="relative flex h-14 max-w-36 items-center gap-1 rounded-lg border border-border bg-muted p-2 text-xs"
-										title={source?.data.label}
-									>
-										<span>{index + 1}</span>
-										{value?.dataType === "IMAGE" && typeof value.value === "string" ? (
-											<img
-												src={apiResourceURL(value.value)}
-												alt={source?.data.label}
-												className="size-10 rounded object-cover"
-											/>
-										) : (
-											<span className="truncate">{source?.data.label ?? "引用节点"}</span>
-										)}
-										<button
-											className="absolute -right-1 -top-1 rounded-full border border-border bg-card"
-											aria-label={`删除引用 ${index + 1}`}
-											onClick={() => disconnect(edge.id)}
-										>
-											<X className="size-3" />
-										</button>
-									</div>
-								);
-							})}
-						</div>
-					)}
-					<div className="relative">
-						<Textarea
-							aria-label="生成提示词"
-							className="min-h-24 resize-y border-0 pr-8 shadow-none"
-							value={config.prompt ?? ""}
-							placeholder="描述想要生成的内容…"
-							onChange={(event) =>
-								update(node.id, { config: { ...config, prompt: event.target.value } })
-							}
-						/>
-						<button
-							aria-label="展开编辑提示词"
-							className="absolute right-0 top-1 p-1 text-muted-foreground"
-							onClick={() => setPromptExpanded(true)}
-						>
-							<Maximize className="size-4" />
-						</button>
-					</div>
-					<WorkflowNodeSettings
-						type={node.type}
-						config={config}
-						onChange={(next) => update(node.id, { config: next })}
-					/>
-					{capability.settingsKind === "video" && (
-						<WorkflowVideoSettings
-							config={config}
-							route={videoRoute}
-							imageCount={videoImageCount}
-							disabled={generationLocked || node.data.status === "generating"}
-							onChange={(next) => update(node.id, { config: next })}
-						/>
-					)}
-					<div className="flex justify-end">
-						<Button
-							aria-label={isText ? "编辑文本" : `生成${capability.noun}`}
-							disabled={generationLocked || node.data.status === "generating" || !config.modelId}
-							onClick={() => generate(node.id)}
-						>
-							{node.data.status === "generating"
-								? "生成中…"
-								: node.data.status === "failed"
-									? "重试生成"
-									: "生成"}
-						</Button>
-					</div>
-				</div>
+			{selected && !multiSelected && !selecting && capability.expandedPanel && settingsKind && (
+				<WorkflowNodePromptPanel
+					node={node}
+					kind={settingsKind}
+					config={config}
+					prompt={prompt}
+					references={references}
+					generationLocked={generationLocked}
+					imageCount={videoImageCount}
+					onConfigChange={(next) => update(node.id, { config: next })}
+					onPromptChange={setPrompt}
+					onDisconnect={disconnect}
+					onGenerate={() => generate(node.id)}
+					onExpandPrompt={() => setPromptExpanded(true)}
+				/>
 			)}
 			{directorOpen && (
-				<Suspense fallback={<p role="status">加载导演台…</p>}>
+				<Suspense fallback={<CanvasLoadingVeil />}>
 					<WorkflowDirector3D
 						node={node}
 						graph={graph}
@@ -764,9 +904,7 @@ export function WorkflowNodeView({ data, selected }: NodeProps<CanvasNode>) {
 						workflowId={workflowId ?? node.id}
 						onChange={(config) => update(node.id, { config })}
 						onClose={() => setDirectorOpen(false)}
-						onAssets={(assets) =>
-							insertAssets(assets, { x: node.position.x + 300, y: node.position.y })
-						}
+						onAssets={(assets) => insertAssets(assets, workflowSpinoffPosition(node, graph.nodes))}
 					/>
 				</Suspense>
 			)}
@@ -811,15 +949,29 @@ export function WorkflowNodeView({ data, selected }: NodeProps<CanvasNode>) {
 					title="编辑提示词"
 					titleId={`prompt-${node.id}`}
 				>
-					<Textarea
-						autoFocus
-						className="h-full min-h-80 resize-none border-0 p-6"
-						value={config.prompt ?? ""}
-						onChange={(event) =>
-							update(node.id, { config: { ...config, prompt: event.target.value } })
-						}
-					/>
+					<div
+						className="nodrag nopan nowheel h-full overflow-auto p-6"
+						onKeyDown={(event) => event.stopPropagation()}
+					>
+						<PromptEditor
+							value={prompt}
+							onChange={setPrompt}
+							placeholder="描述想要生成的内容…"
+							className="min-h-80 text-sm"
+						/>
+					</div>
 				</GenerationModalShell>
+			)}
+			{historyOpen && (
+				<WorkflowNodeHistory
+					label={nodeLabel(node)}
+					kind={outputKind === "video" ? "video" : outputKind === "audio" ? "audio" : "image"}
+					candidates={node.data.candidates ?? []}
+					runs={node.data.generationRuns ?? []}
+					currentIndex={node.data.selectedCandidate ?? 0}
+					onClose={() => setHistoryOpen(false)}
+					onSelect={selectCandidate}
+				/>
 			)}
 			{avAction && mediaURL && (
 				<WorkflowAVTools
@@ -829,9 +981,7 @@ export function WorkflowNodeView({ data, selected }: NodeProps<CanvasNode>) {
 					label={nodeLabel(node)}
 					projectId={projectId}
 					onClose={() => setAVAction(null)}
-					onAssets={(assets) =>
-						insertAssets(assets, { x: node.position.x + 300, y: node.position.y })
-					}
+					onAssets={(assets) => insertAssets(assets, node.position, { outputOf: node.id })}
 				/>
 			)}
 			{audioEditing && mediaURL && (
@@ -840,21 +990,17 @@ export function WorkflowNodeView({ data, selected }: NodeProps<CanvasNode>) {
 					label={nodeLabel(node)}
 					projectId={projectId}
 					onClose={() => setAudioEditing(false)}
-					onAsset={(asset) =>
-						insertAssets([asset], { x: node.position.x + 300, y: node.position.y })
-					}
+					onAsset={(asset) => insertAssets([asset], workflowSpinoffPosition(node, graph.nodes))}
 				/>
 			)}
 			{panoramaOpen && mediaURL && (
-				<Suspense fallback={<p role="status">加载全景…</p>}>
+				<Suspense fallback={<CanvasLoadingVeil />}>
 					<WorkflowPanorama
 						src={mediaURL}
 						label={nodeLabel(node)}
 						projectId={projectId}
 						onClose={() => setPanoramaOpen(false)}
-						onAssets={(assets) =>
-							insertAssets(assets, { x: node.position.x + 300, y: node.position.y })
-						}
+						onAssets={(assets) => insertAssets(assets, workflowSpinoffPosition(node, graph.nodes))}
 					/>
 				</Suspense>
 			)}
@@ -876,9 +1022,7 @@ export function WorkflowNodeView({ data, selected }: NodeProps<CanvasNode>) {
 					label={nodeLabel(node)}
 					projectId={projectId}
 					onClose={() => setMediaTool(null)}
-					onAssets={(assets) =>
-						insertAssets(assets, { x: node.position.x + 300, y: node.position.y })
-					}
+					onAssets={(assets) => insertAssets(assets, workflowSpinoffPosition(node, graph.nodes))}
 				/>
 			)}
 		</div>

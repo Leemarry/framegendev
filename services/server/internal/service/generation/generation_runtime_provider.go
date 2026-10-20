@@ -41,7 +41,7 @@ func (workflow *GenerationService) newGenerationProvider(route coregeneration.Mo
 }
 
 func (workflow *GenerationService) newGenerationProviderForTask(id string) (coregeneration.Provider, error) {
-	route, err := RouteForGenerationTaskID(id)
+	route, err := workflow.routeForStoredGenerationTask(id, GenerationTaskRecord{}, false)
 	if err != nil {
 		return nil, err
 	}
@@ -60,7 +60,7 @@ func (workflow *GenerationService) newGenerationProviderForStoredTask(
 	task generationTaskRecord,
 	found bool,
 ) (coregeneration.Provider, error) {
-	route, err := RouteForStoredGenerationTask(id, task, found)
+	route, err := workflow.routeForStoredGenerationTask(id, task, found)
 	if err != nil {
 		return nil, err
 	}

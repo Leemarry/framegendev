@@ -356,7 +356,8 @@ describe("MaterialLibraryImportDialog", () => {
 		});
 
 		await waitFor(() => {
-			expect(onUploadAsset).toHaveBeenCalledWith(file);
+			// 扁平视图下上传不带目标文件夹，第三位固定为 undefined。
+			expect(onUploadAsset).toHaveBeenCalledWith(file, undefined);
 		});
 		expect(await screen.findByText("uploaded.png")).toBeTruthy();
 		expect(
@@ -409,7 +410,8 @@ describe("MaterialLibraryImportDialog", () => {
 		});
 
 		await waitFor(() => {
-			expect(onUploadAsset).toHaveBeenCalledWith(file);
+			// 扁平视图下上传不带目标文件夹，第三位固定为 undefined。
+			expect(onUploadAsset).toHaveBeenCalledWith(file, undefined);
 		});
 		expect(await screen.findByText("uploaded-voice.mp3")).toBeTruthy();
 		expect(
@@ -464,7 +466,8 @@ describe("MaterialLibraryImportDialog", () => {
 		});
 
 		await waitFor(() => {
-			expect(onUploadAsset).toHaveBeenCalledWith(file);
+			// 扁平视图下上传不带目标文件夹，第三位固定为 undefined。
+			expect(onUploadAsset).toHaveBeenCalledWith(file, undefined);
 		});
 		expect(await screen.findByText("uploaded-scene.mp4")).toBeTruthy();
 		expect(

@@ -241,7 +241,7 @@ describe("DocumentSectionGenerator", () => {
 		);
 
 		expect(capturedWorkspaceProps?.kind).toBe("video");
-		expect(capturedWorkspaceProps?.initialPrompt).toContain("## 第 01 组");
+		expect(capturedWorkspaceProps?.initialPrompt).not.toContain("## 第 01 组");
 		expect(capturedWorkspaceProps?.initialPrompt).toContain(
 			"@[沈阔（普通状态）](mention://character-doc/section_character?kind=section&category=character)",
 		);

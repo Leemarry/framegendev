@@ -53,6 +53,11 @@ func validateRouteParamCombos(route ModelRoute, params map[string]any) error {
 	}
 
 	defaults := routeParamDefaults(route.CanonicalParams)
+	for _, param := range route.Params {
+		if param.Default != nil {
+			defaults[ParamID(param.Name)] = param.Default
+		}
+	}
 	for _, combo := range route.Combos {
 		parts := make([]string, 0, len(combo.Params))
 		hasSource := false

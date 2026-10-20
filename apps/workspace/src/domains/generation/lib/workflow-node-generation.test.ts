@@ -48,6 +48,75 @@ const response: GenerationMessageResponse = {
 };
 
 describe("workflow node generation", () => {
+	it("retains declared frame semantics even when the settings popover was never opened", () => {
+		const generator: WorkflowNode = {
+			...node,
+			type: "videoGeneration",
+			data: {
+				...node.data,
+				config: { modelId: "h3", prompt: "转身", params: { videoMode: "text", width: 1024 } },
+			},
+		};
+		const source: WorkflowNode = {
+			...node,
+			id: "reference",
+			type: "imageNode",
+			data: {
+				label: "首帧",
+				handles: getDefaultHandles("imageNode"),
+				outputs: { output: { dataType: "IMAGE", value: "data:image/png;base64,YQ==" } },
+			},
+		};
+		const graph = {
+			...emptyWorkflowGraphV4(),
+			nodes: [source, generator],
+			edges: [
+				{
+					id: "ref",
+					source: source.id,
+					sourceHandle: "output",
+					target: generator.id,
+					targetHandle: "in",
+				},
+			],
+		};
+		const h3Catalog: GenerationModelsResponse = {
+			...catalog,
+			models: [
+				{
+					...catalog.models[0],
+					id: "h3",
+					kind: "video",
+					adapter: "comfyui",
+					params: [
+						{
+							name: "videoMode",
+							label: "模式",
+							type: "select",
+							options: ["text", "endFrameOptional", "startFrameOptional", "startEndRequired"].map(
+								(value) => ({ value, label: value }),
+							),
+						},
+						{
+							name: "duration",
+							label: "时长",
+							type: "select",
+							default: "4",
+							options: [{ value: "4", label: "4" }],
+						},
+					],
+				},
+			],
+		};
+		const first = workflowNodeRequest(graph, generator, h3Catalog, scope);
+		expect(first.params).toEqual({ videoMode: "endFrameOptional", duration: "4" });
+		generator.data.config!.params!.videoMode = "startFrameOptional";
+		expect(workflowNodeRequest(graph, generator, h3Catalog, scope).params?.videoMode).toBe(
+			"startFrameOptional",
+		);
+		source.data.outputs!.output.dataType = "AUDIO";
+		expect(() => workflowNodeRequest(graph, generator, h3Catalog, scope)).toThrow("只接受图片");
+	});
 	it("sends the inpaint original then guide and rejects changed or ambiguous image inputs", () => {
 		const source: WorkflowNode = {
 			id: "reference",
@@ -212,17 +281,22 @@ describe("workflow node generation", () => {
 		expect(request.prompt).toBe("编辑后的正文");
 	});
 	it("keeps queued results pending and stores every real candidate on completion", () => {
-		expect(workflowNodeResult(node, { ...response, status: "submitted" })).toEqual({
+		const graph = { ...emptyWorkflowGraphV4(), nodes: [node] };
+		expect(workflowNodeResult(graph, node, { ...response, status: "submitted" })).toEqual({
 			status: "generating",
 			taskId: "task",
 		});
-		const result = workflowNodeResult(node, response);
+		const result = workflowNodeResult(graph, node, response);
 		expect(result.candidates).toHaveLength(2);
 		expect(result.outputs?.image.value).toBe("/first.png");
 		expect(result.config?.params?.assetId).toBe("first");
-		expect(workflowNodeResult(node, { ...response, assets: [] }).status).toBe("failed");
+		expect(workflowNodeResult(graph, node, { ...response, assets: [] }).status).toBe("failed");
 		expect(
-			workflowNodeResult(node, { ...response, status: "failed", error: "provider unavailable" }),
+			workflowNodeResult(graph, node, {
+				...response,
+				status: "failed",
+				error: "provider unavailable",
+			}),
 		).toMatchObject({ status: "failed", error: "provider unavailable" });
 	});
 });

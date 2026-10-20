@@ -28,6 +28,7 @@ import {
 	type AgentSessionSummary,
 } from "@/domains/agent/api/agent";
 import type { WorkspaceProject } from "@/domains/projects/api/projects";
+import { primaryModifier } from "@/lib/platform";
 import type { DocumentCategory } from "@/domains/documents/stores";
 import type { GenerationSuccessNotification } from "@/domains/generation/stores/generation-notifications";
 import { Button } from "@/shared/components/ui/button";
@@ -197,7 +198,7 @@ export const ProjectsSidebarPanel: React.FC<{
 			>
 				<Search className="size-4 shrink-0 text-muted-foreground" />
 				<span className="min-w-0 flex-1 truncate">全局搜索</span>
-				<span className="text-2xs text-muted-foreground">⌘K</span>
+				<span className="text-2xs text-muted-foreground">{primaryModifier}K</span>
 			</button>
 			<section>
 				<p className="mb-1 flex h-7 items-center px-2 text-xs font-medium text-muted-foreground">

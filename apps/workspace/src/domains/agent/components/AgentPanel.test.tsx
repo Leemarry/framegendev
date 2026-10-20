@@ -11,6 +11,7 @@ import { useAgentLayoutStore } from "@/lib/stores/agent-layout";
 const swrMocks = vi.hoisted(() => ({
 	mutate: vi.fn(),
 	sessions: [] as AgentSessionSummary[],
+	configs: [] as unknown[],
 }));
 
 const agentApiMocks = vi.hoisted(() => ({
@@ -20,11 +21,14 @@ const agentApiMocks = vi.hoisted(() => ({
 }));
 
 vi.mock("swr", () => ({
-	default: () => ({
-		data: swrMocks.sessions,
-		error: null,
-		isLoading: false,
-	}),
+	default: (_key: unknown, _fetcher: unknown, config?: unknown) => {
+		swrMocks.configs.push(config);
+		return {
+			data: swrMocks.sessions,
+			error: null,
+			isLoading: false,
+		};
+	},
 	useSWRConfig: () => ({ mutate: swrMocks.mutate }),
 }));
 
@@ -88,6 +92,16 @@ beforeEach(() => {
 	];
 });
 
+// Reads the refresh interval the panel handed to SWR on its latest render, so the
+// polling gate is asserted directly instead of with fake timers.
+const sessionsRefreshInterval = (sessions: AgentSessionSummary[]) => {
+	const config = swrMocks.configs.at(-1) as
+		| { refreshInterval?: number | ((latest?: AgentSessionSummary[]) => number) }
+		| undefined;
+	const interval = config?.refreshInterval;
+	return typeof interval === "function" ? interval(sessions) : interval;
+};
+
 describe("AgentPanel", () => {
 	afterEach(() => {
 		cleanup();
@@ -95,8 +109,29 @@ describe("AgentPanel", () => {
 		agentApiMocks.getAgentChatState.mockReset();
 		agentApiMocks.listAgentSessions.mockReset();
 		swrMocks.mutate.mockReset();
+		swrMocks.configs.length = 0;
 		useAgentStore.getState().resetSession();
 		useProjectStore.setState({ activeProjectId: null });
+	});
+
+	it("polls the session list only while a run is in flight", () => {
+		useProjectStore.setState({ activeProjectId: "project-1" });
+
+		const idle = renderAgentPanel();
+		expect(sessionsRefreshInterval(swrMocks.sessions)).toBe(0);
+		idle.unmount();
+
+		useAgentStore.getState().hydrateAgentChatState([], [], { running: true });
+		renderAgentPanel();
+		expect(sessionsRefreshInterval(swrMocks.sessions)).toBe(3000);
+		cleanup();
+
+		// A run started elsewhere still has to be noticed, so a running session in
+		// the last snapshot keeps the poll alive until it reports finished.
+		useAgentStore.getState().resetSession();
+		swrMocks.sessions = [{ sessionId: "session-1", running: true }];
+		renderAgentPanel();
+		expect(sessionsRefreshInterval(swrMocks.sessions)).toBe(3000);
 	});
 
 	it("opens session history as a dropdown without replacing chat", () => {

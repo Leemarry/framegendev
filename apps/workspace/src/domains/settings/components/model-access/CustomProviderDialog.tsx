@@ -11,6 +11,7 @@ import {
 	emptyCustomModel,
 	saveCustomProvider,
 	validateCustomProvider,
+	type CustomFrameGrid,
 	type CustomModel,
 	type CustomProtocol,
 	type CustomProvider,
@@ -22,12 +23,18 @@ export const protocolLabels: Record<CustomProtocol, string> = {
 	"openai-responses": "OpenAI Responses",
 	"anthropic-messages": "Anthropic Messages",
 	"openai-images": "OpenAI Images",
+	"openai-video": "OpenAI Videos（异步任务）",
+	"openai-audio": "OpenAI Audio（异步任务）",
+	comfyui: "ComfyUI 工作流（本地实例）",
 };
 const paths: Record<CustomProtocol, string> = {
 	"openai-completions": "/chat/completions",
 	"openai-responses": "/responses",
 	"anthropic-messages": "/messages",
 	"openai-images": "/images/generations · /images/edits",
+	"openai-video": "/videos · /videos/{id}",
+	"openai-audio": "按接口文档填写提交与查询路径",
+	comfyui: "/upload/image · /prompt · /history/{id}",
 };
 const selectClass = "h-9 w-full min-w-0 rounded-md border border-input bg-background px-2 text-sm";
 
@@ -55,6 +62,302 @@ function Flag({
 		</label>
 	);
 }
+/**
+ * 异步媒体协议（视频/音频）共用的模型字段。
+ *
+ * 两者只差三件事：音频没有比例与分辨率、不接受参考素材、且没有可以默认的接口布局，
+ * 所以提交与查询路径必须自己填。其余字段完全一致，因此共用一份。
+ */
+/**
+ * 逗号分隔的列表字段统一在这里拆：去掉空白、丢掉空项，避免下拉里出现空选项。
+ */
+const splitList = (value: string) =>
+	value
+		.split(/[,，]/)
+		.map((item) => item.trim())
+		.filter(Boolean);
+
+function ModelJSONField({
+	model,
+	name,
+	title,
+	patch,
+}: {
+	model: CustomModel;
+	name: "pixels" | "paramCombos";
+	title: string;
+	patch: (value: Partial<CustomModel>) => void;
+}) {
+	const [text, setText] = useState(() => (model[name] ? JSON.stringify(model[name], null, 2) : ""));
+	const [error, setError] = useState("");
+	return (
+		<CustomField title={title}>
+			<textarea
+				aria-label={title}
+				className="min-h-20 w-full rounded border border-input bg-background p-2 font-mono text-xs"
+				value={text}
+				onChange={(event) => {
+					const value = event.target.value;
+					setText(value);
+					try {
+						patch({ [name]: value.trim() ? JSON.parse(value) : undefined });
+						setError("");
+						event.target.setCustomValidity("");
+					} catch {
+						setError("请输入有效 JSON 后保存");
+						event.target.setCustomValidity("请输入有效 JSON 后保存");
+					}
+				}}
+			/>
+			{error && <span className="text-xs text-destructive">{error}</span>}
+		</CustomField>
+	);
+}
+
+function VideoCapabilityFields({
+	model,
+	patch,
+}: {
+	model: CustomModel;
+	patch: (value: Partial<CustomModel>) => void;
+}) {
+	return (
+		<>
+			<CustomField title="生成模式（逗号分隔）">
+				<Input
+					value={model.videoModes?.join(",") ?? ""}
+					onChange={(event) => patch({ videoModes: splitList(event.target.value) })}
+					placeholder="text,endFrameOptional,startFrameOptional,startEndRequired"
+				/>
+			</CustomField>
+			<p className="text-xs text-muted-foreground">
+				text 文生视频；singleImage 单图参考；mixed 多图参考；endFrameOptional
+				尾帧可选；startFrameOptional 首帧可选；startEndRequired
+				首尾帧必填。首尾帧须由对应协议实现，留空时不推断。
+			</p>
+			<ModelJSONField
+				model={model}
+				name="paramCombos"
+				title="参数组合限制（JSON，可留空）"
+				patch={patch}
+			/>
+		</>
+	);
+}
+
+function AsyncMediaFields({
+	model,
+	patch,
+}: {
+	model: CustomModel;
+	patch: (value: Partial<CustomModel>) => void;
+}) {
+	const isAudio = model.kind === "audio";
+	const listFields: {
+		key: "durations" | "ratios" | "resolutions";
+		title: string;
+		placeholder: string;
+	}[] = isAudio
+		? [{ key: "durations", title: "时长（秒）", placeholder: "30, 60" }]
+		: [
+				{ key: "durations", title: "时长（秒）", placeholder: "5, 10, 15" },
+				{ key: "ratios", title: "画面比例", placeholder: "16:9, 9:16" },
+				{ key: "resolutions", title: "分辨率", placeholder: "720p, 1080p" },
+			];
+	return (
+		<>
+			{!isAudio && (
+				<CustomField title="最多参考素材数量（0 表示不支持参考资料）">
+					<Input
+						type="number"
+						min={0}
+						max={30}
+						value={model.maxReferenceImages ?? 0}
+						onChange={(e) => patch({ maxReferenceImages: Number(e.target.value) })}
+					/>
+				</CustomField>
+			)}
+			<div className={isAudio ? "grid gap-3" : "grid gap-3 md:grid-cols-3"}>
+				{listFields.map((field) => (
+					<CustomField title={`${field.title}（逗号分隔）`} key={field.key}>
+						<Input
+							value={model[field.key]?.join(",") ?? ""}
+							onChange={(e) =>
+								patch({
+									[field.key]: splitList(e.target.value),
+								})
+							}
+							placeholder={field.placeholder}
+						/>
+					</CustomField>
+				))}
+			</div>
+			<div className="grid gap-3 md:grid-cols-3">
+				<CustomField title={isAudio ? "提交路径（必填）" : "提交路径"}>
+					<Input
+						value={model.submitPath ?? ""}
+						onChange={(e) => patch({ submitPath: e.target.value })}
+						placeholder={isAudio ? "/music/generations" : "/videos"}
+					/>
+				</CustomField>
+				<CustomField title={isAudio ? "查询路径（必填，需含 {id}）" : "查询路径（需含 {id}）"}>
+					<Input
+						value={model.pollPath ?? ""}
+						onChange={(e) => patch({ pollPath: e.target.value })}
+						placeholder={isAudio ? "/music/generations/{id}" : "/videos/{id}"}
+					/>
+				</CustomField>
+				<CustomField title="下载路径（可留空）">
+					<Input
+						value={model.contentPath ?? ""}
+						onChange={(e) => patch({ contentPath: e.target.value })}
+						placeholder={isAudio ? "/music/generations/{id}/content" : "/videos/{id}/content"}
+					/>
+				</CustomField>
+			</div>
+			<p className="text-xs text-muted-foreground">
+				{isAudio
+					? "音频接口没有统一布局，提交与查询路径需按接口文档填写。任务提交后由后台轮询，生成结果出现在对话里。"
+					: "已声明参考素材时，参考图会放进请求的 image_urls。任务提交后由后台轮询，生成结果出现在对话里。"}
+			</p>
+		</>
+	);
+}
+
+/**
+ * ComfyUI 协议的模型字段。
+ *
+ * 工作流可以直接粘贴，也可以从「保存（API 格式）」导出的 .json 导入，导入只是省去手工复制。
+ * 类型必须选图片或视频：同一个实例的工作流输出的东西不一样，取输出节点时按这个类型挑。
+ */
+function ComfyUIFields({
+	model,
+	patch,
+}: {
+	model: CustomModel;
+	patch: (value: Partial<CustomModel>) => void;
+}) {
+	const [readError, setReadError] = useState("");
+	const frameGrid = model.frameGrid ?? { fps: 24, step: 1, offset: 0 };
+	const patchFrameGrid = (value: Partial<CustomFrameGrid>) =>
+		patch({ frameGrid: { ...frameGrid, ...value } });
+	const listFields = [
+		{ key: "durations" as const, title: "时长（秒）", placeholder: "4, 5, 6" },
+		{ key: "ratios" as const, title: "画面比例", placeholder: "16:9, 9:16" },
+		{ key: "resolutions" as const, title: "分辨率", placeholder: "0.2MP, 768p" },
+	];
+	return (
+		<>
+			<div className="grid gap-3 md:grid-cols-2">
+				<CustomField title="产物类型">
+					<select
+						className={selectClass}
+						aria-label="产物类型"
+						value={model.kind}
+						onChange={(e) =>
+							patch({
+								kind: e.target.value === "image" ? "image" : "video",
+								generation: true,
+								editing: false,
+							})
+						}
+					>
+						<option value="video">视频</option>
+						<option value="image">图片</option>
+					</select>
+				</CustomField>
+				<CustomField title="最多参考图片数量（需绑定工作流图片输入）">
+					<Input
+						type="number"
+						min={0}
+						max={30}
+						value={model.maxReferenceImages ?? 0}
+						onChange={(e) => patch({ maxReferenceImages: Number(e.target.value) })}
+					/>
+				</CustomField>
+			</div>
+			<div className="grid gap-3 md:grid-cols-3">
+				{listFields.map((field) => (
+					<CustomField
+						title={`${field.title}（逗号分隔；分辨率和比例留空时从像素表生成）`}
+						key={field.key}
+					>
+						<Input
+							aria-label={field.title}
+							value={model[field.key]?.join(",") ?? ""}
+							onChange={(e) => patch({ [field.key]: splitList(e.target.value) })}
+							placeholder={field.placeholder}
+						/>
+					</CustomField>
+				))}
+			</div>
+			<div className="grid gap-3 md:grid-cols-3">
+				<CustomField title="帧数网格 fps">
+					<Input
+						aria-label="帧数网格 fps"
+						type="number"
+						step="any"
+						value={frameGrid.fps}
+						onChange={(e) => patchFrameGrid({ fps: Number(e.target.value) })}
+					/>
+				</CustomField>
+				<CustomField title="帧数网格 step">
+					<Input
+						aria-label="帧数网格 step"
+						type="number"
+						value={frameGrid.step}
+						onChange={(e) => patchFrameGrid({ step: Number(e.target.value) })}
+					/>
+				</CustomField>
+				<CustomField title="帧数网格 offset">
+					<Input
+						aria-label="帧数网格 offset"
+						type="number"
+						value={frameGrid.offset}
+						onChange={(e) => patchFrameGrid({ offset: Number(e.target.value) })}
+					/>
+				</CustomField>
+			</div>
+			<ModelJSONField model={model} name="pixels" title="分辨率像素表" patch={patch} />
+			<CustomField title="工作流 JSON（保存时用「API 格式」导出）">
+				<textarea
+					aria-label="工作流 JSON"
+					className="min-h-40 w-full rounded border border-input bg-background p-2 font-mono text-xs"
+					placeholder='{"3":{"class_type":"KSampler","inputs":{"seed":{{seed}},"text":"{{prompt}}"}}}'
+					value={model.workflow ?? ""}
+					onChange={(e) => patch({ workflow: e.target.value })}
+				/>
+			</CustomField>
+			<div className="flex flex-wrap items-center gap-2">
+				<label className="cursor-pointer text-xs text-muted-foreground underline">
+					从 .json 文件导入
+					<input
+						type="file"
+						accept=".json,application/json"
+						className="sr-only"
+						aria-label="导入工作流文件"
+						onChange={(e) => {
+							const file = e.target.files?.[0];
+							if (!file) return;
+							setReadError("");
+							void file
+								.text()
+								.then((text) => patch({ workflow: text }))
+								.catch(() => setReadError("读取文件失败，请改为直接粘贴"));
+						}}
+					/>
+				</label>
+				{readError && <span className="text-xs text-destructive">{readError}</span>}
+			</div>
+			<p className="text-xs text-muted-foreground">
+				提交时替换这些占位符：文本占位符写在引号内（{'"{{prompt}}"'}），数字占位符单独写（
+				{"{{seed}}"}）。参考图上传后按顺序填进 {"{{image}}"}（第一张）和 {"{{image_1}}"}
+				…，实例地址填在基础地址。
+			</p>
+		</>
+	);
+}
+
 export function CustomDialogShell({
 	title,
 	onClose,
@@ -185,6 +488,10 @@ function ModelFields({
 						</CustomField>
 					</div>
 				</>
+			) : model.protocol === "comfyui" ? (
+				<ComfyUIFields model={model} patch={patch} />
+			) : model.kind === "video" || model.kind === "audio" ? (
+				<AsyncMediaFields model={model} patch={patch} />
 			) : (
 				<>
 					<div className="flex flex-wrap gap-4">
@@ -235,6 +542,7 @@ function ModelFields({
 					</div>
 				</>
 			)}
+			{model.kind === "video" && <VideoCapabilityFields model={model} patch={patch} />}
 			<Button type="button" variant="ghost" size="sm" onClick={remove}>
 				移除此模型
 			</Button>
@@ -381,6 +689,13 @@ export function CustomProviderDialog({
 							sizes: m.sizes?.map((v) => v.trim()).filter(Boolean),
 							qualities: m.qualities?.map((v) => v.trim()).filter(Boolean),
 							outputFormats: m.outputFormats?.map((v) => v.trim()).filter(Boolean),
+							durations: m.durations?.map((v) => v.trim()).filter(Boolean),
+							ratios: m.ratios?.map((v) => v.trim()).filter(Boolean),
+							resolutions: m.resolutions?.map((v) => v.trim()).filter(Boolean),
+							submitPath: m.submitPath?.trim() || undefined,
+							pollPath: m.pollPath?.trim() || undefined,
+							contentPath: m.contentPath?.trim() || undefined,
+							workflow: m.workflow?.trim() || undefined,
 						})),
 					},
 					revision: target?.revision,

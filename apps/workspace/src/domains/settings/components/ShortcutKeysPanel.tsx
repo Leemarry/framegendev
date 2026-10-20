@@ -1,6 +1,8 @@
 import { Keyboard } from "lucide-react";
 import { Fragment } from "react";
 import type React from "react";
+import { canvasShortcutGroups } from "@/domains/generation/lib/workflow-canvas-shortcuts";
+import { primaryModifier } from "@/lib/platform";
 import { SettingsPanelLayout } from "@/domains/settings/components/SettingsPanelLayout";
 import { cn } from "@/shared/lib/utils";
 
@@ -24,18 +26,12 @@ const shortcutGroups: readonly ShortcutGroup[] = [
 			{
 				label: "新建项目",
 				context: "项目列表",
-				chords: [
-					["⌘", "N"],
-					["Ctrl", "N"],
-				],
+				chords: [[primaryModifier, "N"]],
 			},
 			{
 				label: "打开搜索",
 				context: "全局或当前项目",
-				chords: [
-					["⌘", "K"],
-					["Ctrl", "K"],
-				],
+				chords: [[primaryModifier, "K"]],
 			},
 		],
 	},
@@ -67,6 +63,16 @@ const shortcutGroups: readonly ShortcutGroup[] = [
 			},
 		],
 	},
+	// 画布部分不在这里另抄一份：文案与键位来自画布自己的清单，
+	// 画布上的「画布操作」帮助面板渲染的也是同一份数据。
+	...canvasShortcutGroups.map((group) => ({
+		label: `画布 · ${group.label}`,
+		items: group.items.map((item) => ({
+			label: item.label,
+			context: "工作流画布",
+			chords: item.chords,
+		})),
+	})),
 ];
 
 export const ShortcutKeysPanel: React.FC = () => (

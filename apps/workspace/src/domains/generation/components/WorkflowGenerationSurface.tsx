@@ -524,7 +524,7 @@ const WorkflowSurface = ({ projectId, section, storageKey }: Props & { storageKe
 							onOpenChange={(open) => {
 								if (!open) setPickerNodeId(null);
 							}}
-							onUploadAsset={(file) => uploadMediaAsset(file, projectId)}
+							onUploadAsset={(file, folderId) => uploadMediaAsset(file, projectId, folderId)}
 							onConfirmSelection={(assets) => {
 								const asset = assets[0];
 								if (asset)

@@ -2,6 +2,7 @@ import { Button } from "@/shared/components/ui/button";
 import { confirmDialog } from "@/shared/components/callable/ConfirmDialog";
 import {
 	clearCustomProviderKey,
+	customModelKindLabels,
 	customProviderModeOf,
 	deleteCustomProvider,
 	saveCustomProvider,
@@ -45,9 +46,7 @@ export function CustomProviderCard({
 	const definition = provider.definition;
 	const latest = provider.tests.at(-1);
 	const mode = customProviderModeOf(definition);
-	const kinds = [
-		...new Set(definition.models.map((model) => (model.kind === "text" ? "文本" : "图片"))),
-	];
+	const kinds = [...new Set(definition.models.map((model) => customModelKindLabels[model.kind]))];
 	return (
 		<article
 			className="flex min-h-52 min-w-0 flex-col gap-3 rounded-lg border border-border bg-card p-4"
@@ -110,22 +109,24 @@ export function CustomProviderCard({
 				>
 					{definition.enabled ? "停用" : "启用"}
 				</Button>
-				<Button
-					size="sm"
-					variant="ghost"
-					disabled={disabled || !provider.configured}
-					onClick={async () => {
-						if (
-							await confirmDialog({
-								title: `清除 ${definition.name} 的 API Key？`,
-								description: "保留模型配置，清除后需要重新填写密钥。",
-							})
-						)
-							void run(provider, () => clearCustomProviderKey(provider));
-					}}
-				>
-					清除 Key
-				</Button>
+				{provider.masked && (
+					<Button
+						size="sm"
+						variant="ghost"
+						disabled={disabled}
+						onClick={async () => {
+							if (
+								await confirmDialog({
+									title: `清除 ${definition.name} 的 API Key？`,
+									description: "保留模型配置，清除后需要重新填写密钥。",
+								})
+							)
+								void run(provider, () => clearCustomProviderKey(provider));
+						}}
+					>
+						清除 Key
+					</Button>
+				)}
 				<Button
 					size="sm"
 					variant="ghost"

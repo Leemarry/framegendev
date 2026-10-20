@@ -35,7 +35,7 @@ func (service *Settings) DiscoverCustomModels(ctx context.Context, input CustomM
 	if err := custom.ValidateURL(input.BaseURL); err != nil {
 		return nil, err
 	}
-	if input.Protocol != custom.Chat && input.Protocol != custom.Responses && input.Protocol != custom.Anthropic && input.Protocol != custom.Images {
+	if !isSupportedProtocol(input.Protocol) {
 		return nil, fmt.Errorf("%w: 不支持的协议", custom.ErrInvalid)
 	}
 	key := ""
@@ -109,6 +109,17 @@ func (service *Settings) DiscoverCustomModels(ctx context.Context, input CustomM
 	return nil, fmt.Errorf("模型列表分页过多，可手动添加模型")
 }
 
+// isSupportedProtocol reports whether a discovery request names a known wire
+// protocol. The list lives in the custom package so a new protocol is added once.
+func isSupportedProtocol(protocol string) bool {
+	for _, value := range custom.ProtocolValues {
+		if value == protocol {
+			return true
+		}
+	}
+	return false
+}
+
 // CustomProviderTestRequest explicitly selects a model, revision and billable operation.
 type CustomProviderTestRequest struct {
 	Revision      string         `json:"revision"`
@@ -148,7 +159,12 @@ func (service *Settings) TestCustomProvider(ctx context.Context, id string, inpu
 	if input.Operation != "text" && input.Operation != "generate" && input.Operation != "edit" {
 		return CustomProviderTest{}, fmt.Errorf("%w: 测试操作无效", custom.ErrInvalid)
 	}
-	if (model.Kind == generation.KindText) != (input.Operation == "text") || (input.Operation == "edit" && len(input.ReferenceURLs) == 0) || (input.Operation == "generate" && len(input.ReferenceURLs) > 0) {
+	// A ComfyUI workflow takes references as optional inputs rather than as an
+	// edit operation, so the image-model ref rules do not apply to it.
+	comfyUI := model.Protocol == custom.ComfyUI
+	if (model.Kind == generation.KindText) != (input.Operation == "text") ||
+		(!comfyUI && input.Operation == "edit" && len(input.ReferenceURLs) == 0) ||
+		(!comfyUI && input.Operation == "generate" && len(input.ReferenceURLs) > 0) {
 		return CustomProviderTest{}, fmt.Errorf("%w: 测试操作与模型不匹配", custom.ErrInvalid)
 	}
 	ctx, cancel := context.WithTimeout(ctx, 180*time.Second)
@@ -156,12 +172,20 @@ func (service *Settings) TestCustomProvider(ctx context.Context, id string, inpu
 	if strings.TrimSpace(input.Prompt) == "" {
 		input.Prompt = "Reply with OK."
 	}
-	if model.Kind == generation.KindText {
+	if comfyUI {
+		_, err = (&custom.ComfyUIProvider{Definition: definition, Model: model}).Generate(ctx, generation.Request{Prompt: input.Prompt, ReferenceURLs: input.ReferenceURLs, Params: input.Params})
+	} else if model.Kind == generation.KindText {
 		_, err = (&custom.TextProvider{Definition: definition, Model: model, APIKey: key}).Generate(ctx, multimodal.GenerateRequest{Messages: []multimodal.Message{{Role: multimodal.RoleUser, Parts: []multimodal.Part{{Modality: multimodal.ModalityText, Text: input.Prompt}}}}})
+	} else if model.Kind == generation.KindVideo || model.Kind == generation.KindAudio {
+		_, err = (&custom.AsyncMediaProvider{Definition: definition, Model: model, APIKey: key}).Generate(ctx, generation.Request{Prompt: input.Prompt, ReferenceURLs: input.ReferenceURLs, Params: input.Params})
 	} else {
 		_, err = (&custom.ImageProvider{Definition: definition, Model: model, APIKey: key}).Generate(ctx, generation.Request{Prompt: input.Prompt, ReferenceURLs: input.ReferenceURLs, Params: input.Params})
 	}
 	result := CustomProviderTest{ModelID: model.ID, Protocol: model.Protocol, Operation: input.Operation, Passed: err == nil, Message: "调用通过", TestedAt: time.Now().UTC()}
+	if custom.IsAsyncProtocol(model.Protocol) && err == nil {
+		// An accepted task proves submission only; the render itself is still running.
+		result.Message = "任务已提交，生成结果需在对话中查看"
+	}
 	if err != nil {
 		result.Message = custom.SafeError(err.Error(), key)
 	}

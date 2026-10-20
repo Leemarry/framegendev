@@ -117,7 +117,7 @@ export const createMarkdownSectionContext = (
 		headingText,
 		markdown,
 		plainText: plainTextParts.join("\n\n").trim(),
-		prompt: createSectionGenerationPrompt(markdown, headingText),
+		prompt: createSectionGenerationPrompt(markdown),
 	};
 };
 

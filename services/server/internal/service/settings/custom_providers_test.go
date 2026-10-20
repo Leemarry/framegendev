@@ -91,6 +91,36 @@ func TestCustomProviderPersistenceCASAndKeys(t *testing.T) {
 	}
 }
 
+func TestLocalComfyUIProviderIsConfiguredWithoutAPIKey(t *testing.T) {
+	service := customSettings(t, filepath.Join(t.TempDir(), "settings.db"))
+	definition := custom.Definition{
+		SchemaVersion: 1,
+		ID:            "local-h3",
+		Name:          "本地 MiniMax H3",
+		BaseURL:       "http://127.0.0.1:8188",
+		Enabled:       true,
+		Models: []custom.Model{{
+			ID:         "MiniMax-H3-FL2VA-W6A8",
+			Name:       "MiniMax H3 FL2VA W6A8",
+			Kind:       generation.KindVideo,
+			Protocol:   custom.ComfyUI,
+			Generation: true,
+			Workflow:   `{"1":{"class_type":"SaveVideo","inputs":{}}}`,
+		}},
+	}
+	created, err := service.SaveCustomProvider(context.Background(), "", CustomProviderMutation{Definition: definition})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !created.Configured || created.Masked != "" {
+		t.Fatalf("local ComfyUI provider should be configured without an API key or fake key mask: %+v", created)
+	}
+	items, err := service.ListCustomProviders(context.Background())
+	if err != nil || len(items) != 1 || !items[0].Configured || items[0].Masked != "" {
+		t.Fatalf("items=%v err=%v", items, err)
+	}
+}
+
 func TestCustomProviderTestInvalidationAndDiscovery(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/v1/models" {

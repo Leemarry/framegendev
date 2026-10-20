@@ -1,0 +1,177 @@
+package custom
+
+import (
+	"fmt"
+	"slices"
+	"sort"
+	"strconv"
+	"strings"
+
+	"github.com/mediago-dev/mediago-drama/packages/core/pkg/generation"
+	"github.com/mediago-dev/mediago-drama/packages/core/pkg/generation/internal/adapterutil"
+)
+
+// Mode semantics are shared by declaration validation and request validation.
+var videoModes = map[string]struct {
+	label    string
+	min, max int
+	frames   bool
+}{
+	"text":               {"文生视频", 0, 0, false},
+	"singleImage":        {"单图参考", 1, 1, false},
+	"mixed":              {"多图参考", 1, 30, false},
+	"endFrameOptional":   {"尾帧可选", 1, 2, true},
+	"startFrameOptional": {"首帧可选", 1, 2, true},
+	"startEndRequired":   {"首尾帧必填", 2, 2, true},
+}
+
+func modelPixelOptions(m Model) ([]string, []string) {
+	resolutions, ratios := m.Resolutions, m.Ratios
+	if len(resolutions) == 0 {
+		for resolution := range m.Pixels {
+			resolutions = append(resolutions, resolution)
+		}
+		sort.Strings(resolutions)
+	}
+	if len(ratios) == 0 {
+		for _, resolution := range resolutions {
+			for ratio := range m.Pixels[resolution] {
+				if !slices.Contains(ratios, ratio) {
+					ratios = append(ratios, ratio)
+				}
+			}
+		}
+		sort.Strings(ratios)
+	}
+	return resolutions, ratios
+}
+
+func modelParamCombos(m Model) []generation.ParamCombo {
+	combos := append([]generation.ParamCombo(nil), m.ParamCombos...)
+	if len(m.Pixels) == 0 {
+		return combos
+	}
+	resolutions, ratios := modelPixelOptions(m)
+	combo := generation.ParamCombo{Params: []string{"resolution", "aspectRatio"}}
+	for _, resolution := range resolutions {
+		for _, ratio := range ratios {
+			if _, ok := m.Pixels.Pixel(resolution, ratio); ok {
+				combo.Allowed = append(combo.Allowed, []string{resolution, ratio})
+			}
+		}
+	}
+	return append(combos, combo)
+}
+
+func validateCapabilities(m Model) error {
+	params := routeParams(m)
+	byName := map[string]generation.ParamSpec{}
+	for _, param := range params {
+		byName[param.Name] = param
+		seen := map[string]bool{}
+		for _, option := range param.Options {
+			if strings.TrimSpace(option.Value) == "" || seen[option.Value] {
+				return fmt.Errorf("%s 含空值或重复选项", param.Label)
+			}
+			seen[option.Value] = true
+		}
+	}
+	for _, duration := range m.Durations {
+		seconds, err := strconv.ParseFloat(duration, 64)
+		if err != nil || seconds <= 0 || seconds > 86400 {
+			return fmt.Errorf("时长须为大于 0 且不超过 86400 的秒数")
+		}
+	}
+	for _, mode := range m.VideoModes {
+		info, ok := videoModes[mode]
+		if !ok || m.Kind != generation.KindVideo {
+			return fmt.Errorf("生成模式 %q 无效", mode)
+		}
+		if info.min > m.MaxReferenceImages {
+			return fmt.Errorf("%s 需要声明至少 %d 张参考图", info.label, info.min)
+		}
+		if info.frames {
+			if m.Protocol != ComfyUI {
+				return fmt.Errorf("当前协议尚未实现首尾帧映射，不能声明 %s", info.label)
+			}
+			if !strings.Contains(m.Workflow, "{{first_frame}}") || !strings.Contains(m.Workflow, "{{last_frame}}") {
+				return fmt.Errorf("首尾帧模式需要工作流声明 {{first_frame}} 和 {{last_frame}} 图片输入")
+			}
+		}
+	}
+	for _, combo := range modelParamCombos(m) {
+		if len(combo.Params) < 2 || len(combo.Allowed) == 0 {
+			return fmt.Errorf("参数组合需声明至少两个参数及允许值")
+		}
+		for _, row := range combo.Allowed {
+			if len(row) != len(combo.Params) {
+				return fmt.Errorf("参数组合的值数量不匹配")
+			}
+			for i, name := range combo.Params {
+				spec, ok := byName[name]
+				if !ok || !slices.ContainsFunc(spec.Options, func(o generation.ParamOption) bool { return o.Value == row[i] }) {
+					return fmt.Errorf("参数组合 %s 的 %s 未在模型选项中声明", name, row[i])
+				}
+			}
+		}
+	}
+	if m.Protocol == ComfyUI {
+		if len(m.Durations) > 0 && (!strings.Contains(m.Workflow, "{{length}}") || m.FrameGrid == nil) {
+			return fmt.Errorf("声明时长需同时绑定 {{length}} 和 frameGrid")
+		}
+		resolutions, ratios := modelPixelOptions(m)
+		if len(resolutions) > 0 || len(ratios) > 0 {
+			if len(m.Pixels) == 0 || !strings.Contains(m.Workflow, "{{width}}") || !strings.Contains(m.Workflow, "{{height}}") {
+				return fmt.Errorf("声明分辨率和比例需同时绑定 pixels、{{width}}、{{height}}")
+			}
+			for _, resolution := range resolutions {
+				if len(m.Pixels[resolution]) == 0 {
+					return fmt.Errorf("分辨率 %s 缺少像素映射", resolution)
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// prepareModelRequest supplies declared defaults and validates the same schema the
+// UI reads. It runs before any upload or generation request is sent.
+func prepareModelRequest(d Definition, m Model, request generation.Request) (generation.Request, error) {
+	route := d.Route(m)
+	params := map[string]any{}
+	for _, spec := range route.Params {
+		if spec.Default != nil {
+			params[spec.Name] = spec.Default
+		}
+	}
+	for name, value := range request.Params {
+		params[name] = value
+	}
+	if len(m.VideoModes) > 0 {
+		mode := adapterutil.ParamString(request.Params, "videoMode")
+		count := len(adapterutil.CompactStrings(request.ReferenceURLs))
+		if mode == "" {
+			for _, candidate := range m.VideoModes {
+				info := videoModes[candidate]
+				if count >= info.min && count <= info.max {
+					mode = candidate
+					break
+				}
+			}
+		}
+		info, ok := videoModes[mode]
+		if !ok || !slices.Contains(m.VideoModes, mode) {
+			return request, fmt.Errorf("模型未声明当前生成模式")
+		}
+		if count < info.min || count > info.max {
+			return request, fmt.Errorf("%s需要 %d 至 %d 张图片", info.label, info.min, info.max)
+		}
+		params["videoMode"] = mode
+	}
+	normalized, err := generation.NormalizeRouteParams(route, params)
+	if err != nil {
+		return request, err
+	}
+	request.Params = normalized
+	return request, nil
+}

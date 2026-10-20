@@ -360,6 +360,14 @@ func generationAssetTitleFromRequest(request coregeneration.Request) string {
 	return strings.TrimSpace(value)
 }
 
+// IsAsyncMediaRoute reports whether the route runs as a submitted provider task that a
+// background poller finishes. Route.Async alone decides it: every async transport (relay
+// media tasks and local ComfyUI workflows) returns a task id and hands the asset to the
+// poller, no matter whether it produces images, video or audio.
+func IsAsyncMediaRoute(route coregeneration.ModelRoute) bool {
+	return route.Async
+}
+
 // ShouldRunGenerationInBackground reports whether the route should be executed asynchronously by the server.
 func ShouldRunGenerationInBackground(route coregeneration.ModelRoute) bool {
 	return (route.Kind == coregeneration.KindImage || route.Kind == coregeneration.KindVideo) && !route.Async
@@ -367,7 +375,7 @@ func ShouldRunGenerationInBackground(route coregeneration.ModelRoute) bool {
 
 // ShouldSubmitGenerationInBackground reports whether the provider task should be submitted after the HTTP response.
 func ShouldSubmitGenerationInBackground(route coregeneration.ModelRoute) bool {
-	return route.Kind == coregeneration.KindVideo && route.Async
+	return IsAsyncMediaRoute(route)
 }
 
 // RouteForGenerationTaskID resolves the provider route for a stored task ID.
@@ -856,7 +864,7 @@ func IsActiveGenerationStatus(status string) bool {
 }
 
 func generationProviderTaskIDForResponse(route coregeneration.ModelRoute, response GenerationMessageResponse) string {
-	if route.Kind != coregeneration.KindVideo || !route.Async {
+	if !IsAsyncMediaRoute(route) {
 		return ""
 	}
 	return generationProviderTaskIDFromMessageID(response.ID, "")
