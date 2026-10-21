@@ -57,4 +57,5 @@ const sameSelectedResourceKind = (
 ) =>
 	current.kind === next.kind &&
 	current.resourceType === next.resourceType &&
+	(current.sourceDocumentId?.trim() ?? "") === (next.sourceDocumentId?.trim() ?? "") &&
 	(current.resourceId?.trim() ?? "") === (next.resourceId?.trim() ?? "");

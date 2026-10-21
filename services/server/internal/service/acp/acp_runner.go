@@ -492,12 +492,20 @@ func isCodexACPCommand(command string, args []string) bool {
 	return bin == "codex-acp" || bin == "codex-acp.exe" || bin == "codex-acp.cmd" || bin == "codex-acp.bat"
 }
 
+func isDshACPCommand(command string, args []string) bool {
+	_ = args
+	bin := strings.ToLower(filepath.Base(strings.TrimSpace(command)))
+	return bin == "dsh-acp" || bin == "dsh-acp.exe" || bin == "dsh-acp.cmd" || bin == "dsh-acp.bat"
+}
+
 func acpAgentIDForCommand(command string, args []string) string {
 	switch {
 	case isOpenCodeACPCommand(command, args):
 		return "opencode"
 	case isCodexACPCommand(command, args):
 		return "codex"
+	case isDshACPCommand(command, args):
+		return "dsh"
 	default:
 		return ""
 	}

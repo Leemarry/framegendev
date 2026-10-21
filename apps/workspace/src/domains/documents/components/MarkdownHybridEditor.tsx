@@ -69,6 +69,7 @@ export interface MarkdownHybridEditorProps {
 	activeCommentId?: string | null;
 	documentId: string;
 	extraExtensions?: Extensions;
+	toolbarActions?: React.ReactNode;
 	headingActionAriaLabel?: string;
 	headingActionIcon?: React.ReactNode;
 	headingActionLabel?: string;
@@ -81,7 +82,7 @@ export interface MarkdownHybridEditorProps {
 	onChange: (value: string) => void;
 	onCommentAnchorClick?: (commentId: string) => void;
 	onHeadingAction?: (heading: MarkdownHeadingContext) => void;
-	onBlockMediaAction?: (kind: "image" | "video" | "audio", section: MarkdownSectionContext) => void;
+	onGenerateSectionImage?: (section: MarkdownSectionContext) => void;
 	onSelectionChange?: (value: string) => void;
 	onSelectionCoordChange?: (coords: SelectionCoords | null) => void;
 	onSelectionRangeChange?: (range: InlineDecorationRange | null) => void;
@@ -207,6 +208,7 @@ export const MarkdownHybridEditor = forwardRef<
 		activeCommentId = null,
 		documentId,
 		extraExtensions = defaultExtraExtensions,
+		toolbarActions,
 		headingActionAriaLabel = "打开标题操作",
 		headingActionIcon,
 		headingActionLabel = "设置",
@@ -218,7 +220,7 @@ export const MarkdownHybridEditor = forwardRef<
 		value,
 		onChange,
 		onCommentAnchorClick,
-		onBlockMediaAction,
+		onGenerateSectionImage,
 		onHeadingAction,
 		onSelectionChange,
 		onSelectionCoordChange,
@@ -510,7 +512,7 @@ export const MarkdownHybridEditor = forwardRef<
 
 	return (
 		<div className="tiptap-editor">
-			<TiptapToolbar editor={editor} />
+			<TiptapToolbar editor={editor} actions={toolbarActions} />
 			<div ref={editorSurfaceRef} className="tiptap-editor-surface" onClick={openImagePreview}>
 				{canShowHeadingAction && hoveredBlockRect ? (
 					<HeadingActionButton
@@ -531,17 +533,11 @@ export const MarkdownHybridEditor = forwardRef<
 						rect={activeBlockRect}
 						onMouseLeave={clearHoveredBlockHandle}
 						onOpenChange={handleBlockMenuOpenChange}
-						onMediaAction={
-							onBlockMediaAction
-								? (kind, range) => {
-										for (let index = range.index; index >= 0; index -= 1) {
-											const candidate = findTopLevelBlockRangeByIndex(editor.state.doc, index);
-											if (candidate?.nodeType !== "heading" || candidate.headingLevel !== 2)
-												continue;
-											const section = createMarkdownSectionContext(editor, documentId, candidate);
-											if (section) onBlockMediaAction(kind, section);
-											break;
-										}
+						onGenerateImage={
+							onGenerateSectionImage
+								? (range) => {
+										const section = createMarkdownSectionContext(editor, documentId, range);
+										if (section) onGenerateSectionImage(section);
 									}
 								: undefined
 						}

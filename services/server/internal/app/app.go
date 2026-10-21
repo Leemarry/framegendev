@@ -35,6 +35,9 @@ type Config struct {
 	ACPCommand                 string
 	AgentID                    string
 	AgentBinDir                string
+	DSHCommand                 string
+	DSHProfile                 string
+	DSHHome                    string
 	ModelPlatforms             []string
 	GenerationCLIs             []string
 	MediagoBaseURL             string

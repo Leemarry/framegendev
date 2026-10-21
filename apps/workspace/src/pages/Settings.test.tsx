@@ -106,7 +106,6 @@ describe("Settings model access page", () => {
 		"installation",
 		"extensions",
 		"feishu-agent",
-		"drami-motion",
 	])("opens %s with honest capability status", (tab) => {
 		useSettingsNavigationStore.setState({ activeTab: tab });
 		render(

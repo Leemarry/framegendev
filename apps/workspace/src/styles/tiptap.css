@@ -10,10 +10,13 @@
 	top: 0;
 	z-index: 10;
 	display: flex;
+	flex-wrap: wrap;
 	align-items: center;
-	gap: 0.125rem;
+	justify-content: space-between;
+	gap: 0.5rem;
+	border-bottom: 1px solid var(--border);
 	margin-bottom: 0.5rem;
-	padding: 0.125rem 0;
+	padding: 0.5rem 0 0.75rem;
 	background: var(--ide-editor);
 }
 
@@ -153,6 +156,62 @@
 .tiptap-block-menu-panel {
 	max-height: min(70vh, 24rem);
 	overflow-y: auto;
+}
+
+/* Reference menu treatment, using the workspace's existing theme colors. */
+.tiptap-block-menu-panel.tiptap-block-menu-with-generation {
+	width: 232px;
+	padding: 7px;
+	border-radius: 11px;
+	box-shadow: var(--shadow-lg);
+}
+.tiptap-block-menu-title {
+	padding: 7px 9px 6px;
+	color: var(--muted-foreground);
+	font-size: 10px;
+	font-weight: 600;
+	letter-spacing: 0.8px;
+}
+.tiptap-block-generate {
+	display: flex;
+	align-items: center;
+	gap: 9px;
+	width: 100%;
+	padding: 9px;
+	border-radius: 8px;
+	text-align: left;
+	background: color-mix(in srgb, var(--primary) 8%, var(--popover));
+}
+.tiptap-block-generate:hover {
+	background: color-mix(in srgb, var(--primary) 14%, var(--popover));
+}
+.tiptap-block-generate:focus-visible {
+	outline: 2px solid var(--ring);
+	outline-offset: 2px;
+}
+.tiptap-block-generate-icon {
+	display: grid;
+	place-items: center;
+	width: 31px;
+	height: 31px;
+	flex: 0 0 auto;
+	border-radius: 8px;
+	color: var(--primary-foreground);
+	background: var(--primary);
+}
+.tiptap-block-generate-copy {
+	display: flex;
+	flex-direction: column;
+	gap: 3px;
+}
+.tiptap-block-generate-copy strong {
+	color: var(--primary);
+	font-size: 11px;
+	font-weight: 600;
+}
+.tiptap-block-generate-copy small {
+	color: var(--muted-foreground);
+	font-size: 9px;
 }
 
 .tiptap-block-menu-converts {
@@ -539,4 +598,77 @@
 	box-shadow: inset 0 -0.12em 0 color-mix(in srgb, var(--primary) 60%, transparent);
 	cursor: text;
 	text-decoration-color: var(--primary);
+}
+
+/* Selection decorations stay outside the document schema and serialization. */
+.project-writing-page .tiptap-editor-surface {
+	padding-left: 0;
+}
+
+/* The writing page already provides a gutter. Controls must not indent its text. */
+.project-writing-page .tiptap-block-menu {
+	left: -3.75rem;
+}
+
+.tiptap-content > .document-generation-heading {
+	position: relative;
+	content-visibility: visible;
+}
+
+.document-generation-checkbox {
+	appearance: none;
+	position: absolute;
+	left: -5.625rem;
+	top: 0.175em;
+	display: inline-grid;
+	place-content: center;
+	width: 1.25rem;
+	height: 1.25rem;
+	margin: 0;
+	border: 1px solid var(--border);
+	border-radius: 0.3125rem;
+	background: var(--background);
+	color: var(--primary-foreground);
+	cursor: pointer;
+}
+.document-generation-checkbox:checked {
+	background: var(--primary);
+	border-color: var(--primary);
+	box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 14%, transparent);
+}
+.document-generation-checkbox:checked::after {
+	content: "";
+	width: 0.55rem;
+	height: 0.3rem;
+	border-left: 1.5px solid currentColor;
+	border-bottom: 1.5px solid currentColor;
+	transform: rotate(-45deg) translateY(-1px);
+}
+.document-generation-checkbox:disabled {
+	opacity: 0.4;
+	cursor: not-allowed;
+}
+.document-generation-checkbox:focus-visible {
+	outline: 2px solid var(--ring);
+	outline-offset: 3px;
+}
+
+@media (max-width: 700px) {
+	.document-generation-checkbox {
+		left: -2.875rem;
+	}
+
+	.project-writing-page .tiptap-block-menu {
+		left: -1.375rem;
+		width: 1rem;
+		padding-right: 0;
+	}
+
+	.project-writing-page .tiptap-block-menu-trigger {
+		padding: 0;
+	}
+
+	.project-writing-page .tiptap-block-menu-trigger-label {
+		display: none;
+	}
 }

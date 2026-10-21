@@ -16,9 +16,7 @@ import {
 	List,
 	ListOrdered,
 	MessageSquarePlus,
-	ImagePlus,
-	Video,
-	AudioLines,
+	Sparkles,
 	Plus,
 	Quote,
 	Scissors,
@@ -51,7 +49,7 @@ import {
 	type BlockConversion,
 } from "./block-actions";
 import type { BlockRange, HoveredBlockRect } from "./types";
-import { supportsBlockMediaActions } from "./block-action-menu-visibility";
+import { supportsBlockImageGeneration } from "./block-action-menu-visibility";
 
 interface BlockActionMenuProps {
 	editor: Editor;
@@ -60,7 +58,7 @@ interface BlockActionMenuProps {
 	open: boolean;
 	range: BlockRange;
 	rect: HoveredBlockRect;
-	onMediaAction?: (kind: "image" | "video" | "audio", range: BlockRange) => void;
+	onGenerateImage?: (range: BlockRange) => void;
 }
 
 interface ConversionOption {
@@ -144,7 +142,7 @@ export const BlockActionMenu: React.FC<BlockActionMenuProps> = ({
 	open,
 	range,
 	rect,
-	onMediaAction,
+	onGenerateImage,
 }) => {
 	const active = activeBlockConversion(range);
 	const showConversions = canConvertBlock(range);
@@ -157,13 +155,7 @@ export const BlockActionMenu: React.FC<BlockActionMenuProps> = ({
 		[onOpenChange],
 	);
 
-	const handleMediaAction = useCallback(
-		(kind: "image" | "video" | "audio") => {
-			onMediaAction?.(kind, range);
-			onOpenChange(false);
-		},
-		[onMediaAction, onOpenChange, range],
-	);
+	const showImageGeneration = Boolean(onGenerateImage && supportsBlockImageGeneration(range));
 
 	const handleComment = useCallback(() => {
 		// Selecting the block's text surfaces the existing selection bubble, whose
@@ -198,9 +190,32 @@ export const BlockActionMenu: React.FC<BlockActionMenuProps> = ({
 					align="start"
 					side="left"
 					sideOffset={8}
-					className="tiptap-block-menu-panel w-56 p-1"
+					className={cn(
+						"tiptap-block-menu-panel w-56 p-1",
+						showImageGeneration && "tiptap-block-menu-with-generation",
+					)}
 					onCloseAutoFocus={(event) => event.preventDefault()}
 				>
+					{showImageGeneration && (
+						<>
+							<p className="tiptap-block-menu-title">段落操作</p>
+							<button
+								type="button"
+								className="tiptap-block-generate"
+								onClick={() => runAndClose(() => onGenerateImage?.(range))}
+							>
+								<span className="tiptap-block-generate-icon">
+									<Sparkles size={17} />
+								</span>
+								<span className="tiptap-block-generate-copy">
+									<strong>基于当前段落生成图片</strong>
+									<small>使用标题与正文作为提示词</small>
+								</span>
+							</button>
+							<MenuSeparator />
+						</>
+					)}
+
 					{showConversions ? (
 						<>
 							<div className="tiptap-block-menu-converts">
@@ -259,26 +274,6 @@ export const BlockActionMenu: React.FC<BlockActionMenuProps> = ({
 						label="在下方添加"
 						onSelect={() => runAndClose(() => insertBlockAfter(editor, range.index))}
 					/>
-					{onMediaAction && supportsBlockMediaActions(range) ? (
-						<>
-							<MenuSeparator />
-							<MenuItem
-								icon={<ImagePlus className="size-4" />}
-								label="生成图片"
-								onSelect={() => handleMediaAction("image")}
-							/>
-							<MenuItem
-								icon={<Video className="size-4" />}
-								label="生成视频"
-								onSelect={() => handleMediaAction("video")}
-							/>
-							<MenuItem
-								icon={<AudioLines className="size-4" />}
-								label="选择音频"
-								onSelect={() => handleMediaAction("audio")}
-							/>
-						</>
-					) : null}
 				</PopoverContent>
 			</Popover>
 		</div>

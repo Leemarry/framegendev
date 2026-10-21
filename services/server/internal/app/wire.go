@@ -125,6 +125,18 @@ func newAPIHandler(config Config) *apiHandler {
 		)
 	}
 	workspaceRepos, workspaceReposErr := repository.OpenWorkspaceRepositories(workspaceState.DatabasePath())
+	if settingsReposErr == nil && settingsRepos.AppSettings != nil {
+		// The active agent backend is remembered across restarts; a stale id
+		// (backend removed from the build) falls back to the configured default.
+		if saved, ok, err := settingsRepos.AppSettings.GetAppSetting(serviceagent.ActiveBackendSettingKey); err == nil && ok {
+			if restoreErr := backendService.RestoreActive(saved); restoreErr != nil {
+				_ = settingsRepos.AppSettings.ClearAppSetting(serviceagent.ActiveBackendSettingKey)
+			}
+		}
+		backendService.SetActivePersister(func(id string) error {
+			return settingsRepos.AppSettings.SetAppSetting(serviceagent.ActiveBackendSettingKey, id)
+		})
+	}
 	settings := servicesettings.NewSettingsWithStores(
 		settingsRepos.APIKeys,
 		settingsRepos.AgentModelProfiles,
@@ -164,6 +176,14 @@ func newAPIHandler(config Config) *apiHandler {
 	}); ok {
 		configurableRunner.SetProcessConfigProvider(serviceacp.ProcessConfigProviderFunc(func(ctx context.Context, request serviceacp.ProcessConfigRequest) (serviceacp.ProcessConfig, error) {
 			nativeInstructions := useNativeACPInstructions(config.PromptDelivery)
+			if request.AgentID == "dsh" {
+				// The DSH adapter has no native instruction channel, so the system
+				// prompt always travels inline with the user prompt.
+				return serviceacp.ProcessConfig{
+					Env:                        dshProcessEnv(config),
+					NativeInstructionsInjected: false,
+				}, nil
+			}
 			if request.AgentID == "codex" {
 				codexConfig, err := settings.PrepareCodexRelayRuntimeConfig(
 					ctx,
@@ -466,6 +486,23 @@ func mergeACPProcessEnv(base map[string]string, overrides map[string]string) map
 
 func useNativeACPInstructions(delivery string) bool {
 	return !strings.EqualFold(strings.TrimSpace(delivery), "inline")
+}
+
+// dshProcessEnv maps the dsh config section onto the adapter's environment.
+// The names are MEDIAGO_DSH_* rather than DSH_* so the child never inherits a
+// parent harness profile by accident.
+func dshProcessEnv(config Config) map[string]string {
+	env := map[string]string{}
+	if value := strings.TrimSpace(config.DSHCommand); value != "" {
+		env["MEDIAGO_DSH_CLI"] = value
+	}
+	if value := strings.TrimSpace(config.DSHProfile); value != "" {
+		env["MEDIAGO_DSH_PROFILE"] = value
+	}
+	if value := strings.TrimSpace(config.DSHHome); value != "" {
+		env["MEDIAGO_DSH_HOME"] = value
+	}
+	return env
 }
 
 func withCodexDeveloperInstructions(env map[string]string, instructions string) (map[string]string, error) {

@@ -118,6 +118,7 @@ func registerCoreRoutes(apiRoutes *gin.RouterGroup, handlers Handlers) {
 	apiRoutes.GET("/codex-skills", handlers.CodexSkills.HandleListCodexSkills)
 	apiRoutes.GET("/codex-skills/:id", handlers.CodexSkills.HandleGetCodexSkill)
 	apiRoutes.GET("/agent/backends", handlers.AgentBackends.HandleListBackends)
+	apiRoutes.POST("/agent/backends/active", handlers.AgentBackends.HandleSelectBackend)
 	apiRoutes.GET("/media-assets", handlers.MediaAssets.HandleMediaAssets)
 	apiRoutes.GET("/asset-catalog/assets", handlers.MediaAssets.HandleAssetCatalogAssets)
 	apiRoutes.GET("/asset-catalog/assets/:assetId", handlers.MediaAssets.HandleGetAssetCatalogAsset)

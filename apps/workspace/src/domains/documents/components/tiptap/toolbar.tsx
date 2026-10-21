@@ -17,7 +17,10 @@ import type { Editor } from "@tiptap/react";
 import { useEditorState } from "@tiptap/react";
 import { cn } from "@/shared/lib/utils";
 
-export const TiptapToolbar: React.FC<{ editor: Editor | null }> = ({ editor }) => {
+export const TiptapToolbar: React.FC<{ editor: Editor | null; actions?: React.ReactNode }> = ({
+	editor,
+	actions,
+}) => {
 	const [activePopover, setActivePopover] = useState<"link" | "image" | null>(null);
 	const [linkValue, setLinkValue] = useState("");
 	const [imageValue, setImageValue] = useState("");
@@ -82,111 +85,114 @@ export const TiptapToolbar: React.FC<{ editor: Editor | null }> = ({ editor }) =
 
 	return (
 		<div className="tiptap-toolbar" aria-label="编辑器格式工具栏">
-			<ToolbarButton
-				label="段落"
-				active={toolbarState.paragraph}
-				onClick={() => editor?.chain().focus().setParagraph().run()}
-			>
-				<Type className="size-4" />
-			</ToolbarButton>
-			<ToolbarButton
-				label="一级标题"
-				active={toolbarState.heading1}
-				onClick={() => editor?.chain().focus().toggleHeading({ level: 1 }).run()}
-			>
-				<Heading1 className="size-4" />
-			</ToolbarButton>
-			<ToolbarButton
-				label="二级标题"
-				active={toolbarState.heading2}
-				onClick={() => editor?.chain().focus().toggleHeading({ level: 2 }).run()}
-			>
-				<Heading2 className="size-4" />
-			</ToolbarButton>
-			<ToolbarButton
-				label="三级标题"
-				active={toolbarState.heading3}
-				onClick={() => editor?.chain().focus().toggleHeading({ level: 3 }).run()}
-			>
-				<Heading3 className="size-4" />
-			</ToolbarButton>
-			<ToolbarButton
-				label="四级标题"
-				active={toolbarState.heading4}
-				onClick={() => editor?.chain().focus().toggleHeading({ level: 4 }).run()}
-			>
-				<Heading4 className="size-4" />
-			</ToolbarButton>
-			<ToolbarSeparator />
-			<ToolbarButton
-				label="项目列表"
-				active={toolbarState.bulletList}
-				onClick={() => editor?.chain().focus().toggleBulletList().run()}
-			>
-				<List className="size-4" />
-			</ToolbarButton>
-			<ToolbarButton
-				label="编号列表"
-				active={toolbarState.orderedList}
-				onClick={() => editor?.chain().focus().toggleOrderedList().run()}
-			>
-				<ListOrdered className="size-4" />
-			</ToolbarButton>
-			<ToolbarButton
-				label="引用"
-				active={toolbarState.blockquote}
-				onClick={() => editor?.chain().focus().toggleBlockquote().run()}
-			>
-				<Quote className="size-4" />
-			</ToolbarButton>
-			<ToolbarButton
-				label="代码块"
-				active={toolbarState.codeBlock}
-				onClick={() => editor?.chain().focus().toggleCodeBlock().run()}
-			>
-				<span className="font-mono text-sm">{"{}"}</span>
-			</ToolbarButton>
-			<ToolbarSeparator />
-			<div className="relative inline-flex">
-				<ToolbarButton label="链接" active={toolbarState.link} onClick={openLinkPopover}>
-					<Link2 className="size-4" />
+			<div className="flex flex-wrap items-center gap-0.5">
+				<ToolbarButton
+					label="段落"
+					active={toolbarState.paragraph}
+					onClick={() => editor?.chain().focus().setParagraph().run()}
+				>
+					<Type className="size-4" />
 				</ToolbarButton>
-				{activePopover === "link" ? (
-					<ToolbarInlinePopover
-						label="链接地址"
-						placeholder="https://example.com"
-						value={linkValue}
-						onChange={setLinkValue}
-						onCancel={() => setActivePopover(null)}
-						onSubmit={applyLink}
-						submitLabel={linkValue.trim() ? "应用" : "移除"}
-					/>
-				) : null}
-			</div>
-			<ToolbarButton
-				label="表格"
-				onClick={() =>
-					editor?.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()
-				}
-			>
-				<Table2 className="size-4" />
-			</ToolbarButton>
-			<div className="relative inline-flex">
-				<ToolbarButton label="图片" onClick={openImagePopover}>
-					<ImageIcon className="size-4" />
+				<ToolbarButton
+					label="一级标题"
+					active={toolbarState.heading1}
+					onClick={() => editor?.chain().focus().toggleHeading({ level: 1 }).run()}
+				>
+					<Heading1 className="size-4" />
 				</ToolbarButton>
-				{activePopover === "image" ? (
-					<ToolbarInlinePopover
-						label="图片地址"
-						placeholder="https://example.com/image.png"
-						value={imageValue}
-						onChange={setImageValue}
-						onCancel={() => setActivePopover(null)}
-						onSubmit={applyImage}
-						submitLabel="插入"
-					/>
-				) : null}
+				<ToolbarButton
+					label="二级标题"
+					active={toolbarState.heading2}
+					onClick={() => editor?.chain().focus().toggleHeading({ level: 2 }).run()}
+				>
+					<Heading2 className="size-4" />
+				</ToolbarButton>
+				<ToolbarButton
+					label="三级标题"
+					active={toolbarState.heading3}
+					onClick={() => editor?.chain().focus().toggleHeading({ level: 3 }).run()}
+				>
+					<Heading3 className="size-4" />
+				</ToolbarButton>
+				<ToolbarButton
+					label="四级标题"
+					active={toolbarState.heading4}
+					onClick={() => editor?.chain().focus().toggleHeading({ level: 4 }).run()}
+				>
+					<Heading4 className="size-4" />
+				</ToolbarButton>
+				<ToolbarSeparator />
+				<ToolbarButton
+					label="项目列表"
+					active={toolbarState.bulletList}
+					onClick={() => editor?.chain().focus().toggleBulletList().run()}
+				>
+					<List className="size-4" />
+				</ToolbarButton>
+				<ToolbarButton
+					label="编号列表"
+					active={toolbarState.orderedList}
+					onClick={() => editor?.chain().focus().toggleOrderedList().run()}
+				>
+					<ListOrdered className="size-4" />
+				</ToolbarButton>
+				<ToolbarButton
+					label="引用"
+					active={toolbarState.blockquote}
+					onClick={() => editor?.chain().focus().toggleBlockquote().run()}
+				>
+					<Quote className="size-4" />
+				</ToolbarButton>
+				<ToolbarButton
+					label="代码块"
+					active={toolbarState.codeBlock}
+					onClick={() => editor?.chain().focus().toggleCodeBlock().run()}
+				>
+					<span className="font-mono text-sm">{"{}"}</span>
+				</ToolbarButton>
+				<ToolbarSeparator />
+				<div className="relative inline-flex">
+					<ToolbarButton label="链接" active={toolbarState.link} onClick={openLinkPopover}>
+						<Link2 className="size-4" />
+					</ToolbarButton>
+					{activePopover === "link" ? (
+						<ToolbarInlinePopover
+							label="链接地址"
+							placeholder="https://example.com"
+							value={linkValue}
+							onChange={setLinkValue}
+							onCancel={() => setActivePopover(null)}
+							onSubmit={applyLink}
+							submitLabel={linkValue.trim() ? "应用" : "移除"}
+						/>
+					) : null}
+				</div>
+				<ToolbarButton
+					label="表格"
+					onClick={() =>
+						editor?.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()
+					}
+				>
+					<Table2 className="size-4" />
+				</ToolbarButton>
+				<div className="relative inline-flex">
+					<ToolbarButton label="图片" onClick={openImagePopover}>
+						<ImageIcon className="size-4" />
+					</ToolbarButton>
+					{activePopover === "image" ? (
+						<ToolbarInlinePopover
+							label="图片地址"
+							placeholder="https://example.com/image.png"
+							value={imageValue}
+							onChange={setImageValue}
+							onCancel={() => setActivePopover(null)}
+							onSubmit={applyImage}
+							submitLabel="插入"
+						/>
+					) : null}
+				</div>
 			</div>
+			{actions}
 		</div>
 	);
 };

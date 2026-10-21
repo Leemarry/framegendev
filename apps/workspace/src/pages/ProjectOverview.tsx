@@ -1,33 +1,23 @@
 import {
 	ArrowUpRight,
-	Check,
 	FileText,
 	Film,
 	GitBranch,
 	List,
 	Loader2,
-	Pause,
 	Palette,
-	Play,
 	ReceiptText,
 	Rows3,
 	X,
 } from "lucide-react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
-import { PhotoProvider, PhotoView } from "react-photo-view";
-import "react-photo-view/dist/react-photo-view.css";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { VideoPlayer } from "@/components/VideoPlayer";
 import { dialogContentMotion } from "@/shared/components/ui/dialog-motion";
 import { Navigate, useLocation } from "react-router-dom";
 import useSWR from "swr";
-import type {
-	GenerationBatchRequest,
-	GenerationMessageRequest,
-	GenerationNotificationOpenTarget,
-	GenerationTask,
-} from "@/domains/generation/api/generation";
+import type { GenerationTask } from "@/domains/generation/api/generation";
 import {
 	generationProjectConversationScopeId,
 	generationTasksQueryKey,
@@ -43,27 +33,28 @@ import {
 	useMediaGenerationStore,
 } from "@/domains/generation/stores/media-generation";
 import { GenerationModalShell } from "@/domains/documents/components/GenerationModalShell";
+import { DocumentResourcesDialog } from "@/domains/documents/components/DocumentResourcesDialog";
+import {
+	BatchSelectionToolbar,
+	ResourceCardSelectionButton,
+	ResourceGenerationStatusBadge,
+	resourceAssetCount,
+} from "@/domains/documents/components/DocumentResourceCards";
 import { EpisodeTimelineView } from "@/domains/episode/components/EpisodeTimelineView";
-import type { MarkdownSectionContext } from "@/domains/documents/components/MarkdownHybridEditor";
-import { type MarkdownDocument, useDocumentsStore } from "@/domains/documents/stores";
-import {
-	buildMentionReferenceInputs,
-	resolveMentionPayloadWithSelectedAssets,
-	uniqueResolvedMention,
-} from "@/domains/documents/lib/mention-generation-references";
-import { parseMentionsFromMarkdown } from "@/domains/documents/lib/mention-resolver";
-import {
-	generationAssetSource,
-	uniqueStrings,
-} from "@/domains/generation/hooks/useGenerationWorkspace.helpers";
+import { useDocumentsStore } from "@/domains/documents/stores";
+import { generationAssetSource } from "@/domains/generation/hooks/useGenerationWorkspace.helpers";
 import {
 	BatchGenerationSettingsDialog,
 	type BatchGenerationSettings,
 } from "@/domains/generation/components/BatchGenerationSettingsDialog";
+import { selectedGenerationResourceDescriptors } from "@/domains/generation/lib/selected-resources";
 import {
-	selectedGenerationResourceDescriptorMap,
-	selectedGenerationResourceDescriptors,
-} from "@/domains/generation/lib/selected-resources";
+	documentResourceToSectionContext,
+	isFailedGenerationBatchStatus,
+	sectionBatchGenerationItems,
+	storyboardReelToSectionContext,
+	type SectionBatchGenerationDialogState,
+} from "@/domains/generation/lib/section-batch-requests";
 import {
 	generationStatusForSection,
 	generationTaskTime,
@@ -71,13 +62,10 @@ import {
 	isPendingGenerationStatus,
 	mergeResourceGenerationStatusMaps,
 	type ResourceGenerationStatus,
-	resourceGenerationStatusBadgeClassName,
 	resourceGenerationStatusKind,
 	resourceGenerationStatusTime,
-	resourceGenerationStatusTitle,
 	visibleResourceGenerationStatus,
 } from "@/domains/generation/lib/resource-generation-status";
-import { taskTypeForCategory } from "@/domains/generation/lib/prompt-categories";
 import {
 	billingSummaryKey,
 	getBillingSummary,
@@ -95,7 +83,6 @@ import {
 	type WorkspaceStoryboardVideoDocumentGroup,
 	type WorkspaceStoryboardVideoReel,
 } from "@/domains/workspace/api/workspace";
-import type { ProjectAsset } from "@/domains/workspace/api/project-assets";
 import { ProjectWorkspaceShell } from "@/domains/workspace/components/ProjectWorkspaceShell";
 import { getRouteProjectId, type AgentResourceType } from "@/domains/workspace/lib/workbench-route";
 import { useProjectStore } from "@/domains/projects/stores";
@@ -103,12 +90,6 @@ import { Badge } from "@/shared/components/ui/badge";
 import { Button } from "@/shared/components/ui/button";
 import { DialogClose } from "@/shared/components/ui/dialog-dismiss";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/shared/components/ui/tabs";
-import {
-	Tooltip,
-	TooltipContent,
-	TooltipProvider,
-	TooltipTrigger,
-} from "@/shared/components/ui/tooltip";
 import { useToast } from "@/hooks/useToast";
 import { apiResourceURL } from "@/shared/lib/api-base";
 import { cn } from "@/shared/lib/utils";
@@ -118,23 +99,6 @@ const moneyFormatter = new Intl.NumberFormat("zh-CN", {
 	maximumFractionDigits: 6,
 	minimumFractionDigits: 0,
 });
-
-type OverviewBatchGenerationDialogState =
-	| {
-			kind: "image";
-			resources: WorkspaceDocumentResource[];
-	  }
-	| {
-			group: WorkspaceStoryboardVideoDocumentGroup;
-			kind: "video";
-			reels: WorkspaceStoryboardVideoReel[];
-	  };
-
-interface OverviewBatchGenerationReferenceContext {
-	allAssets: ProjectAsset[];
-	allDocuments: MarkdownDocument[];
-	selectedGenerationAssets: SelectedGenerationAsset[];
-}
 
 type StoryboardVideoResourcesDialogTab = "list" | "canvas" | "preview";
 
@@ -147,7 +111,7 @@ export const ProjectOverview: React.FC = () => {
 	const [documentResourceDialogType, setDocumentResourceDialogType] =
 		useState<AgentResourceType | null>(null);
 	const [batchGenerationDialog, setBatchGenerationDialog] =
-		useState<OverviewBatchGenerationDialogState | null>(null);
+		useState<SectionBatchGenerationDialogState | null>(null);
 	const [mediaGenerationRequest, setMediaGenerationRequest] =
 		useState<MediaGenerationDialogRequest | null>(null);
 	const optimisticGenerationStatuses = useMediaGenerationStore((state) => state.optimisticStatuses);
@@ -404,7 +368,7 @@ export const ProjectOverview: React.FC = () => {
 		async (settings: BatchGenerationSettings) => {
 			if (!batchGenerationDialog || !projectId) return;
 			const kind = batchGenerationDialog.kind;
-			const items = overviewBatchGenerationItems(batchGenerationDialog, settings, projectId, {
+			const items = sectionBatchGenerationItems(batchGenerationDialog, settings, projectId, {
 				allAssets: mentionAssets,
 				allDocuments: mentionDocuments,
 				selectedGenerationAssets,
@@ -598,449 +562,6 @@ export const ProjectOverview: React.FC = () => {
 				</div>
 			</div>
 		</ProjectWorkspaceShell>
-	);
-};
-
-const DocumentResourcesDialog: React.FC<{
-	assets: SelectedGenerationAsset[];
-	error?: unknown;
-	generationStatuses: Map<string, ResourceGenerationStatus>;
-	isLoading: boolean;
-	open: boolean;
-	resourceType: AgentResourceType | null;
-	resources: WorkspaceDocumentResource[];
-	onBatchGenerate: (resources: WorkspaceDocumentResource[]) => void;
-	onGenerate: (resource: WorkspaceDocumentResource) => void;
-	onOpenChange: (open: boolean) => void;
-	onSelectAudio: (resource: WorkspaceDocumentResource) => void;
-}> = ({
-	assets,
-	error,
-	generationStatuses,
-	isLoading,
-	open,
-	resourceType,
-	resources,
-	onBatchGenerate,
-	onGenerate,
-	onOpenChange,
-	onSelectAudio,
-}) => {
-	const descriptor = resourceType ? selectedGenerationResourceDescriptorMap[resourceType] : null;
-	const filteredResources = useMemo(
-		() => (resourceType ? resources.filter((resource) => resource.type === resourceType) : []),
-		[resources, resourceType],
-	);
-	const selectableResources = useMemo(
-		() => filteredResources.filter((resource) => resource.canGenerate),
-		[filteredResources],
-	);
-	const selectableResourceIds = useMemo(
-		() => selectableResources.map((resource) => resource.id),
-		[selectableResources],
-	);
-	const [selectedResourceIds, setSelectedResourceIds] = useState<string[]>([]);
-	const selectedResourceIdSet = useMemo(() => new Set(selectedResourceIds), [selectedResourceIds]);
-	const selectedResources = useMemo(
-		() =>
-			filteredResources.filter(
-				(resource) => resource.canGenerate && selectedResourceIdSet.has(resource.id),
-			),
-		[filteredResources, selectedResourceIdSet],
-	);
-	const allSelectableResourcesSelected =
-		selectableResources.length > 0 && selectedResources.length === selectableResources.length;
-	const audioPreview = useDocumentResourceAudioPreview(open);
-
-	useEffect(() => {
-		setSelectedResourceIds([]);
-	}, [open, resourceType]);
-
-	useEffect(() => {
-		const selectableIdSet = new Set(selectableResourceIds);
-		setSelectedResourceIds((current) => current.filter((id) => selectableIdSet.has(id)));
-	}, [selectableResourceIds]);
-
-	const selectAllResources = useCallback(() => {
-		setSelectedResourceIds(selectableResourceIds);
-	}, [selectableResourceIds]);
-
-	const clearSelectedResources = useCallback(() => {
-		setSelectedResourceIds([]);
-	}, []);
-	const generateSelectedResources = useCallback(() => {
-		if (selectedResources.length === 0) return;
-
-		onBatchGenerate(selectedResources);
-		setSelectedResourceIds([]);
-	}, [onBatchGenerate, selectedResources]);
-
-	const toggleSelectedResource = useCallback((resource: WorkspaceDocumentResource) => {
-		if (!resource.canGenerate) return;
-		setSelectedResourceIds((current) =>
-			current.includes(resource.id)
-				? current.filter((id) => id !== resource.id)
-				: [...current, resource.id],
-		);
-	}, []);
-
-	if (!descriptor) return null;
-
-	const Icon = descriptor.icon;
-	const titleId = `document-derived-resources-${descriptor.key}-title`;
-	const supportsAudioSelection = descriptor.key === "character";
-	const mediaLabel = supportsAudioSelection ? "图片和音频" : "图片";
-
-	return (
-		<GenerationModalShell
-			open={open}
-			title={
-				<span className="flex min-w-0 items-center gap-2">
-					<Icon className="size-4 shrink-0 text-muted-foreground" />
-					<span className="truncate">
-						{descriptor.label} · {mediaLabel}
-					</span>
-				</span>
-			}
-			titleId={titleId}
-			contentClassName="h-[min(86vh,760px)]"
-			onOpenChange={onOpenChange}
-		>
-			<div className="flex h-full min-h-0 flex-col bg-ide-editor">
-				{isLoading ? (
-					<div className="grid min-h-56 flex-1 place-items-center">
-						<div className="flex items-center gap-2 text-sm text-muted-foreground">
-							<Loader2 className="size-4 animate-spin" />
-							<span>正在解析{mediaLabel}</span>
-						</div>
-					</div>
-				) : null}
-
-				{!isLoading && error ? (
-					<div className="m-4 rounded-sm border border-error-border bg-error-surface p-4 text-sm text-error-foreground">
-						{mediaLabel}加载失败。
-					</div>
-				) : null}
-
-				{!isLoading && !error && filteredResources.length === 0 ? (
-					<div className="p-4 text-sm text-muted-foreground">
-						当前没有从 {descriptor.label} 文档中解析出资源。
-					</div>
-				) : null}
-
-				{!isLoading && !error && filteredResources.length > 0 ? (
-					<>
-						<BatchSelectionToolbar
-							allSelected={allSelectableResourcesSelected}
-							generateLabel="批量生成图片"
-							selectedCount={selectedResources.length}
-							totalCount={selectableResources.length}
-							onClear={clearSelectedResources}
-							onGenerate={generateSelectedResources}
-							onSelectAll={selectAllResources}
-						/>
-						<div className="min-h-0 flex-1 overflow-y-auto p-4">
-							<TooltipProvider delayDuration={180}>
-								<PhotoProvider maskOpacity={0.84}>
-									<div className="grid gap-3 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
-										{filteredResources.map((resource) => (
-											<DocumentResourceCard
-												key={resource.id}
-												canSelectAudio={supportsAudioSelection}
-												generationStatus={generationStatuses.get(resource.id)}
-												generatedImageCount={resource.generatedImageCount}
-												selectedAudio={
-													supportsAudioSelection ? resourceSelectedAudio(resource, assets) : null
-												}
-												selectedImages={resourceSelectedImages(resource, assets)}
-												resource={resource}
-												selected={selectedResourceIdSet.has(resource.id)}
-												playingAudioKey={audioPreview.playingAudioKey}
-												onGenerate={onGenerate}
-												onSelectAudio={onSelectAudio}
-												onToggleAudioPreview={audioPreview.toggleAudioPreview}
-												onToggleSelected={() => toggleSelectedResource(resource)}
-											/>
-										))}
-									</div>
-								</PhotoProvider>
-							</TooltipProvider>
-						</div>
-					</>
-				) : null}
-			</div>
-		</GenerationModalShell>
-	);
-};
-
-const DocumentResourceCard: React.FC<{
-	canSelectAudio: boolean;
-	generationStatus?: ResourceGenerationStatus;
-	generatedImageCount: number;
-	playingAudioKey: string;
-	resource: WorkspaceDocumentResource;
-	selectedAudio: DocumentResourceSelectedAudio | null;
-	selectedImages: DocumentResourceSelectedImage[];
-	selected: boolean;
-	onGenerate: (resource: WorkspaceDocumentResource) => void;
-	onSelectAudio: (resource: WorkspaceDocumentResource) => void;
-	onToggleAudioPreview: (audio: DocumentResourceSelectedAudio) => void;
-	onToggleSelected: () => void;
-}> = ({
-	canSelectAudio,
-	generationStatus,
-	generatedImageCount,
-	playingAudioKey,
-	resource,
-	selectedAudio,
-	selectedImages,
-	selected,
-	onGenerate,
-	onSelectAudio,
-	onToggleAudioPreview,
-	onToggleSelected,
-}) => {
-	const preview = selectedImages[0];
-	const assetCount = selectedImages.length;
-	const visibleGenerationStatus = visibleResourceGenerationStatus(generationStatus);
-	const audioPlaying = Boolean(selectedAudio && playingAudioKey === selectedAudio.key);
-
-	return (
-		<article
-			className={cn(
-				"flex h-full min-w-0 flex-col overflow-hidden rounded-sm border bg-card transition-colors",
-				selected ? "border-primary" : "border-border",
-			)}
-		>
-			<div className="relative flex aspect-video items-center justify-center overflow-hidden bg-ide-toolbar">
-				{preview ? (
-					<PhotoView src={preview.src}>
-						<img
-							src={preview.src}
-							alt={preview.title || resource.title}
-							className="max-h-full max-w-full cursor-zoom-in"
-						/>
-					</PhotoView>
-				) : (
-					<div className="grid size-full place-items-center px-3 text-center text-xs text-muted-foreground">
-						暂无已选图片
-					</div>
-				)}
-				<ResourceCardSelectionButton
-					disabled={!resource.canGenerate}
-					label={resource.title}
-					selected={selected}
-					onToggle={onToggleSelected}
-				/>
-				{canSelectAudio && selectedAudio ? (
-					<ResourceAudioPreviewButton
-						audio={selectedAudio}
-						playing={audioPlaying}
-						onToggle={() => onToggleAudioPreview(selectedAudio)}
-					/>
-				) : null}
-				<ResourceGenerationStatusBadge status={visibleGenerationStatus} />
-				{assetCount > 1 ? (
-					<div className="absolute bottom-2 right-2 flex max-w-[70%] gap-1">
-						{selectedImages.slice(1, 4).map((image) => (
-							<PhotoView key={image.src} src={image.src}>
-								<img
-									src={image.src}
-									alt=""
-									className="size-10 cursor-zoom-in rounded-sm border border-border bg-card object-cover shadow-sm"
-								/>
-							</PhotoView>
-						))}
-					</div>
-				) : null}
-			</div>
-			<div className="flex min-h-0 flex-1 flex-col gap-3 p-3">
-				<div className="flex min-w-0 flex-wrap items-center gap-2">
-					<h3 className="min-w-0 max-w-full truncate text-sm font-semibold text-foreground">
-						{resource.title}
-					</h3>
-					<Badge variant="secondary" className="shrink-0">
-						已生成 {generatedImageCount} 张
-					</Badge>
-				</div>
-				<div
-					className={cn("mt-auto grid gap-2 pt-1", canSelectAudio ? "grid-cols-2" : "grid-cols-1")}
-				>
-					<Button
-						type="button"
-						size="sm"
-						variant="outline"
-						className="h-8 w-full rounded-sm"
-						disabled={!resource.canGenerate}
-						onClick={() => onGenerate(resource)}
-					>
-						<ArrowUpRight className="size-4" />
-						<span>生成图片</span>
-					</Button>
-					{canSelectAudio ? (
-						<Button
-							type="button"
-							size="sm"
-							variant="outline"
-							className="h-8 w-full rounded-sm"
-							disabled={!resource.canGenerate}
-							onClick={() => onSelectAudio(resource)}
-						>
-							<ArrowUpRight className="size-4" />
-							<span>选择音频</span>
-						</Button>
-					) : null}
-				</div>
-			</div>
-		</article>
-	);
-};
-
-const BatchSelectionToolbar: React.FC<{
-	allSelected: boolean;
-	generateLabel: string;
-	selectedCount: number;
-	totalCount: number;
-	onClear: () => void;
-	onGenerate: () => void;
-	onSelectAll: () => void;
-}> = ({
-	allSelected,
-	generateLabel,
-	selectedCount,
-	totalCount,
-	onClear,
-	onGenerate,
-	onSelectAll,
-}) => (
-	<div className="flex shrink-0 flex-col gap-2 border-b border-border bg-card px-4 py-3 md:flex-row md:items-center md:justify-between">
-		<p className="text-xs text-muted-foreground">
-			已选择 {selectedCount} / {totalCount} 项
-		</p>
-		<div className="flex flex-wrap items-center gap-2">
-			<Button
-				type="button"
-				variant="outline"
-				size="sm"
-				className="h-8 rounded-sm"
-				disabled={totalCount === 0 || allSelected}
-				onClick={onSelectAll}
-			>
-				<Check className="size-4" />
-				<span>全选</span>
-			</Button>
-			<Button
-				type="button"
-				variant="ghost"
-				size="sm"
-				className="h-8 rounded-sm"
-				disabled={selectedCount === 0}
-				onClick={onClear}
-			>
-				<span>清空</span>
-			</Button>
-			<Button
-				type="button"
-				size="sm"
-				className="h-8 rounded-sm"
-				disabled={selectedCount === 0}
-				onClick={onGenerate}
-			>
-				<ArrowUpRight className="size-4" />
-				<span>
-					{generateLabel}（{selectedCount}）
-				</span>
-			</Button>
-		</div>
-	</div>
-);
-
-const ResourceCardSelectionButton: React.FC<{
-	disabled?: boolean;
-	label: string;
-	selected: boolean;
-	onToggle: () => void;
-}> = ({ disabled = false, label, selected, onToggle }) => (
-	<button
-		type="button"
-		role="checkbox"
-		aria-checked={selected}
-		aria-label={disabled ? `${label} 暂不可生成` : selected ? `取消选择 ${label}` : `选择 ${label}`}
-		title={disabled ? "暂不可生成" : selected ? "取消选择" : "选择"}
-		className={cn(
-			"absolute left-2 top-2 z-10 flex size-7 items-center justify-center rounded-sm border shadow-sm ring-1 ring-black/10 transition-colors",
-			selected
-				? "border-primary bg-primary text-primary-foreground"
-				: "border-white/80 bg-background/90 text-transparent hover:bg-background",
-			disabled ? "cursor-not-allowed opacity-50 hover:bg-background/90" : "",
-		)}
-		disabled={disabled}
-		onClick={(event) => {
-			event.preventDefault();
-			event.stopPropagation();
-			onToggle();
-		}}
-	>
-		<Check className={cn("size-4", selected ? "opacity-100" : "opacity-0")} />
-	</button>
-);
-
-const ResourceAudioPreviewButton: React.FC<{
-	audio: DocumentResourceSelectedAudio;
-	playing: boolean;
-	onToggle: () => void;
-}> = ({ audio, playing, onToggle }) => {
-	const label = playing ? `停止播放 ${audio.title} 音频` : `播放 ${audio.title} 音频`;
-	const Icon = playing ? Pause : Play;
-
-	return (
-		<Tooltip>
-			<TooltipTrigger asChild>
-				<Button
-					type="button"
-					size="icon"
-					variant="outline"
-					aria-label={label}
-					title={label}
-					className="absolute bottom-2 left-2 z-10 size-8 rounded-sm border-white/80 bg-background/90 text-foreground shadow-sm ring-1 ring-black/10 hover:bg-background"
-					onClick={(event) => {
-						event.preventDefault();
-						event.stopPropagation();
-						onToggle();
-					}}
-				>
-					<Icon className={cn("size-4", playing ? "" : "translate-x-px")} />
-				</Button>
-			</TooltipTrigger>
-			<TooltipContent side="top">{label}</TooltipContent>
-		</Tooltip>
-	);
-};
-
-const ResourceGenerationStatusBadge: React.FC<{ status?: ResourceGenerationStatus }> = ({
-	status,
-}) => {
-	if (!status) return null;
-
-	const icon =
-		status.kind === "pending" ? (
-			<Loader2 className="size-3 animate-spin" />
-		) : status.kind === "completed" ? (
-			<Check className="size-3" />
-		) : null;
-
-	return (
-		<Badge
-			variant="outline"
-			className={cn(
-				"absolute right-2 top-2 z-10 shrink-0 shadow-sm backdrop-blur-sm",
-				resourceGenerationStatusBadgeClassName(status.kind),
-			)}
-			title={resourceGenerationStatusTitle(status)}
-		>
-			{icon}
-			<span>{status.label}</span>
-		</Badge>
 	);
 };
 
@@ -1585,72 +1106,6 @@ const UsageMetric: React.FC<{ label: string; value: string }> = ({ label, value 
 	</div>
 );
 
-interface DocumentResourceSelectedImage {
-	src: string;
-	title?: string;
-}
-
-interface DocumentResourceSelectedAudio {
-	key: string;
-	mimeType?: string;
-	src: string;
-	title: string;
-}
-
-const useDocumentResourceAudioPreview = (open: boolean) => {
-	const audioRef = useRef<HTMLAudioElement | null>(null);
-	const [playingAudioKey, setPlayingAudioKey] = useState("");
-
-	const stopAudioPreview = useCallback((targetKey?: string) => {
-		audioRef.current?.pause();
-		if (audioRef.current) audioRef.current.onended = null;
-		audioRef.current = null;
-		setPlayingAudioKey((current) => (!targetKey || current === targetKey ? "" : current));
-	}, []);
-
-	const toggleAudioPreview = useCallback(
-		(audio: DocumentResourceSelectedAudio) => {
-			if (!audio.src) return;
-			if (playingAudioKey === audio.key) {
-				stopAudioPreview(audio.key);
-				return;
-			}
-
-			stopAudioPreview();
-			const player = new Audio(audio.src);
-			player.onended = () => {
-				if (audioRef.current !== player) return;
-				audioRef.current = null;
-				setPlayingAudioKey((current) => (current === audio.key ? "" : current));
-			};
-			audioRef.current = player;
-			void player
-				.play()
-				.then(() => setPlayingAudioKey(audio.key))
-				.catch(() => {
-					if (audioRef.current === player) audioRef.current = null;
-					setPlayingAudioKey((current) => (current === audio.key ? "" : current));
-				});
-		},
-		[playingAudioKey, stopAudioPreview],
-	);
-
-	useEffect(() => {
-		if (!open) stopAudioPreview();
-	}, [open, stopAudioPreview]);
-
-	useEffect(
-		() => () => {
-			audioRef.current?.pause();
-			if (audioRef.current) audioRef.current.onended = null;
-			audioRef.current = null;
-		},
-		[],
-	);
-
-	return { playingAudioKey, toggleAudioPreview };
-};
-
 const storyboardDocumentGroupVideoCount = (group: WorkspaceStoryboardVideoDocumentGroup) =>
 	group.reels.reduce((total, reel) => total + reel.videos.length, 0);
 
@@ -1696,299 +1151,6 @@ const completedResourceTaskSelectedAssetsRefreshKeys = (tasks: GenerationTask[])
 
 		return [`${task.id}:${generationTaskTime(task)}:${task.assets.length}`];
 	});
-
-const resourceAssetCount = (
-	resource: WorkspaceDocumentResource,
-	assets: SelectedGenerationAsset[],
-) => resourceSelectedImages(resource, assets).length;
-
-const resourceSelectedImages = (
-	resource: WorkspaceDocumentResource,
-	assets: SelectedGenerationAsset[],
-) => uniqueSelectedImages(selectedImagesFromAssets(resource, assets));
-
-const resourceSelectedAudio = (
-	resource: WorkspaceDocumentResource,
-	assets: SelectedGenerationAsset[],
-) => uniqueSelectedAudio(selectedAudioFromAssets(resource, assets))[0] ?? null;
-
-const selectedImagesFromAssets = (
-	resource: WorkspaceDocumentResource,
-	assets: SelectedGenerationAsset[],
-): DocumentResourceSelectedImage[] =>
-	assets.flatMap((asset) => {
-		if (asset.kind !== "image" || !selectedAssetMatchesDocumentResource(asset, resource)) {
-			return [];
-		}
-
-		const src = selectedAssetSource(asset);
-		return src
-			? [
-					{
-						src,
-						title: asset.title?.trim() || resource.title,
-					},
-				]
-			: [];
-	});
-
-const selectedAudioFromAssets = (
-	resource: WorkspaceDocumentResource,
-	assets: SelectedGenerationAsset[],
-): DocumentResourceSelectedAudio[] =>
-	assets.flatMap((asset) => {
-		if (asset.kind !== "audio" || !selectedAssetMatchesDocumentResource(asset, resource)) {
-			return [];
-		}
-
-		const src = selectedAssetSource(asset);
-		return src
-			? [
-					{
-						key: `${asset.id}:${src}`,
-						mimeType: asset.mimeType,
-						src,
-						title: asset.title?.trim() || asset.resourceTitle?.trim() || resource.title,
-					},
-				]
-			: [];
-	});
-
-const selectedAssetMatchesDocumentResource = (
-	asset: SelectedGenerationAsset,
-	resource: WorkspaceDocumentResource,
-) =>
-	asset.resourceType === resource.type &&
-	asset.resourceId === resource.sectionId &&
-	(!asset.sourceDocumentId || asset.sourceDocumentId === resource.documentId);
-
-const selectedAssetSource = (asset: SelectedGenerationAsset) =>
-	generationAssetSource({
-		kind: asset.kind,
-		url: asset.url,
-		base64: asset.base64,
-		mimeType: asset.mimeType,
-	});
-
-const uniqueSelectedImages = (images: DocumentResourceSelectedImage[]) => {
-	const seen = new Set<string>();
-	const next: DocumentResourceSelectedImage[] = [];
-	for (const image of images) {
-		const key = image.src.trim();
-		if (!key || seen.has(key)) continue;
-		seen.add(key);
-		next.push(image);
-	}
-	return next;
-};
-
-const uniqueSelectedAudio = (items: DocumentResourceSelectedAudio[]) => {
-	const seen = new Set<string>();
-	const next: DocumentResourceSelectedAudio[] = [];
-	for (const item of items) {
-		const key = item.src.trim();
-		if (!key || seen.has(key)) continue;
-		seen.add(key);
-		next.push(item);
-	}
-	return next;
-};
-
-const documentResourceToSectionContext = (
-	resource: WorkspaceDocumentResource,
-): MarkdownSectionContext => ({
-	blockId: resource.blockId,
-	documentId: resource.documentId,
-	headingLevel: resource.headingLevel,
-	headingOccurrence: resource.headingOccurrence,
-	headingText: resource.title,
-	markdown: resource.markdown,
-	plainText: resource.plainText ?? "",
-	prompt: resource.prompt ?? resource.title,
-});
-
-const storyboardReelToSectionContext = (
-	group: WorkspaceStoryboardVideoDocumentGroup,
-	reel: WorkspaceStoryboardVideoReel,
-): MarkdownSectionContext => ({
-	blockId: reel.blockId || reel.sectionId,
-	documentId: group.documentId,
-	headingLevel: reel.headingLevel,
-	headingOccurrence: reel.headingOccurrence,
-	headingText: reel.title,
-	markdown: reel.markdown,
-	plainText: reel.plainText ?? "",
-	prompt: reel.prompt ?? reel.markdown,
-});
-
-const overviewBatchGenerationItems = (
-	dialog: OverviewBatchGenerationDialogState,
-	settings: BatchGenerationSettings,
-	projectId: string,
-	referenceContext: OverviewBatchGenerationReferenceContext,
-): GenerationBatchRequest["items"] => {
-	if (dialog.kind === "image") {
-		return dialog.resources.map((resource) => ({
-			id: resource.id,
-			request: generationBatchRequestForSection({
-				assetTitle: resource.title,
-				capabilityId: taskTypeForCategory(resource.sourceCategory),
-				documentId: resource.documentId,
-				documentTitle: resource.documentTitle,
-				kind: "image",
-				projectId,
-				prompt: resource.prompt ?? resource.title,
-				resourceType: resource.type,
-				section: documentResourceToSectionContext(resource),
-				settings,
-				referenceContext,
-			}),
-		}));
-	}
-
-	return dialog.reels.map((reel) => ({
-		id: reel.id,
-		request: generationBatchRequestForSection({
-			assetTitle: reel.title,
-			capabilityId: "storyboard",
-			documentId: dialog.group.documentId,
-			documentTitle: dialog.group.documentTitle,
-			kind: "video",
-			projectId,
-			prompt: reel.prompt ?? reel.markdown,
-			resourceType: "storyboard",
-			section: storyboardReelToSectionContext(dialog.group, reel),
-			settings,
-			referenceContext,
-		}),
-	}));
-};
-
-const generationBatchRequestForSection = ({
-	assetTitle,
-	capabilityId,
-	documentId,
-	documentTitle,
-	kind,
-	projectId,
-	prompt,
-	resourceType,
-	section,
-	settings,
-	referenceContext,
-}: {
-	assetTitle: string;
-	capabilityId: string;
-	documentId: string;
-	documentTitle: string;
-	kind: "image" | "video";
-	projectId: string;
-	prompt: string;
-	resourceType: AgentResourceType;
-	section: MarkdownSectionContext;
-	settings: BatchGenerationSettings;
-	referenceContext: OverviewBatchGenerationReferenceContext;
-}): GenerationMessageRequest => ({
-	assetTitle,
-	capabilityId,
-	documentContext: {
-		documentId,
-		projectId,
-		sectionId: section.blockId,
-	},
-	documentId,
-	familyId: settings.family.id,
-	kind,
-	model: settings.route.model,
-	modelId: settings.route.legacyModelId ?? "",
-	notificationTarget: generationBatchNotificationTarget(
-		projectId,
-		documentId,
-		documentTitle,
-		section,
-	),
-	params: settings.params,
-	projectId,
-	prompt,
-	promptSupplements: settings.promptSupplements,
-	promptOptimization: settings.promptOptimization,
-	provider: settings.route.provider,
-	...batchGenerationReferences(settings, section, prompt, kind, referenceContext),
-	resourceType,
-	routeId: settings.route.id,
-	sectionId: section.blockId,
-	versionId: settings.version.id,
-});
-
-const batchGenerationReferences = (
-	settings: BatchGenerationSettings,
-	section: MarkdownSectionContext,
-	prompt: string,
-	kind: "image" | "video",
-	context: OverviewBatchGenerationReferenceContext,
-): Pick<GenerationMessageRequest, "referenceAssetIds" | "referenceBindings" | "referenceUrls"> => {
-	if (!settings.route.supportsReferenceUrls) {
-		return { referenceAssetIds: [], referenceBindings: [], referenceUrls: [] };
-	}
-
-	const mentionReferences = batchMentionReferenceInputs(section, prompt, kind, context);
-	return {
-		referenceAssetIds: uniqueStrings([
-			...(settings.referenceAssetIds ?? []),
-			...mentionReferences.assetIds,
-		]),
-		referenceBindings: mentionReferences.bindings,
-		referenceUrls: mentionReferences.urls,
-	};
-};
-
-const batchMentionReferenceInputs = (
-	section: MarkdownSectionContext,
-	prompt: string,
-	kind: "image" | "video",
-	context: OverviewBatchGenerationReferenceContext,
-) => {
-	const mentionMarkdown = prompt.trim() ? `${section.markdown}\n\n${prompt}` : "";
-	const mentions = parseMentionsFromMarkdown(mentionMarkdown)
-		.map((reference) =>
-			resolveMentionPayloadWithSelectedAssets(
-				reference,
-				context.allDocuments,
-				context.allAssets,
-				context.selectedGenerationAssets,
-			),
-		)
-		.filter(uniqueResolvedMention);
-
-	return buildMentionReferenceInputs(mentions, {
-		includeSelectedAudios: kind === "video",
-	});
-};
-
-const generationBatchNotificationTarget = (
-	projectId: string,
-	documentId: string,
-	documentTitle: string,
-	section: MarkdownSectionContext,
-): GenerationNotificationOpenTarget => ({
-	documentId,
-	documentTitle,
-	kind: "document-section",
-	projectId,
-	section: {
-		blockId: section.blockId,
-		documentId,
-		headingLevel: section.headingLevel,
-		headingOccurrence: section.headingOccurrence,
-		headingText: section.headingText,
-		markdown: section.markdown,
-		plainText: section.plainText,
-		prompt: section.prompt,
-	},
-});
-
-const isFailedGenerationBatchStatus = (status: string) =>
-	["failed", "error", "cancelled", "canceled"].includes(status.trim().toLowerCase());
 
 const selectedAssetCountForResourceType = (
 	assets: SelectedGenerationAsset[],

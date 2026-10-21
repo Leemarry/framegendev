@@ -278,6 +278,20 @@ All three must pass before declaring a change complete.
 - 过期文档在文首加一行「已过期，仅供参考」并指明以什么为准，不要删除、不要重写：`CODEX-HANDOFF.md`、`DEEPSEEK.md`、`packages/*/CLAUDE.md`、`docs/parity` 中 2026-10-18 的旧分析已按此处理。`packages/*/CLAUDE.md` 是脚手架模板残留，不描述本项目，不要按它建目录或加版本约束。
 - 工作方式：按模块开发 → 对照官方源码/截图 → 跑 lint/format/build 和相关测试 → 明确路径提交 → 下一模块。不做冗长验收记录。
 
+## 本地开发端口约定（用户 2026-10-20 明确要求，启动项目前必读）
+
+本项目本地开发**不使用 8080 和 5173**（8080 常被本机 Nacos 占用，5173 是 Vite 默认值容易撞端口）。固定使用：
+
+| 服务 | 端口 | 唯一事实源 |
+| --- | --- | --- |
+| 后端 API | **8090** | `services/server/configs/server.yaml` 的 `port` |
+| 前端工作台 | **5273** | `apps/workspace/vite.config.ts` 的 `server.port` 默认值 |
+
+- 前端 `/api` 代理目标默认指向 `http://127.0.0.1:8090`，同样在 `apps/workspace/vite.config.ts`。
+- 改端口时只改上面两处配置，不要靠启动时临时传环境变量（`MEDIAGO_SERVER_PORT`、`PORT`、`VITE_API_PROXY_TARGET` 仍可用作覆盖，但不是常态）。
+- 访问地址用 `http://localhost:5273`，不要用 `127.0.0.1`（Vite 只监听 `::1`）。
+- 后端在本机只能用 `go run ./services/server/cmd/mediago-server --config services/server/configs/server.yaml` 启动；直接运行 `bin/mediago-server.exe` 会因该数据目录写入受限报 `Access is denied`。
+
 ## 工程原则（用户 2026-10-19 明确要求，写代码前必读）
 
 先设计、后编码。动手前先说清这个改动放在哪一层、和已有代码什么关系；说不清就先读代码或先提方案，等确认再写。禁止「先打补丁让它跑起来」。

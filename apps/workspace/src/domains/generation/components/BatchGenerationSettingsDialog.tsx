@@ -2,6 +2,7 @@ import { Check, Sparkles } from "lucide-react";
 import type React from "react";
 import type {
 	GenerationFamily,
+	GenerationModelsResponse,
 	GenerationPromptOptimizationRequest,
 	GenerationRoute,
 	GenerationVersion,
@@ -10,6 +11,7 @@ import { GenerationModalShell } from "@/domains/documents/components/GenerationM
 import {
 	generationSettingsValueForSubmit,
 	type GenerationPromptSupplementValue,
+	type GenerationSettingsValue,
 } from "@/domains/generation/components/generationSettingsValue";
 import { useGenerationSettingsForm } from "@/domains/generation/hooks/useGenerationSettingsForm";
 import type { BatchGenerationDialogKind } from "@/domains/generation/stores/batch-generation-settings";
@@ -39,7 +41,8 @@ export const BatchGenerationSettingsDialog: React.FC<{
 	open: boolean;
 	projectId?: string;
 	selectedCount: number;
-}> = ({ kind, onConfirm, onOpenChange, open, projectId, selectedCount }) => (
+	settingsOnly?: boolean;
+}> = ({ kind, onConfirm, onOpenChange, open, projectId, selectedCount, settingsOnly }) => (
 	<GenerationModalShell
 		open={open}
 		title={`批量生成${kind === "image" ? "图片" : "视频"}设置`}
@@ -58,6 +61,7 @@ export const BatchGenerationSettingsDialog: React.FC<{
 				kind={kind}
 				projectId={projectId}
 				selectedCount={selectedCount}
+				settingsOnly={settingsOnly}
 				onConfirm={onConfirm}
 				onOpenChange={onOpenChange}
 			/>
@@ -71,7 +75,8 @@ const BatchGenerationSettingsDialogContent: React.FC<{
 	onOpenChange: (open: boolean) => void;
 	projectId?: string;
 	selectedCount: number;
-}> = ({ kind, onConfirm, onOpenChange, projectId, selectedCount }) => {
+	settingsOnly?: boolean;
+}> = ({ kind, onConfirm, onOpenChange, projectId, selectedCount, settingsOnly }) => {
 	const controller = useGenerationSettingsForm({
 		kind,
 		persist: true,
@@ -79,7 +84,8 @@ const BatchGenerationSettingsDialogContent: React.FC<{
 		uploadIdPrefix: `batch-generation-settings-${kind}`,
 	});
 	const optimizePrompt = controller.value.promptOptimization.enabled;
-	const confirmDisabled = selectedCount === 0 || controller.isBusy || !controller.isValid;
+	const confirmDisabled =
+		(!settingsOnly && selectedCount === 0) || controller.isBusy || !controller.isValid;
 
 	const confirm = () => {
 		const value = generationSettingsValueForSubmit(
@@ -89,43 +95,8 @@ const BatchGenerationSettingsDialogContent: React.FC<{
 		);
 		if (!value || !controller.isValid) return;
 
-		const route = controller.catalog.routes.find((item) => item.id === value.routeId);
-		const family = route
-			? controller.catalog.families.find((item) => item.id === route.familyId)
-			: undefined;
-		const version = route
-			? controller.catalog.versions.find((item) => item.id === route.versionId)
-			: undefined;
-		if (!route || !family || !version) return;
-
-		let promptOptimization: GenerationPromptOptimizationRequest | undefined;
-		if (value.promptOptimization.enabled) {
-			const optimizationRoute = controller.catalog.routes.find(
-				(item) => item.id === value.promptOptimization.routeId,
-			);
-			const referenceId = value.promptOptimization.referenceId?.trim();
-			const referencePrompt = value.promptOptimization.referencePrompt?.trim() ?? "";
-			const usesCodex = value.promptOptimization.executor === "codex";
-			if ((!optimizationRoute && !usesCodex) || (!referenceId && !referencePrompt)) return;
-			promptOptimization = {
-				...(usesCodex ? { executor: "codex" as const } : {}),
-				model: optimizationRoute?.model,
-				referenceId,
-				referenceName: value.promptOptimization.referenceName,
-				referencePrompt,
-				routeId: optimizationRoute?.id,
-			};
-		}
-
-		onConfirm({
-			family,
-			params: value.params,
-			promptOptimization,
-			promptSupplements: value.promptSupplements.length > 0 ? value.promptSupplements : undefined,
-			referenceAssetIds: value.referenceAssetIds.length > 0 ? value.referenceAssetIds : undefined,
-			route,
-			version,
-		});
+		const settings = batchGenerationSettingsFromValue(controller.catalog, value);
+		if (settings) onConfirm(settings);
 	};
 
 	return (
@@ -136,7 +107,9 @@ const BatchGenerationSettingsDialogContent: React.FC<{
 
 			<footer className="flex shrink-0 flex-col gap-2 border-t border-border bg-card px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
 				<p className="text-xs text-muted-foreground">
-					将按顺序对 {selectedCount} 项各提交一次生成任务。
+					{settingsOnly
+						? "保存设置，供下次批量生成使用。"
+						: `将按顺序对 ${selectedCount} 项各提交一次生成任务。`}
 				</p>
 				<div className="flex justify-end gap-2">
 					<DialogDismissButton
@@ -156,10 +129,49 @@ const BatchGenerationSettingsDialogContent: React.FC<{
 						onClick={confirm}
 					>
 						{optimizePrompt ? <Sparkles className="size-4" /> : <Check className="size-4" />}
-						{batchGenerationConfirmButtonLabel(optimizePrompt)}
+						{settingsOnly ? "保存设置" : batchGenerationConfirmButtonLabel(optimizePrompt)}
 					</DialogDismissButton>
 				</div>
 			</footer>
 		</div>
 	);
+};
+
+export const batchGenerationSettingsFromValue = (
+	catalog: GenerationModelsResponse,
+	value: GenerationSettingsValue,
+): BatchGenerationSettings | null => {
+	const route = catalog.routes.find((item) => item.id === value.routeId);
+	const family = route ? catalog.families.find((item) => item.id === route.familyId) : undefined;
+	const version = route ? catalog.versions.find((item) => item.id === route.versionId) : undefined;
+	if (!route || !family || !version) return null;
+
+	let promptOptimization: GenerationPromptOptimizationRequest | undefined;
+	if (value.promptOptimization.enabled) {
+		const optimizationRoute = catalog.routes.find(
+			(item) => item.id === value.promptOptimization.routeId,
+		);
+		const referenceId = value.promptOptimization.referenceId?.trim();
+		const referencePrompt = value.promptOptimization.referencePrompt?.trim() ?? "";
+		const usesCodex = value.promptOptimization.executor === "codex";
+		if ((!optimizationRoute && !usesCodex) || (!referenceId && !referencePrompt)) return null;
+		promptOptimization = {
+			...(usesCodex ? { executor: "codex" as const } : {}),
+			model: optimizationRoute?.model,
+			referenceId,
+			referenceName: value.promptOptimization.referenceName,
+			referencePrompt,
+			routeId: optimizationRoute?.id,
+		};
+	}
+
+	return {
+		family,
+		params: value.params,
+		promptOptimization,
+		promptSupplements: value.promptSupplements.length > 0 ? value.promptSupplements : undefined,
+		referenceAssetIds: value.referenceAssetIds.length > 0 ? value.referenceAssetIds : undefined,
+		route,
+		version,
+	};
 };

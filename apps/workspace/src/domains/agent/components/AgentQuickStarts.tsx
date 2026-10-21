@@ -1,6 +1,7 @@
 import { CircleHelp, Clapperboard, FileCog, FilePenLine, Lightbulb, Workflow } from "lucide-react";
 import { useAgentStore } from "@/domains/agent/stores";
-import { DramiMascot } from "./DramiMascot";
+import { DramiMascot } from "@/domains/drami/DramiMascot";
+import { useDramiPose } from "@/domains/drami/useDramiPose";
 
 const cards = [
 	{
@@ -71,6 +72,7 @@ const cards = [
 
 export function AgentQuickStarts({ globalScope = false }: { globalScope?: boolean }) {
 	const items = globalScope ? cards.slice(4) : cards.slice(0, 4);
+	const dramiPose = useDramiPose();
 	return (
 		<section
 			aria-label="Drami 起点"
@@ -78,7 +80,7 @@ export function AgentQuickStarts({ globalScope = false }: { globalScope?: boolea
 		>
 			<div className="my-auto w-full max-w-3xl">
 				<div className="mb-5 text-center">
-					<DramiMascot className="mx-auto mb-3 size-10" />
+					<DramiMascot className="mx-auto mb-3 size-10" pose={dramiPose} />
 					<h2 className="text-base font-semibold text-foreground">
 						{globalScope ? "Drami 可以帮你做什么？" : "今天想创作什么？"}
 					</h2>

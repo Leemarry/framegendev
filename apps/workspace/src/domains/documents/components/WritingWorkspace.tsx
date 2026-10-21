@@ -1,3 +1,8 @@
+import "@/styles/document-generation.css";
+import { DocumentGenerationConnections } from "./DocumentGenerationConnections";
+import { DocumentResourcePanel } from "./DocumentResourcePanel";
+import { documentCategoryDescriptorMap } from "@/domains/documents/lib/categories";
+import { useRef, useState } from "react";
 import type React from "react";
 import { FileText, Rows3 } from "lucide-react";
 import { useLocation, useNavigate } from "react-router-dom";
@@ -16,6 +21,8 @@ import { Button } from "@/shared/components/ui/button";
 export const prewarmWritingDocumentEditor = prewarmWritingEditorDocument;
 
 export const WritingWorkspace: React.FC = () => {
+	const generationRoot = useRef<HTMLDivElement>(null);
+	const [batchToolbarTarget, setBatchToolbarTarget] = useState<HTMLDivElement | null>(null);
 	const location = useLocation();
 	const navigate = useNavigate();
 	const activeAssetId = useDocumentsStore((state) => state.activeAssetId);
@@ -35,7 +42,31 @@ export const WritingWorkspace: React.FC = () => {
 	const timelineRequested = storyboard && params.get("documentMode") === "timeline";
 	const unsafeDraft = Boolean(activeDocument?.isDirty || activeDocument?.saveConflict);
 	const timeline = timelineRequested && !unsafeDraft;
-	const resourcesOpen = storyboard && !timeline && params.get("resourcePanel") === "open";
+	const resourcePanel = activeDocument?.category
+		? documentCategoryDescriptorMap[activeDocument.category]?.resourcePanel
+		: undefined;
+	const resourcesOpen = Boolean(
+		!activeAsset &&
+		resourcePanel &&
+		!timeline &&
+		params.get("resourcePanel") === "open" &&
+		params.get("projectId") === projectId &&
+		params.get("documentId") === activeDocumentId,
+	);
+	const catalogActive = Boolean(
+		!activeAsset &&
+		resourcePanel === "catalog" &&
+		params.get("projectId") === projectId &&
+		params.get("documentId") === activeDocumentId,
+	);
+	const openResources = () => {
+		params.set("resourcePanel", "open");
+		useDocumentsStore.getState().setShowComments(false);
+		navigate(
+			{ pathname: location.pathname, search: `?${params.toString()}` },
+			{ state: location.state },
+		);
+	};
 	const closeResources = () => {
 		params.delete("resourcePanel");
 		navigate(
@@ -92,6 +123,7 @@ export const WritingWorkspace: React.FC = () => {
 				) : (
 					<>
 						<div
+							ref={generationRoot}
 							hidden={timeline}
 							className={
 								timeline
@@ -101,17 +133,37 @@ export const WritingWorkspace: React.FC = () => {
 										: "relative flex min-h-0 flex-1"
 							}
 						>
-							<WritingEditor showHeaderActions={false} />
-							{resourcesOpen && activeDocument && projectId ? (
+							{resourcesOpen && resourcePanel === "catalog" && (
+								<DocumentGenerationConnections root={generationRoot} />
+							)}
+							<WritingEditor
+								showHeaderActions={false}
+								toolbarActions={
+									catalogActive ? (
+										<div ref={setBatchToolbarTarget} className="ml-auto shrink-0" />
+									) : undefined
+								}
+							/>
+							{catalogActive && activeDocument && projectId && (
+								<DocumentResourcePanel
+									key={`${projectId}:${activeDocument.id}`}
+									toolbarTarget={batchToolbarTarget}
+									document={activeDocument}
+									projectId={projectId}
+									open={resourcesOpen}
+									onOpen={openResources}
+									onClose={closeResources}
+								/>
+							)}
+							{resourcesOpen && resourcePanel === "sequence" && activeDocument && projectId && (
 								<StoryboardTimelinePanel
 									key={`${projectId}:${activeDocument.id}`}
 									document={activeDocument}
 									projectId={projectId}
 									onClose={closeResources}
 								/>
-							) : (
-								<CommentsGutter />
 							)}
+							{!resourcesOpen && <CommentsGutter />}
 						</div>
 						{timeline ? (
 							<div className="min-h-0 flex-1">

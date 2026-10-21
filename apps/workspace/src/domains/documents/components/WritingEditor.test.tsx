@@ -23,8 +23,10 @@ const testState = vi.hoisted(() => ({
 	},
 	markdownEditorProps: null as null | {
 		extraExtensions?: Array<{
+			name?: string;
 			options?: { suggestion?: { items?: (props: { query: string }) => unknown[] } };
 		}>;
+		onGenerateSectionImage?: (section: MarkdownSectionContext) => void;
 		onSelectionChange?: (value: string) => void;
 		onSelectionCoordChange?: (coords: SelectionCoords | null) => void;
 		selectedSectionImageAssets?: Array<{ id: string; resourceId?: string; url?: string }>;
@@ -188,6 +190,39 @@ describe("WritingEditor", () => {
 		});
 	});
 
+	it("updates the section image entry when switching between catalog and source documents", () => {
+		useDocumentsStore.getState().hydrateWorkspaceDocuments({
+			documents: [makeDocument({ category: "character" })],
+			projectId: "project-a",
+			workspaceDir: "/workspace/project-a",
+		});
+		render(
+			<MemoryRouter>
+				<WritingEditor />
+			</MemoryRouter>,
+		);
+
+		for (const category of [
+			"character",
+			"screenplay",
+			"scene",
+			"storyboard",
+			"prop",
+			"reference",
+			undefined,
+		] as const) {
+			act(() => {
+				useDocumentsStore.setState({ documents: [makeDocument({ category })] });
+			});
+			if (category === "character" || category === "scene" || category === "prop") {
+				expect(testState.markdownEditorProps?.onGenerateSectionImage).toEqual(expect.any(Function));
+			} else {
+				expect(testState.markdownEditorProps?.onGenerateSectionImage).toBeUndefined();
+			}
+			expect(testState.mentionPopoverProps?.onGenerateReference).toEqual(expect.any(Function));
+		}
+	});
+
 	it("passes the project id to mention hover previews", () => {
 		useDocumentsStore.getState().hydrateWorkspaceDocuments({
 			documents: [makeDocument()],
@@ -344,7 +379,9 @@ describe("WritingEditor", () => {
 		await waitFor(() =>
 			expect(testState.mentionPopoverProps?.selectedGenerationAssets).toHaveLength(1),
 		);
-		const mentionExtension = testState.markdownEditorProps?.extraExtensions?.[0];
+		const mentionExtension = testState.markdownEditorProps?.extraExtensions?.find(
+			(extension) => extension.name === "documentMention",
+		);
 		const mentionItems = mentionExtension?.options?.suggestion?.items?.({ query: "陈远" }) ?? [];
 
 		expect(mentionItems).toContainEqual(

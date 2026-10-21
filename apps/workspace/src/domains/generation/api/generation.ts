@@ -262,6 +262,7 @@ export const getGenerationTasks = async (
 	kind?: GenerationKind,
 	scopeId = defaultGenerationConversationScopeId,
 	projectId?: string | null,
+	pagination?: { limit: number; offset: number },
 ) => {
 	// 非默认 scope（如文档章节）作为 sessionId 兜底，保证按 scope 隔离任务历史。
 	const scopeSessionId =
@@ -273,6 +274,7 @@ export const getGenerationTasks = async (
 		: generationTasksKey;
 	const response = await httpClient.get<GenerationTasksResponse>(path, {
 		params: {
+			...pagination,
 			...(kind ? { kind } : {}),
 			...(normalizedProjectId ? { projectId: normalizedProjectId } : {}),
 		},

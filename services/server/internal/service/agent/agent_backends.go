@@ -1,7 +1,9 @@
 package agent
 
 import (
+	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -14,7 +16,18 @@ const (
 	defaultAgentBackendID      = "codex"
 	defaultAgentBackendCommand = "codex-acp"
 	customAgentBackendID       = "custom"
+	dshAgentBackendID          = "dsh"
+	dshAgentBackendCommand     = "dsh-acp"
+
+	// ActiveBackendSettingKey is the app setting that remembers the chosen backend.
+	ActiveBackendSettingKey = "agent.backend"
 )
+
+// ErrUnknownAgentBackend reports a switch request for a backend that is not configured.
+var ErrUnknownAgentBackend = errors.New("unknown agent backend")
+
+// utf8BOM is the byte order mark Windows tooling prepends to UTF-8 files.
+var utf8BOM = []byte{0xEF, 0xBB, 0xBF}
 
 // AgentBackend describes one configured ACP-compatible agent backend.
 type AgentBackend struct {
@@ -33,10 +46,11 @@ type AgentBackendsPayload struct {
 
 // AgentBackendService keeps the configured ACP backends and active backend in memory.
 type AgentBackendService struct {
-	mu       sync.RWMutex
-	backends []AgentBackend
-	activeID string
-	binDir   string
+	mu        sync.RWMutex
+	backends  []AgentBackend
+	activeID  string
+	binDir    string
+	persister func(string) error
 }
 
 type agentManifest struct {
@@ -101,6 +115,79 @@ func (store *AgentBackendService) ListBackends() AgentBackendsPayload {
 		Backends: backends,
 		ActiveID: activeID,
 	}
+}
+
+// ActiveBackendID returns the id of the backend currently in use.
+func (store *AgentBackendService) ActiveBackendID() string {
+	if store == nil {
+		return defaultAgentBackendID
+	}
+
+	store.mu.RLock()
+	defer store.mu.RUnlock()
+
+	if store.activeID == "" {
+		return defaultAgentBackendID
+	}
+	return store.activeID
+}
+
+// SetActivePersister installs the callback that remembers the active backend.
+func (store *AgentBackendService) SetActivePersister(persist func(string) error) {
+	if store == nil {
+		return
+	}
+	store.mu.Lock()
+	store.persister = persist
+	store.mu.Unlock()
+}
+
+// SetActive switches the active backend and persists the choice.
+func (store *AgentBackendService) SetActive(id string) error {
+	if store == nil {
+		return fmt.Errorf("%w: backend service is unavailable", ErrUnknownAgentBackend)
+	}
+	if err := store.switchActive(id); err != nil {
+		return err
+	}
+
+	store.mu.RLock()
+	persist := store.persister
+	activeID := store.activeID
+	store.mu.RUnlock()
+	if persist == nil {
+		return nil
+	}
+	if err := persist(activeID); err != nil {
+		return fmt.Errorf("saving active agent backend %s: %w", activeID, err)
+	}
+	return nil
+}
+
+// RestoreActive applies a remembered backend id without persisting it again.
+// An unknown id is reported but leaves the default backend in place.
+func (store *AgentBackendService) RestoreActive(id string) error {
+	if strings.TrimSpace(id) == "" {
+		return nil
+	}
+	return store.switchActive(id)
+}
+
+func (store *AgentBackendService) switchActive(id string) error {
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return fmt.Errorf("%w: id is empty", ErrUnknownAgentBackend)
+	}
+
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	for _, backend := range store.backends {
+		if backend.ID == id {
+			store.activeID = id
+			return nil
+		}
+	}
+	return fmt.Errorf("%w: %s", ErrUnknownAgentBackend, id)
 }
 
 // ActiveCommand returns the command for the active backend.
@@ -220,6 +307,13 @@ func builtinAgentBackends() []AgentBackend {
 			Description: "OpenCode ACP 后端。",
 			IsBuiltin:   true,
 		},
+		{
+			ID:          dshAgentBackendID,
+			Name:        "DeepSeek Harness",
+			Command:     dshAgentBackendCommand,
+			Description: "本地 DeepSeek Harness 后端（经 dsh-acp 适配器）。",
+			IsBuiltin:   true,
+		},
 	}
 }
 
@@ -256,6 +350,10 @@ func loadAgentManifest(binDir string, id string) (agentManifest, error) {
 	if err != nil {
 		return agentManifest{}, fmt.Errorf("reading agent manifest %s: %w", path, err)
 	}
+	// Windows 上用手写或脚本生成的 JSON 常带 UTF-8 BOM，encoding/json 不认，
+	// 解析失败会让调用方静默退回裸命令名（如 "dsh-acp"），真实原因是
+	// "executable file not found in %PATH%"。BOM 不是 manifest 的语义，先剥掉。
+	raw = bytes.TrimPrefix(raw, utf8BOM)
 
 	var manifest agentManifest
 	if err := json.Unmarshal(raw, &manifest); err != nil {

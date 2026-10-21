@@ -14,7 +14,8 @@ import {
 	type AgentChatStatePayload,
 	type AgentSessionSummary,
 } from "@/domains/agent/api/agent";
-import { DramiMascot } from "./DramiMascot";
+import { DramiMascot } from "@/domains/drami/DramiMascot";
+import { useDramiPose } from "@/domains/drami/useDramiPose";
 import { AgentChat } from "@/domains/agent/components/AgentChat";
 import { Button } from "@/shared/components/ui/button";
 import {
@@ -64,6 +65,7 @@ export const AgentPanel: React.FC<{
 	onHeaderKeyDown,
 }) => {
 	const isRunning = useAgentStore(selectAgentIsRunning);
+	const dramiPose = useDramiPose();
 	const activeConversation = useAgentStore(selectAgentActiveConversation);
 	const isChatHydrating = useAgentStore((state) => state.isChatHydrating);
 	const activeSessionId = useAgentStore(selectAgentSessionId);
@@ -251,12 +253,12 @@ export const AgentPanel: React.FC<{
 									className="flex min-w-0 flex-1 items-center gap-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
 									onClick={() => onExpandedChange?.(true)}
 								>
-									<DramiMascot className="-ml-1 -mt-3 size-16" working={runningTaskCount > 0} />
+									<DramiMascot className="-ml-1 -mt-3 size-16" pose={dramiPose} />
 									<span>Drami</span>
 								</button>
 							) : (
 								<>
-									<DramiMascot className="size-6" working={runningTaskCount > 0} />
+									<DramiMascot className="size-6" pose={dramiPose} />
 									<span
 										className="min-w-0 flex-1 truncate"
 										role={onHeaderPointerDown ? "button" : undefined}

@@ -1,3 +1,5 @@
+import { createDocumentGenerationSelection } from "./extensions/document-generation-selection";
+import { documentGenerationScope } from "@/domains/documents/stores/document-generation";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { History, Menu, MessageSquare, MessageSquareOff } from "lucide-react";
@@ -21,6 +23,7 @@ import type { InlineDecorationRange } from "@/domains/documents/components/tipta
 import { Button } from "@/shared/components/ui/button";
 import { registerEditor } from "@/domains/documents/lib/editor-registry";
 import { selectEditableDocument } from "@/domains/documents/lib/filters";
+import { documentCategoryDescriptorMap } from "@/domains/documents/lib/categories";
 import {
 	type DocumentComment,
 	type MarkdownDocument,
@@ -50,11 +53,13 @@ export const prewarmWritingEditorDocument = (
 interface WritingEditorProps {
 	onOpenDocumentList?: () => void;
 	showHeaderActions?: boolean;
+	toolbarActions?: React.ReactNode;
 }
 
 export const WritingEditor: React.FC<WritingEditorProps> = ({
 	onOpenDocumentList,
 	showHeaderActions = true,
+	toolbarActions,
 }) => {
 	const [selectionCoords, setSelectionCoords] = useState<SelectionCoords | null>(null);
 	const [selectionRange, setSelectionRange] = useState<InlineDecorationRange | null>(null);
@@ -102,8 +107,11 @@ export const WritingEditor: React.FC<WritingEditorProps> = ({
 		() => buildCommentMarkers(activeDocument?.comments ?? [], commentOffsets),
 		[activeDocument?.comments, commentOffsets],
 	);
+	const generationScopeRef = useRef("");
+	generationScopeRef.current = documentGenerationScope(projectId ?? "", activeDocumentId ?? "");
 	const activeWritingEditorExtraExtensions = useMemo(
 		() => [
+			createDocumentGenerationSelection(() => generationScopeRef.current),
 			createDocumentMentionExtension({
 				getSelectedGenerationAssets: () => selectedGenerationAssetsRef.current,
 			}),
@@ -190,13 +198,6 @@ export const WritingEditor: React.FC<WritingEditorProps> = ({
 		},
 		[openGenerationDialog, projectId],
 	);
-	const openBlockMediaDialog = useCallback(
-		(kind: "image" | "video" | "audio", section: MarkdownSectionContext) => {
-			openGenerationDialog({ kind, projectId: projectId || undefined, section });
-		},
-		[openGenerationDialog, projectId],
-	);
-
 	if (!activeDocument) {
 		return (
 			<main className="grid h-full min-h-0 flex-1 place-items-center overflow-hidden bg-ide-editor">
@@ -291,6 +292,7 @@ export const WritingEditor: React.FC<WritingEditorProps> = ({
 								comments={activeDocument.comments}
 								documentId={activeDocument.id}
 								extraExtensions={activeWritingEditorExtraExtensions}
+								toolbarActions={toolbarActions}
 								pendingSelectionAnchor={
 									activePendingComment ? (activeSelection?.anchor ?? null) : null
 								}
@@ -299,7 +301,13 @@ export const WritingEditor: React.FC<WritingEditorProps> = ({
 								}
 								value={activeDocument.content}
 								onChange={(content) => updateDocumentContent(activeDocument.id, content)}
-								onBlockMediaAction={openBlockMediaDialog}
+								onGenerateSectionImage={
+									activeDocument.category &&
+									documentCategoryDescriptorMap[activeDocument.category]?.resourcePanel ===
+										"catalog"
+										? openSectionGeneration
+										: undefined
+								}
 								onCommentAnchorClick={focusCommentAnchor}
 								onSelectionChange={(text) => setSelection(activeDocument.id, text)}
 								onSelectionCoordChange={setSelectionCoords}

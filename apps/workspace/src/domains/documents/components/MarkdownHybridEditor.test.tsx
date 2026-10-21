@@ -34,6 +34,50 @@ describe("MarkdownHybridEditor", () => {
 		expect(onChange).not.toHaveBeenCalled();
 	});
 
+	it("opens only image generation with the selected section and leaves the document untouched", async () => {
+		const onChange = vi.fn();
+		const onGenerateSectionImage = vi.fn();
+		render(
+			<MarkdownHybridEditor
+				documentId="section-image-menu"
+				value={
+					"<!-- section-id: section_a -->\n## 钱袋\n\n栗褐软皮\n\n<!-- section-id: section_b -->\n## 水晶球\n\n透明球体"
+				}
+				onChange={onChange}
+				onGenerateSectionImage={onGenerateSectionImage}
+			/>,
+		);
+		const heading = await screen.findByRole("heading", { name: "钱袋" });
+		const editor = (screen.getByLabelText("Markdown 编辑器") as HTMLElement & { editor: Editor })
+			.editor;
+		const original = editor.getJSON();
+		let headingPosition = 0;
+		editor.state.doc.forEach((node, position) => {
+			if (node.type.name === "heading" && node.textContent === "钱袋") headingPosition = position;
+		});
+		vi.spyOn(editor.view, "posAtCoords").mockReturnValue({
+			pos: headingPosition + 1,
+			inside: headingPosition,
+		});
+		fireEvent.mouseMove(heading, { clientX: 0, clientY: 0 });
+		fireEvent.click(await screen.findByRole("button", { name: "块操作菜单" }));
+		expect(screen.queryByRole("button", { name: "生成视频" })).not.toBeInTheDocument();
+		expect(screen.queryByRole("button", { name: "选择音频" })).not.toBeInTheDocument();
+		fireEvent.click(await screen.findByRole("button", { name: /基于当前段落生成图片/ }));
+		expect(onGenerateSectionImage).toHaveBeenCalledTimes(1);
+		expect(onGenerateSectionImage).toHaveBeenCalledWith(
+			expect.objectContaining({
+				documentId: "section-image-menu",
+				blockId: "section_a",
+				headingText: "钱袋",
+				markdown: "## 钱袋\n\n栗褐软皮",
+			}),
+		);
+		expect(screen.queryByText("使用标题与正文作为提示词")).not.toBeInTheDocument();
+		expect(editor.getJSON()).toEqual(original);
+		expect(onChange).not.toHaveBeenCalled();
+	});
+
 	it("does not save externally loaded content or comment decorations", async () => {
 		const onChange = vi.fn();
 		const { rerender } = render(

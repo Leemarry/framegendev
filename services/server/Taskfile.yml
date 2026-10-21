@@ -20,10 +20,19 @@ tasks:
   build:mcp:
     cmds:
       - go build -o ../../bin/mediago-mcp ./cmd/mediago-mcp
-
   build:document-mcp:
     cmds:
       - go build -o ../../bin/mediago-document-mcp ./cmd/mediago-document-mcp
+
+  # dsh:build compiles the DeepSeek Harness ACP adapter. Put the produced binary
+  # where agent.bin_dir can resolve it (<bin_dir>/dsh/dsh-acp.exe with an
+  # agent.json beside it) or on PATH; see docs/dev/dsh-agent-backend.md.
+  dsh:build:
+    desc: Build the DeepSeek Harness ACP adapter (agent.id dsh)
+    cmds:
+      - go build -o ../../bin/dsh-acp/{{.DSH_EXE}} ./cmd/dsh-acp
+    vars:
+      DSH_EXE: '{{if eq OS "windows"}}dsh-acp.exe{{else}}dsh-acp{{end}}'
 
   fmt:
     cmds:

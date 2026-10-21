@@ -20,6 +20,7 @@ type ServerConfig struct {
 	GenerationCLIs []string          `yaml:"generation_clis"`
 	MediagoBaseURL string            `yaml:"mediago_base_url"`
 	Agent          AgentConfig       `yaml:"agent"`
+	DSH            DSHConfig         `yaml:"dsh"`
 	FFmpeg         FFmpegConfig      `yaml:"ffmpeg"`
 	Jimeng         JimengConfig      `yaml:"jimeng"`
 	LibTV          LocalCLIConfig    `yaml:"libtv"`
@@ -34,6 +35,13 @@ type ServerConfig struct {
 type AgentConfig struct {
 	ID     string `yaml:"id"`
 	BinDir string `yaml:"bin_dir"`
+}
+
+// DSHConfig contains the DeepSeek Harness launcher used by the dsh agent backend.
+type DSHConfig struct {
+	Path    string `yaml:"path"`
+	Profile string `yaml:"profile"`
+	Home    string `yaml:"home"`
 }
 
 // FFmpegConfig contains ffmpeg binary selection and vendored bin settings.

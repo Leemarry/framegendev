@@ -15,10 +15,10 @@ export default defineConfig({
 	plugins: [tailwindcss(), react()],
 	server: {
 		host: false,
-		port: process.env.PORT ? Number(process.env.PORT) : undefined,
+		port: process.env.PORT ? Number(process.env.PORT) : 5273,
 		proxy: {
 			"/api": {
-				target: process.env.VITE_API_PROXY_TARGET ?? "http://127.0.0.1:8080",
+				target: process.env.VITE_API_PROXY_TARGET ?? "http://127.0.0.1:8090",
 				changeOrigin: true,
 			},
 		},

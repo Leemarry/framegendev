@@ -410,6 +410,58 @@ func TestNewHandlerWiresFixedInstructionsIntoCodexProcessConfig(t *testing.T) {
 	assertRawJSONString(t, parsed, "developer_instructions", "MediaGo fixed instructions")
 }
 
+func TestNewHandlerWiresDSHProcessConfig(t *testing.T) {
+	workspaceDir := filepath.Join(t.TempDir(), "workspace")
+	runner := &processConfigCapturingRunner{}
+	handler := newIsolatedHandler(t,
+		fstest.MapFS{"index.html": {Data: []byte("<html>workspace</html>")}},
+		Config{
+			WorkspaceDir:            workspaceDir,
+			AgentID:                 "dsh",
+			DSHCommand:              `C:\tools\dsh.cmd`,
+			DSHProfile:              "headless",
+			DSHHome:                 `D:\dsh-home`,
+			PromptDelivery:          "native",
+			DisableGenerationWorker: true,
+			DisableWorkspaceWatcher: true,
+			agentRunner:             runner,
+			documentOperationRunner: fakeDocumentOperationRunner{},
+		},
+	)
+	closeTestHandler(t, handler)
+	if runner.processConfigProvider == nil {
+		t.Fatal("agent runner did not receive the ACP process config provider")
+	}
+
+	processConfig, err := runner.processConfigProvider.PrepareACPProcessConfig(context.Background(), serviceacp.ProcessConfigRequest{
+		AgentID:           "dsh",
+		WorkspaceDir:      workspaceDir,
+		FixedInstructions: "MediaGo fixed instructions",
+	})
+	if err != nil {
+		t.Fatalf("preparing dsh process config: %v", err)
+	}
+	// The adapter has no native instruction channel, so instructions must be inlined.
+	if processConfig.NativeInstructionsInjected {
+		t.Fatal("dsh process config must not claim native instruction injection")
+	}
+	if got := processConfig.Env["MEDIAGO_DSH_CLI"]; got != `C:\tools\dsh.cmd` {
+		t.Fatalf("MEDIAGO_DSH_CLI = %q, want the configured dsh path", got)
+	}
+	if got := processConfig.Env["MEDIAGO_DSH_PROFILE"]; got != "headless" {
+		t.Fatalf("MEDIAGO_DSH_PROFILE = %q, want headless", got)
+	}
+	if got := processConfig.Env["MEDIAGO_DSH_HOME"]; got != `D:\dsh-home` {
+		t.Fatalf("MEDIAGO_DSH_HOME = %q, want the configured home", got)
+	}
+}
+
+func TestDSHProcessEnvOmitsUnsetValues(t *testing.T) {
+	if env := dshProcessEnv(Config{}); len(env) != 0 {
+		t.Fatalf("env = %#v, want empty when nothing is configured", env)
+	}
+}
+
 type processConfigCapturingRunner struct {
 	fakeAgentRunner
 	processConfigProvider serviceacp.ProcessConfigProvider

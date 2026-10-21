@@ -169,7 +169,7 @@
 		width: 64px !important;
 	}
 	.project-workspace-shell .project-writing-page {
-		padding: 16px;
+		padding: 16px 16px 16px 48px;
 	}
 	.project-workspace-shell .native-sidebar-panel {
 		position: absolute;

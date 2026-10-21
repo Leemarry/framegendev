@@ -165,23 +165,6 @@ export const CodexAccessPanel: React.FC<{ embedded?: boolean }> = ({ embedded = 
 
 	return (
 		<div className="space-y-3">
-			<div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-card p-3">
-				<div>
-					<p className="text-sm font-medium">本地 Codex</p>
-					<p className="text-xs text-muted-foreground">
-						导入本机中转配置或 ChatGPT
-						登录凭据，在项目独立目录运行。本机配置更改后，请重新接入；也可直接编辑下方中转。
-					</p>
-				</div>
-				<Button
-					variant="outline"
-					size="sm"
-					disabled={!!busy || isLoading}
-					onClick={() => void connectLocal()}
-				>
-					{busy === "local" ? "正在接入…" : "接入本地 Codex"}
-				</Button>
-			</div>
 			<CodexRelayPanel
 				embedded={embedded}
 				title="Codex 接入"
@@ -198,6 +181,25 @@ export const CodexAccessPanel: React.FC<{ embedded?: boolean }> = ({ embedded = 
 					onSwitchAccount: () => void startLogin(true),
 				}}
 			/>
+			<div className="rounded-lg border border-border bg-card p-4">
+				<div className="flex flex-wrap items-center justify-between gap-3">
+					<div className="min-w-0">
+						<p className="text-sm font-medium text-foreground">本机 Codex 配置</p>
+						<p className="mt-1 text-xs leading-5 text-muted-foreground">
+							一键导入本机已有的 Codex
+							配置，在项目独立目录里运行。本机配置改动后需重新接入；也可以直接编辑上方中转。
+						</p>
+					</div>
+					<Button
+						variant="outline"
+						size="sm"
+						disabled={!!busy || isLoading}
+						onClick={() => void connectLocal()}
+					>
+						{busy === "local" ? "正在接入…" : "接入本地 Codex"}
+					</Button>
+				</div>
+			</div>
 		</div>
 	);
 };

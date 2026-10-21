@@ -155,9 +155,9 @@
 | documents | 批注 | 结构：`WritingWorkspace-D5-aetNc.js` 的 `comments.*`；正文/悬空与交给 Agent 同行，正文批注 `overflow-hidden` 按锚点布局；可见：用户提供 0.1.17 截图 | `CommentsGutter` 顶部分类/提交、宽批注区与正文同底色、卡片随锚点滚动，批注区滚轮驱动正文；按完整可见文本匹配跨格式/跨段引用，真正删除的引用保留悬空；`WritingEditor` 在编辑器句柄更新时重新注册，点击批注选中全文引用；本地浏览器：现有 6 条显示正文 4/悬空 2，滚动 180px 两侧同移，点击选区及打开 Drami 保留 documentId 已验证；截图 `.cache/parity/drami-dock-review/comments-layout-fixed.png`、`comments-selection-fixed.png`；相关 35 测试及 lint/format/build 通过 | 官方拖动调整栏宽、密集批注折叠仍未实现；未重新运行官方实例验证 | S | 🟡 |
 | documents | 正文内查找 | 文档搜索：`搜索正文`、上一个/下一个匹配、第 {{position}} 个匹配共 {{total}} 个、没有匹配结果、Escape 关闭 | 无 | 缺正文内查找栏与快捷键 | S | ❌ |
 | documents | 全局文档搜索 | `search.*`：搜索{{scope}}文档、所有项目/当前项目、最近文档/最近更新、标题匹配/正文匹配、找到 {{count}} 个匹配、部分项目文档加载失败 | 无（⌘K 只搜项目） | 缺文档搜索对话框 + 后端按标题/正文检索 | M | ❌ |
-| documents | 资源预览栏 | `resourcePreview`：批量操作、`「{{title}}」还没有可生成的资源`、打开项目后预览文档生成的资源、调整资源预览宽度 | `StoryboardTimelinePanel.tsx:91` 分镜资源栏 + `ProjectAssetPreviewPane` | 缺批次操作按钮组、空态文案、拖拽调宽 | S | 🟡 |
+| documents | 资源预览栏 | `resourcePreview`：批量操作、`「{{title}}」还没有可生成的资源`、打开项目后预览文档生成的资源、调整资源预览宽度 | 分镜栏保留；角色/场景/道具新增图片结果栏，保持现有项目 UI，直接在正文格式工具栏追加全选/批量生成（无需先开资源栏），预览支持候选/主图/重生成与段落关联线，见 [资源模型](DOCUMENT-RESOURCE-MODEL.md#2026-10-21文档-h2-批量图片-p0-与原型接线) | 仍缺拖拽调宽；真实供应商出图未实测 | S | 🟡 |
 | documents | 分镜同步轨道 | `tracks`：画面/旁白/字幕/音乐/素材 + 各自空态；`groupCount:{{count}} 个组 · {{duration}}`；折叠/展开分镜同步面板 | `StoryboardTimelinePanel.tsx:41-62` 5 轨齐全，空态文案与官方一致 | 音乐轨道标签写"背景音乐"，官方为"音乐"；缺分组计数与折叠按钮 | S | 🟡 |
-| documents | 区块生成入口 | `章节音频`/`章节视频`；audio/video 生成弹窗的 `source`：文章语音 / 文章视频 / 文章生成 / 文章文本 | `DocumentSectionGenerator.tsx` + `GenerationModalShell.tsx` | 核对四种 source 文案与弹窗标题 | S | 🟡 |
+| documents | 区块生成入口 | `章节音频`/`章节视频`；audio/video 生成弹窗的 `source`：文章语音 / 文章视频 / 文章生成 / 文章文本 | `DocumentSectionGenerator.tsx` + `GenerationModalShell.tsx`；按用户要求，H2 图片菜单仅角色／场景／道具显示，剧本／分镜／资料隐藏，见 [类别接线](DOCUMENT-RESOURCE-MODEL.md#2026-10-21h2-图片菜单按文档类别开放) | 核对四种 source 文案与弹窗标题 | S | 🟡 |
 | documents | 目录模式操作 | `directory.actions`：变更类型/新建子文件夹/重命名/删除/在文件管理器中展示；删除文件夹时子项上移；删除含 {{count}} 篇子文档需二次确认 | `lib/folder-actions.ts`、`lib/categories.ts`、侧栏目录模式 | 缺"变更类型"、删除文件夹"子项上移至上一级"提示文案 | S | 🟡 |
 | documents | @提及与章节生成 | `document-mention` / `mention-resolver` / `mention-section-*` chunk | `lib/mention-suggestion.ts`、`lib/mention-resolver.ts`、`MentionSectionCreateDialog`、`MentionSectionTargetDialog` 全部已有 | 无 | - | ✅ |
 | documents | 保存队列与冲突 | `window.saveConflict`、`window.saveFailed` | `DocumentStateSync`、`DocumentConflictNotice`、`stores/document-save-queue.ts`；冲突/恢复提示已移入正文顶部正常布局，不再与底部 Drami 重叠，浏览器 2040/960 宽核对；恢复读取显示实际 HTTP 错误与加载状态，超时保留原稿并允许重试；补齐恢复生命周期：安全载入后标记来源快照已处理；正文、元数据和既有评论已被保存的旧稿自动归档；可手动保留当前正文并归档旧稿，原副本保留，新修改仍提示；恢复/保存/仓储 60 条测试及 lint/format/build 通过；浏览器两窗口和再次刷新均无旧稿提示，证据 `.cache/parity/drami-dock-review/recovery-lifecycle-fixed.png` | 无 | - | ✅ |
@@ -217,7 +217,7 @@
 | generation | 提示词操作 | `moreActions`：`copyPrompt`、`documentation`模型文档、`importPrompt`（覆盖并导入/替换当前编辑器提示词/禁用/无提示词/已一致/标题） | `PromptEditor` + `PromptOptimizeControl` | 缺"导入提示词（覆盖确认）"与"模型文档"链接 | S | 🟡 |
 | generation | 生成设置表单 | `GenerationSettingsForm` + 模型/版本/供应商、`modelPicker`：ComfyUI 实例 / ComfyUI 工作流 / HyperFrames 模板 | `GenerationSettingsForm.tsx`(28KB) + `useGenerationSettingsForm.ts`(30KB) + `GenerationModelRoutePicker` | 缺 comfyInstance / comfyWorkflow / hyperFramesTemplate 三类选择器 | M | 🟡 |
 | generation | 生成预设 | `modelPreset:生成预设`、`unavailableModel`、`chooseModel:选择预设模型`、`clearPreset`、`presetNotConfigured`、`optionalPreset`、`catalogError` | 无（`apps/workspace/src` 搜不到"生成预设"） | 加预设选择器与不可用提示 | M | ❌ |
-| generation | 文档资源批量生成 | `documentResources`：`batchGenerate:批量生成`、全选/清空、按类型空态、卡片主图与预览 nth、状态 pending/failed/completed | 无 | 文档资源面板批量生成（与 episode 分镜联动） | L | ❌ |
+| generation | 文档资源批量生成 | `documentResources`：`batchGenerate:批量生成`、全选/清空、按类型空态、卡片主图与预览 nth、状态 pending/failed/completed | 已接 H2 图片 P0：正文勾选、记忆设置直接提交、分页版本、主图、部分失败与超时保护，见 [资源模型](DOCUMENT-RESOURCE-MODEL.md#2026-10-21文档-h2-批量图片-p0-与原型接线) | H3、持久 run、定稿锁及 episode/视频自动化未接；真实供应商待验 | L | 🟡 |
 | generation | 截帧 | `frameCapture`（同 episode） | 无 | 与 episode 共用同一个截帧组件 | M | ❌ |
 | generation | 生成预估 | `POST /generation/estimate` | 无（`routes.go` 无 estimate） | 后端加接口；积分预估部分 🅿 | S | 🅿 |
 
@@ -247,13 +247,15 @@
 | agent | 技能包 Slash 菜单 | `skillMenu.authoringTitle:技能包内容`，kind 有 工作流/提示词/Skill，source 有 自定义/包内，还有"已覆盖" | `AgentSkillSlashMenu.tsx` 只列 Skill | 全局模式下列出技能包 authoring 内容（flow/prompt/skill）并加来源与覆盖标签 | M | 🟡 |
 | agent | 附件上传 | `POST …/sessions/:id/attachments`（multipart、`X-Upload-ID`、进度）、`…/attachments/:aid/import` | `AgentChat.tsx:236,478` 直接写项目资料，无项目时报错"请先进入项目" | 改会话级附件上传（带进度），全局会话也能用 | M | 🟡 |
 | agent | A2UI 交互决策 | `POST …/sessions/:id/interactions/:iid/decision {runId,actionId,values}` | `lib/a2ui-actions.ts` 存在 | 核对调用的端点是否是 interactions | S | 🟡 |
-| agent | Drami 吉祥物与动效 | `agent-core-mascot-face/eye`、`data-agent-core-motion-layer=pose/ambient`；姿态 idle/thinking/working/waiting/success/error，标题栏 size-6、折叠态 size-16、空态 | `DramiMascot` 可复用 SVG，标题栏 24px/胶囊 64px/空态 40px；渐变双眼、运行态脉动遵守 reduced-motion | 六种官方姿态与动效控制器待实现 | L | 🟡 |
-| agent | 设置「Drami 动效」页 | `AgentCoreMotionPanel`：自动播放开关、上一个/下一个状态、状态序列、三档生产尺寸 | `settings-navigation.ts:63-66` 是占位"尚未实现" | 实现预览面板，复用吉祥物组件 | M | ❌ |
+| agent | Drami 吉祥物与动效 | `agent-core-mascot-face/eye`、`data-agent-core-motion-layer=pose/ambient`；姿态 idle/thinking/working/waiting/success/error，标题栏 size-6、折叠态 size-16、空态 | `domains/agent/pets/`：声明式宠物包（art + 六姿态 themes/motion）+ 帧引擎 `motion.ts` + 校验注册表；内置 Nomi（触须）与 Kiki（狐狸尾耳）两只，`DramiMascot` 按 `data-drami-pet/pose/motion` 输出 pose+ambient 两层，rAF 逐帧插值、reduced-motion 与页面隐藏停静止帧；姿态由 `useDramiPose()` 从会话状态投影（运行=执行、待授权=等待、闲置=静候，完成/异常 6s 后回落）并接入标题栏、折叠胶囊、空态 | 完成/异常停留时长与官方实测未逐帧比对；导入宠物的造型上限受宠物包 schema 约束（见 docs/dev/drami-pet-motion.md） | L | 🟡 |
+| agent | 设置「Drami 动效」页 | `AgentCoreMotionPanel`：自动播放开关、上一个/下一个状态、状态序列、三档生产尺寸 | `domains/settings/components/DramiMotionPanel.tsx` 已实现（详见 settings 行「Drami 动效」）；`settings-navigation.ts` 不再列为待开发 | 无 | - | ✅ |
 | agent | 设置「Agent 扩展/工具」 | `AgentExtensionsPanel` 内嵌 xterm + `AgentToolsPanel`（ffmpeg 等命令工具可用性、转写 installNote、`/settings/transcription`） | `settings-navigation.ts:51` 只有标题 | 实现工具列表与可用性检测；xterm 可复用 `timeline/XtermView.tsx` | M | ❌ |
 | agent | 调试「System Prompts」 | `SystemPrompts-*.js` + 独立 bootstrap；路径 `/debug/system-prompts`，只允许 localhost/127.x；按 scope(global/project) 过滤，展示规则数/条件/channel/bytes/digest/content | 无 | 加调试页 + 后端报告接口 | M | ❌ |
 | agent | 飞书来源会话 | `sessions.feishu:飞书` | 无 | 只加标签，🅿 | S | 🅿 |
 
 **已对齐**：ACP 时间线、工具卡、计划（livePlan）、权限请求卡、stateSync 恢复文案、会话状态文案、selection 卡、文档工具审批、SSE events（带 after 断点续传）、cancel/status、模型二级菜单。
+
+**超出官方的扩展：本地 DeepSeek Harness 后端**（官方只有 codex / opencode）。`internal/service/dshacp` + `cmd/dsh-acp` 把 DSH headless CLI 包成 ACP agent，设置页「模型接入 → Agent 后端」可直接切换（`POST /agent/backends/active`，选择持久化到 app 设置）。10/21 已在 8090 真实服务上跑通整条链路：切到 `dsh` → 建会话 → 发中文消息 → 中文原样回「测试通过吗」。模型菜单也已拉通：`GET …/agent/runtime-config` 返回 profile 里的 3 个模型，选中后经 `--patch`（provider+model）落到 DSH，实测切到 `deepseek-v4-flash` 正常出结果；文件引用同样可用，给绝对路径 DSH 会调工具读回内容。仍缺：画布 MCP 未桥接（DSH 拿不到画布工具）、无交互式权限确认、未 vendored 需本机安装、不支持换 provider。方案、踩坑与缺口见 [DeepSeek Harness 作为 ACP agent 后端接入](../dev/dsh-agent-backend.md)。
 
 **官方有、我们没有的接口**（`routes.go` 的 agent 路由只挂在 `projectRoutes` 下）：
 
@@ -296,7 +298,7 @@ Tab 从 URL `?tab=` 读取并经 `Hf` 归一化：`runtime` → `local-models`�
 | settings | ↳ 技能 | 汇总卡（总数/可用/需处理/未确认）、状态与来源筛选、详情抽屉 | `CodexSkillsPanel.tsx` | 基本对齐，核对汇总卡文案 | S | 🟡 |
 | settings | 飞书 Agent | `FeishuPanel` + `FeishuRuntimeFields`：扫码建机器人（二维码倒计时、替换）、手动填凭据、允许的 Open ID、启用开关、连接状态（检查配置/重新连接/待发送/失败计数）、专用模型与思考强度；`/settings/feishu`、`/status`、`/check`、`/reconnect`、`/chats`、`/onboarding`、`/onboarding/:id/poll` | 占位 | 页面结构照官方搭好，🅿 | M | 🅿 |
 | settings | 技能包 | `PromptPacksPanel`：技能/提示词/工作流三个目录、搜索、按来源/分类/状态/所属技能包筛选；只读 Quick Look（上一个/下一个，工作流显示画布预览，受保护内容只显示索引）；顶部导入 + 技能包管理 | `pages/Debug.tsx` 的 `prompt-packs` 调试 tab + `debug/PromptPackWorkspace.tsx`（编辑器形态） | 缺官方目录 + Quick Look 视图；编辑器退到"技能包管理"入口后 | L | 🟡 |
-| settings | Drami 动效 | `AgentCoreMotionPanel`：姿态预览（静候/思考/执行/等待/完成/异常）、自动轮播、三档尺寸 | 占位 | 纯前端动效页（与 agent 吉祥物同一组件） | M | ❌ |
+| settings | Drami 动效 | `AgentCoreMotionPanel`：姿态预览（静候/思考/执行/等待/完成/异常）、自动轮播（5.2s，页面隐藏时暂停）、上一个/下一个、三档尺寸 24/40/64px | `domains/settings/components/DramiMotionPanel.tsx` 按官方结构实现，`settings-navigation.ts` 去掉占位、`pages/Settings.tsx` 渲染；另加电子小宠物选择（主使用/内置/导入）与宠物包导入校验 | 官方页面没有宠物选择与导入，为本次用户需求新增；未与官方实例逐像素比对 | M | 🟡 |
 | settings | 本地 ComfyUI | `ComfyUIRuntimePanel`：下载源码安装；模型目录与工作流目录可打开/重新扫描；工作流分视频/图片，状态有可用于 Drama/未发布/发布无效 | 占位 | 依赖 Runtime；先搭结构 | L | 🚧 |
 | settings | 云端 ComfyUI | `CloudComfyUIPanel`：实例连接增删/启用/测试、桥接器版本检测、已发布工作流列表；`/settings/generation/comfyui/connections`、`.../bridge/prepare` | 占位 | 前后端都要新建 | L | ❌ |
 | settings | MG 动画 | `HyperFramesRuntimePanel`：我的模板（新建/导入/预览/删除，Blank 与 Warm Grain）、官方技能安装与更新 | 占位 | 依赖 Runtime；先做结构 | L | 🚧 |

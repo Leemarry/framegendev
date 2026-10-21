@@ -1,3 +1,4 @@
+import { documentCategoryDescriptorMap } from "@/domains/documents/lib/categories";
 import { FileClock, MessageSquare, PanelRight } from "lucide-react";
 import { useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
@@ -60,7 +61,8 @@ export const DocumentHeaderActions = ({ projectId }: { projectId: string }) => {
 			>
 				<MessageSquare />
 			</button>
-			{activeDocument.category === "storyboard" &&
+			{activeDocument.category &&
+			documentCategoryDescriptorMap[activeDocument.category]?.resourcePanel &&
 			params.get("projectId") === projectId &&
 			params.get("documentId") === activeDocument.id ? (
 				<button

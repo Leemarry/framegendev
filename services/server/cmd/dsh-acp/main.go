@@ -1,0 +1,58 @@
+// Command dsh-acp exposes the DeepSeek Harness headless CLI as an ACP agent.
+//
+// It is spawned by the MediaGo Drama server the same way codex-acp is, and
+// translates ACP session/prompt requests into `dsh --profile headless --json`
+// runs. See docs/dev/dsh-agent-backend.md.
+//
+// Configuration comes from MEDIAGO_DSH_* variables, deliberately different from
+// DSH's own DSH_* variables: this process often runs inside a DSH session, and
+// inheriting DSH_PROFILE would otherwise pick up the parent harness's profile.
+package main
+
+import (
+	"fmt"
+	"os"
+	"os/exec"
+	"strings"
+
+	acp "github.com/coder/acp-go-sdk"
+
+	"github.com/mediago-dev/mediago-drama/services/server/internal/service/dshacp"
+)
+
+const (
+	cliEnv     = "MEDIAGO_DSH_CLI"
+	profileEnv = "MEDIAGO_DSH_PROFILE"
+	homeEnv    = "MEDIAGO_DSH_HOME"
+)
+
+func main() {
+	runner := &dshacp.CLIRunner{
+		Command: dshCommand(),
+		Profile: strings.TrimSpace(os.Getenv(profileEnv)),
+		Home:    strings.TrimSpace(os.Getenv(homeEnv)),
+		Stderr:  os.Stderr,
+	}
+	if runner.Command == "" {
+		fmt.Fprintf(os.Stderr, "dsh-acp: %s is empty and no dsh launcher was found on PATH\n", cliEnv)
+		os.Exit(1)
+	}
+
+	agent := dshacp.NewAgent(runner)
+	connection := acp.NewAgentSideConnection(agent, os.Stdout, os.Stdin)
+	agent.SetAgentConnection(connection)
+	<-connection.Done()
+}
+
+// dshCommand resolves the DSH launcher, preferring the configured path over PATH.
+func dshCommand() string {
+	if value := strings.TrimSpace(os.Getenv(cliEnv)); value != "" {
+		return value
+	}
+	for _, name := range []string{"dsh.cmd", "dsh.exe", "dsh"} {
+		if path, err := exec.LookPath(name); err == nil {
+			return path
+		}
+	}
+	return ""
+}

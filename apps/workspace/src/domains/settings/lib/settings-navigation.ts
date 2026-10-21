@@ -59,12 +59,6 @@ export const pendingSettingsPages = {
 		task: "TASK-110",
 		description: "飞书连接、凭据验证和消息服务尚未接入。当前不会向外部发送消息。",
 	},
-	"drami-motion": {
-		title: "Drami 动效",
-		status: "待开发",
-		task: "TASK-130",
-		description: "全局 Drami 助手与动效控制尚未实现。项目内已有 Agent 会话保持原有工作流。",
-	},
 } as const;
 
 export type PendingSettingsTab = keyof typeof pendingSettingsPages;

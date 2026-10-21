@@ -221,6 +221,13 @@ export const getAgentBackends = async () => {
 	return response.data;
 };
 
+export const setActiveAgentBackend = async (id: string) => {
+	const response = await httpClient.post<AgentBackendsPayload>(`${agentBackendsKey}/active`, {
+		id,
+	});
+	return response.data;
+};
+
 export const agentRuntimeConfigKey = (projectId?: string | null) =>
 	projectAgentPath(projectId, "/runtime-config");
 

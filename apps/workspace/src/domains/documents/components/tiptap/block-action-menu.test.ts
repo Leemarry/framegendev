@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { BlockRange } from "./types";
-import { supportsBlockMediaActions } from "./block-action-menu-visibility";
+import { supportsBlockImageGeneration } from "./block-action-menu-visibility";
 
 const blockRange = (nodeType: string, headingLevel?: number): BlockRange => ({
 	from: 0,
@@ -11,11 +11,11 @@ const blockRange = (nodeType: string, headingLevel?: number): BlockRange => ({
 	to: 4,
 });
 
-describe("supportsBlockMediaActions", () => {
-	it("only enables media actions for h2 blocks", () => {
-		expect(supportsBlockMediaActions(blockRange("heading", 2))).toBe(true);
-		expect(supportsBlockMediaActions(blockRange("heading", 1))).toBe(false);
-		expect(supportsBlockMediaActions(blockRange("heading", 3))).toBe(false);
-		expect(supportsBlockMediaActions(blockRange("paragraph"))).toBe(false);
+describe("supportsBlockImageGeneration", () => {
+	it("only enables section image generation for h2 blocks", () => {
+		expect(supportsBlockImageGeneration(blockRange("heading", 2))).toBe(true);
+		expect(supportsBlockImageGeneration(blockRange("heading", 1))).toBe(false);
+		expect(supportsBlockImageGeneration(blockRange("heading", 3))).toBe(false);
+		expect(supportsBlockImageGeneration(blockRange("paragraph"))).toBe(false);
 	});
 });

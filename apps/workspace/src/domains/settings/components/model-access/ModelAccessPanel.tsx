@@ -5,6 +5,7 @@ import type { APIKeyProvider } from "@/domains/settings/api/settings";
 import { agentBackendsKey, getAgentBackends } from "@/domains/agent/api/agent";
 import { SettingsPanelLayout } from "@/domains/settings/components/SettingsPanelLayout";
 import { CodexAccessPanel } from "@/domains/settings/components/CodexAccessPanel";
+import { AgentBackendSection } from "./AgentBackendSection";
 import { ProviderCard } from "./ProviderCard";
 import { CustomProvidersSection } from "./CustomProvidersSection";
 import { useState } from "react";
@@ -97,51 +98,64 @@ export const ModelAccessPanel: React.FC = () => {
 				</div>
 			) : null}
 
+			{/* 0. Agent 后端：决定下面哪些接入方式可用 */}
+			<AgentBackendSection />
+
 			{/* 1. Codex 接入（仅 Codex 后端启用） */}
 			{isCodexBackend ? <CodexAccessPanel embedded /> : null}
 
-			{/* 2. 会员 CLI 接入 */}
-			{groups.cli.length > 0 ? (
-				<ProviderSection
-					testid="cli-access-section"
-					title="会员 CLI 接入"
-					description="使用本地 CLI 登录或配置对应 Access Key 接入。"
+			{/* 2. 其余接入方式：与 Agent 后端无关的模型凭据，收进一组，避免和上面同级堆叠 */}
+			<div className="space-y-8 border-t border-border pt-6">
+				<div className="min-w-0">
+					<h3 className="text-sm font-semibold text-foreground">其他接入方式</h3>
+					<p className="mt-1 text-xs leading-5 text-muted-foreground">
+						与上方 Agent 后端相互独立：这里配置的是模型凭据，供生成任务与文本调用使用。
+					</p>
+				</div>
+
+				{/* 2.1 会员 CLI 接入 */}
+				{groups.cli.length > 0 ? (
+					<ProviderSection
+						testid="cli-access-section"
+						title="会员 CLI 接入"
+						description="使用本地 CLI 登录或配置对应 Access Key 接入。"
+					>
+						<ProviderCardsGrid>{groups.cli.map(renderCard)}</ProviderCardsGrid>
+					</ProviderSection>
+				) : null}
+
+				{/* 2.2 官方 API 接入 */}
+				{officialProviders.length > 0 ? (
+					<ProviderSection
+						testid="official-api-section"
+						title="官方 API 接入"
+						description="直接接入模型官方服务，使用对应官方平台的 API Key 和额度。"
+					>
+						<ProviderCardsGrid>{officialProviders.map(renderCard)}</ProviderCardsGrid>
+					</ProviderSection>
+				) : null}
+
+				{/* 2.3 聚合平台接入：内置聚合平台 + 用户按 URL/Key 添加的聚合供应商 */}
+				<CustomProvidersSection
+					mode="aggregate"
+					title="聚合平台接入"
+					description="通过聚合平台使用模型。填 Base URL 与 API Key 即可，模型清单自动获取。"
+					testid="aggregator-section"
+					addLabel="添加聚合供应商"
 				>
-					<ProviderCardsGrid>{groups.cli.map(renderCard)}</ProviderCardsGrid>
-				</ProviderSection>
-			) : null}
+					{groups.mediago ? renderCard(groups.mediago) : null}
+					{groups.aggregator.map(renderCard)}
+				</CustomProvidersSection>
 
-			{/* 3. 官方 API 接入 */}
-			{officialProviders.length > 0 ? (
-				<ProviderSection
-					testid="official-api-section"
-					title="官方 API 接入"
-					description="直接接入模型官方服务，使用对应官方平台的 API Key 和额度。"
-				>
-					<ProviderCardsGrid>{officialProviders.map(renderCard)}</ProviderCardsGrid>
-				</ProviderSection>
-			) : null}
-
-			{/* 4. 聚合平台接入：内置聚合平台 + 用户按 URL/Key 添加的聚合供应商 */}
-			<CustomProvidersSection
-				mode="aggregate"
-				title="聚合平台接入"
-				description="通过聚合平台使用模型。填 Base URL 与 API Key 即可，模型清单自动获取。"
-				testid="aggregator-section"
-				addLabel="添加聚合供应商"
-			>
-				{groups.mediago ? renderCard(groups.mediago) : null}
-				{groups.aggregator.map(renderCard)}
-			</CustomProvidersSection>
-
-			{/* 5. 自定义供应商：逐个模型声明协议与能力 */}
-			<CustomProvidersSection
-				mode="custom"
-				title="自定义供应商"
-				description="逐个模型声明协议与能力，适合协议混杂或需要精确控制的自建网关。"
-				testid="custom-providers-section"
-				addLabel="添加自定义供应商"
-			/>
+				{/* 2.4 自定义供应商：逐个模型声明协议与能力 */}
+				<CustomProvidersSection
+					mode="custom"
+					title="自定义供应商"
+					description="逐个模型声明协议与能力，适合协议混杂或需要精确控制的自建网关。"
+					testid="custom-providers-section"
+					addLabel="添加自定义供应商"
+				/>
+			</div>
 
 			{/* 通用 API Key / Access Key 配置弹窗 */}
 			{advancedProvider ? (

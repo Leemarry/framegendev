@@ -1,4 +1,4 @@
 import type { BlockRange } from "./types";
 
-export const supportsBlockMediaActions = (range: BlockRange): boolean =>
+export const supportsBlockImageGeneration = (range: BlockRange): boolean =>
 	range.nodeType === "heading" && range.headingLevel === 2;

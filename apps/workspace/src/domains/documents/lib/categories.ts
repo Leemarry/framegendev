@@ -20,15 +20,44 @@ export interface DocumentCategoryDescriptor {
 	label: string;
 	icon: LucideIcon;
 	colorVar: string;
+	resourcePanel?: "catalog" | "sequence";
+	guidance?: string;
 }
 
 // The array order is the intentional overview section order.
 export const documentCategoryDescriptors: readonly DocumentCategoryDescriptor[] = [
 	{ key: "screenplay", label: "剧本", icon: ScrollText, colorVar: "--doc-category-screenplay" },
-	{ key: "character", label: "角色", icon: UserRound, colorVar: "--doc-category-character" },
-	{ key: "scene", label: "场景", icon: Clapperboard, colorVar: "--doc-category-scene" },
-	{ key: "prop", label: "道具", icon: Package, colorVar: "--doc-category-prop" },
-	{ key: "storyboard", label: "分镜", icon: Film, colorVar: "--doc-category-storyboard" },
+	{
+		key: "character",
+		resourcePanel: "catalog",
+		guidance: "写清年龄、体型、五官、发型、服装与辨识特征，一次描述一个视图。",
+		label: "角色",
+		icon: UserRound,
+		colorVar: "--doc-category-character",
+	},
+	{
+		key: "scene",
+		resourcePanel: "catalog",
+		guidance: "写清空间布局、时代、光线、气氛与固定地标，一次描述一个视角。",
+		label: "场景",
+		icon: Clapperboard,
+		colorVar: "--doc-category-scene",
+	},
+	{
+		key: "prop",
+		resourcePanel: "catalog",
+		guidance: "写清形状、尺寸、材质、纹理与使用痕迹，一次描述一个视角。",
+		label: "道具",
+		icon: Package,
+		colorVar: "--doc-category-prop",
+	},
+	{
+		key: "storyboard",
+		resourcePanel: "sequence",
+		label: "分镜",
+		icon: Film,
+		colorVar: "--doc-category-storyboard",
+	},
 	{
 		key: referenceDocumentCategory,
 		label: "资料",
