@@ -28,6 +28,9 @@ type Agent struct {
 // sessionState holds the per-ACP-session bookkeeping.
 type sessionState struct {
 	cwd string
+	// mcpServers is the client-provided MCP mount for this session. It is set
+	// once at session creation and only read afterwards, so it needs no lock.
+	mcpServers []acp.McpServer
 
 	mu           sync.Mutex
 	dshSessionID string
@@ -46,11 +49,19 @@ func (agent *Agent) SetAgentConnection(conn *acp.AgentSideConnection) {
 }
 
 // Initialize negotiates ACP capabilities; prompts are text-only.
+//
+// McpCapabilities.Http must be advertised: ACP only lets the client send
+// McpServer::Http entries when the agent declares support, and MediaGo Drama
+// publishes both its document and generation servers over HTTP whenever a bridge
+// token exists. Stdio needs no advertisement (every agent supports it).
 func (agent *Agent) Initialize(context.Context, acp.InitializeRequest) (acp.InitializeResponse, error) {
 	return acp.InitializeResponse{
 		ProtocolVersion: acp.ProtocolVersionNumber,
 		AgentCapabilities: acp.AgentCapabilities{
 			LoadSession: false,
+			McpCapabilities: acp.McpCapabilities{
+				Http: true,
+			},
 			PromptCapabilities: acp.PromptCapabilities{
 				EmbeddedContext: false,
 			},
@@ -58,8 +69,13 @@ func (agent *Agent) Initialize(context.Context, acp.InitializeRequest) (acp.Init
 	}, nil
 }
 
-// NewSession records the workspace directory for a new conversation and
-// advertises the profile's models so the client can show a model picker.
+// NewSession records the workspace directory and the client-provided MCP servers
+// for a new conversation, then advertises the profile's models so the client can
+// show a model picker.
+//
+// The MCP servers are the whole reason this backend can use MediaGo Drama's
+// document and generation tools: DSH has no ACP-native MCP channel, so they are
+// re-mounted as dsh-mcp-client profile entries on every turn.
 func (agent *Agent) NewSession(ctx context.Context, params acp.NewSessionRequest) (acp.NewSessionResponse, error) {
 	cwd := strings.TrimSpace(params.Cwd)
 	if cwd == "" {
@@ -67,7 +83,7 @@ func (agent *Agent) NewSession(ctx context.Context, params acp.NewSessionRequest
 	}
 	sessionID := acp.SessionId("dsh-" + randomID())
 	agent.mu.Lock()
-	agent.sessions[sessionID] = &sessionState{cwd: cwd}
+	agent.sessions[sessionID] = &sessionState{cwd: cwd, mcpServers: params.McpServers}
 	agent.mu.Unlock()
 	return acp.NewSessionResponse{
 		SessionId:     sessionID,
@@ -97,6 +113,7 @@ func (agent *Agent) Prompt(ctx context.Context, params acp.PromptRequest) (acp.P
 		SessionID:     state.sessionID(),
 		Model:         state.selectedModel(),
 		ModelProvider: agent.modelProvider(ctx),
+		MCPServers:    state.mcpServers,
 	}, func(event Event) error {
 		if event.Type == EventTypeSession && strings.TrimSpace(event.SessionID) != "" {
 			state.setSessionID(event.SessionID)

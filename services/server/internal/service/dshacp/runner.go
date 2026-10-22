@@ -30,6 +30,9 @@ type RunRequest struct {
 	// ModelProvider is the provider the profile pairs with Model. The DSH
 	// plugin schema requires it alongside the model id.
 	ModelProvider string
+	// MCPServers are the client-provided MCP servers for this session. They are
+	// re-mounted through a second --patch overlay of dsh-mcp-client entries.
+	MCPServers []acp.McpServer
 }
 
 // EventHandler receives parsed DSH events in order.
@@ -104,6 +107,16 @@ func (runner *CLIRunner) runOnce(ctx context.Context, request RunRequest, handle
 	defer cleanupPatch()
 	if patchPath != "" {
 		args = append(args, "--patch", patchPath)
+	}
+	// The MCP overlay is a second patch layer: dsh applies --patch in order, and
+	// the MCP entries are independent of the model override.
+	mcpPatchPath, cleanupMCPPatch, err := writeMCPPatch(request.MCPServers)
+	if err != nil {
+		return RunOutcome{}, err
+	}
+	defer cleanupMCPPatch()
+	if mcpPatchPath != "" {
+		args = append(args, "--patch", mcpPatchPath)
 	}
 	args = append(args, "--json")
 	if sessionID := strings.TrimSpace(request.SessionID); sessionID != "" {

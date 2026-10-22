@@ -222,14 +222,34 @@ dsh:
 
 ## 已知缺口（接入但不隐瞒）
 
-1. **画布 MCP 工具未打通**。产品通过 ACP `session/new` 的 `mcpServers` 下发画布/文档 MCP
-   （`internal/service/acp/acp_mcp.go`，HTTP + bridge token；该字段在协议里必填，适配器收到后
-   当前忽略）。DSH 的 MCP 能力由 profile 内 `@deepseek-ai/dsh-mcp-resources` 插件决定，
-   **尚未验证**能否用 `--patch` 覆盖层挂载外部 MCP 服务器。也就是说：DSH 后端能对话、能读写
-   工作区文件、能跑命令，但**暂时不能直接操作画布工具**。
+1. ~~**画布 MCP 工具未打通**~~ **2026-10-21 已解决**。原先适配器忽略 `session/new` 的
+   `mcpServers`，且 `Initialize` 未声明 `mcpCapabilities.http`（ACP 规定：agent 不声明，客户端
+   就不会下发 HTTP 类 server），所以 DSH 后端拿不到文档/生成工具，`load_skill`、
+   `generate_media`、`ask_user_form` 全部缺失，`document-automation` 也无法装载。
+
+   现在的做法：
+   - `Initialize` 声明 `McpCapabilities{Http: true}`（stdio 无需声明，协议层所有 agent 都支持）。
+   - `sessionState` 记住 `params.McpServers`，每轮经 `RunRequest.MCPServers` 传下去。
+   - `internal/service/dshacp/mcp_patch.go` 把它们翻译成 `@deepseek-ai/dsh-mcp-client` 的
+     profile 条目，写成临时 YAML，用第二个 `--patch` 覆盖层挂载。
+   - 工具以 `mcp__<serverName>__<tool>` 出现，例如 `mcp__mediago_drama__load_skill`、
+     `mcp__mediago_drama_generation__generate_media_batch`。
+
+   两个踩过的坑（都已进单元测试）：
+   - **`--patch` 裸条目只能覆盖、不能新增**，写裸条目的结果是
+     `patch: entry "mcp-…" not found`；新增必须包在 `insert:` 下。
+   - `toolCallTimeoutMs` 必须显式放大（取 15 分钟）：DSH 默认 60s，而
+     `ask_user_form`/`await_user_selection` 要等用户填表，默认值会把它判成工具失败。
+
+   实测证据：用同一份 `insert` 覆盖层挂一个最小 stdio MCP server，`dsh headless` 回复
+   `mcp__smoke__ping`，说明插件确实加载并连上了外部 server。
+   MediaGo 自己的 MCP server 在本机受限环境里挂不上（`mediago-document-mcp.exe` 打开工作区
+   DB 时报 `chmod …\.mediago-drama\db: Access is denied`，与本次改动无关，是 AGENTS.md 里
+   记录的本地限制），所以「真实工具列表」留给在正常权限下运行的应用验证。
 2. **无交互式权限确认**。DSH headless 是非交互进程，不会向 ACP client 发
    `session/request_permission`，产品的权限弹窗在此后端下不会触发。工具执行边界由 DSH 自己的
-   `sandbox` / `approval` 配置决定。
+   `sandbox` / `approval` 配置决定。生成类工具因此**必须**靠 `generation_plan` 确认表单
+   （走 ACP 的 A2UI 通道）而不是权限弹窗。
 3. **不能 vendored**。DSH 是 Electron 应用（安装体积远大于 codex-acp），不放进
    `packages/vendor/dist`，改为配置 `dsh.path` 指向本机已安装的 `dsh.cmd`。
 4. **无常驻进程优化**。每次 prompt 起一个新进程，首 token 延迟高于 codex 的 resident 模式。
@@ -239,9 +259,54 @@ dsh:
 6. **模型选择的边界**。已实现：模型清单来自 profile dump，选择经 `--patch`（provider + model）
    落到 dsh，实测可切换并正常出结果。限制是只能选 profile 里该 provider 声明的模型；换 provider
    本身仍未支持（要改 `provider` 名，暂未做 UI）。
+7. **MCP server 崩溃会拖慢启动**。插件默认 `failOnStartupError: false`，server 连不上时
+   harness 照常启动但没有工具；重连退避从 500ms 起翻倍到 30s，连续 10 次失败后工具被移除。
+   所以「工具突然没了」通常意味着 MCP sidecar 挂了，看日志而不是改 prompt。
 
 ## 待验证项（下一步）
 
-- 用 `--patch` 覆盖层给 headless profile 挂载 HTTP MCP 服务器，验证 `mcp-resources` 插件是否
-  支持 client 侧连接。成功则补 `session/new` 的 `mcpServers` → 临时 patch 文件，缺口 1 关闭。
+- 在正常权限下用应用跑一次：确认 `mcp__mediago_drama__*` 与
+  `mcp__mediago_drama_generation__*` 出现在工具列表，并完成文档自动化四环节。
 - 验证 `--session-id` 续跑在跨进程重启后仍可用。
+- skill 文档里统一写「工具名不带前缀」，各后端按自己的命名加前缀；若要写死名字，需按后端分支，
+  暂不做。
+
+## 踩坑：改 `dshacp` 后必须重建运行时二进制（2026-10-22）
+
+本轮最耗时的误判来自这里，记下来省下一次。
+
+应用**不是**直接跑仓库里的 Go 代码，而是按 `agents.bin_dir` 下的 manifest 启动预置二进制：
+
+```
+C:\Users\<you>\AppData\Local\MediaGoDramaDev\runtime\agents-<日期>\dsh\agent.json
+  → {"id":"dsh","bin":"dsh-acp.exe","args":[],"version":"0.1.0"}
+  → 实际执行 ...\runtime\agents-<日期>\dsh\dsh-acp.exe
+```
+
+所以 `go test` 全绿、`go build ./...` 通过，都**不代表应用跑上了新代码**。当时的现象是
+`dshacp` 的 `Initialize` 明明声明了 `mcpCapabilities.http`，但 ACP 日志里始终是
+`mcp_capability_http:false`——因为跑的是 10/21 22:27 构建的旧 exe，比源码改动还早。
+
+判据很直接：ACP 日志的 `acp initialize completed` 一行里
+
+| 字段 | 旧二进制 | 修好后 |
+| --- | --- | --- |
+| `mcp_capability_http` | `false` | `true` |
+| `agent` | `""` | 非空 |
+
+改完 `dshacp` 后重建：
+
+```powershell
+cd services/server
+go build -o "$env:LOCALAPPDATA\MediaGoDramaDev\runtime\agents-20261021\dsh\dsh-acp.exe" ./cmd/dsh-acp
+```
+
+manifest 是每次运行现查的，所以**不用重启后端**，下一次 prompt 就用新二进制。旧 exe 我留了
+`.bak` 便于回滚。
+
+另外 `bin/dsh-acp/dsh-acp.exe` 也是同类产物（被 `.gitignore` 忽略），容易过期，重建时一并更新。
+
+端到端证据（`go test -run TestEndToEndMCPBridgeWithRealDSH`，需 `DSH_CLI`）：ACP
+`session/new` 下发一个 stdio MCP server，模型回答里出现 `mcp__smoke__ping`，说明
+翻译 → `--patch` 覆盖层 → `dsh-mcp-client` 连接这条链真的通了。这个用例现在是常驻回归测试，
+没设 `DSH_CLI` 时自动跳过。

@@ -99,6 +99,63 @@ func TestPromptStreamsUpdatesAndRemembersDSHSession(t *testing.T) {
 	}
 }
 
+// TestSessionCarriesMCPServersIntoRuns pins the wiring that makes MediaGo's
+// document and generation tools reachable from this backend at all: whatever the
+// client sends on session/new must reach every run of that session.
+func TestSessionCarriesMCPServersIntoRuns(t *testing.T) {
+	runner := &fakeRunner{outcome: RunOutcome{Events: 1}}
+	agent, _ := newTestAgent(runner)
+
+	servers := []acp.McpServer{
+		httpServer("mediago_drama", "http://127.0.0.1:8090/api/v1/mcp/document"),
+		httpServer("mediago_drama_generation", "http://127.0.0.1:8090/api/v1/mcp/generation"),
+	}
+	response, err := agent.NewSession(context.Background(), acp.NewSessionRequest{
+		Cwd:        t.TempDir(),
+		McpServers: servers,
+	})
+	if err != nil {
+		t.Fatalf("NewSession: %v", err)
+	}
+
+	for _, task := range []string{"第一轮", "第二轮"} {
+		if _, err := agent.Prompt(context.Background(), acp.PromptRequest{
+			SessionId: response.SessionId,
+			Prompt:    []acp.ContentBlock{acp.TextBlock(task)},
+		}); err != nil {
+			t.Fatalf("Prompt %q: %v", task, err)
+		}
+	}
+
+	if len(runner.requests) != 2 {
+		t.Fatalf("requests = %d, want 2", len(runner.requests))
+	}
+	for index, request := range runner.requests {
+		if len(request.MCPServers) != len(servers) {
+			t.Fatalf("request %d carries %d MCP servers, want %d", index, len(request.MCPServers), len(servers))
+		}
+		if request.MCPServers[0].Http == nil || request.MCPServers[0].Http.Name != "mediago_drama" {
+			t.Fatalf("request %d MCP server = %#v", index, request.MCPServers[0])
+		}
+	}
+}
+
+// TestInitializeAdvertisesHTTPMCP pins the capability handshake: without it the
+// client never sends the HTTP MCP servers MediaGo Drama publishes.
+func TestInitializeAdvertisesHTTPMCP(t *testing.T) {
+	agent, _ := newTestAgent(&fakeRunner{})
+	response, err := agent.Initialize(context.Background(), acp.InitializeRequest{})
+	if err != nil {
+		t.Fatalf("Initialize: %v", err)
+	}
+	if !response.AgentCapabilities.McpCapabilities.Http {
+		t.Fatal("agent must advertise MCP HTTP support, otherwise the client never sends MediaGo Drama's servers")
+	}
+	if response.AgentCapabilities.LoadSession {
+		t.Fatal("dshacp cannot load sessions; advertising it would mislead the client")
+	}
+}
+
 func TestPromptRejectsEmptyPrompt(t *testing.T) {
 	agent, _ := newTestAgent(&fakeRunner{})
 	sessionID := newTestSession(t, agent)
