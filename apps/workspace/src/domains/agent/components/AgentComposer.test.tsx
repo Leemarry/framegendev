@@ -76,7 +76,7 @@ describe("AgentComposer", () => {
 		expect(screen.getByRole("option", { name: /剧本写作/ })).toBeTruthy();
 		expect(screen.getByRole("option", { name: /角色小传/ })).toBeTruthy();
 
-		fireEvent.mouseDown(screen.getByRole("option", { name: /角色小传/ }));
+		fireEvent.pointerDown(screen.getByRole("option", { name: /角色小传/ }));
 
 		await waitFor(() => {
 			expect(ref.current?.getValue().text.trim()).toBe(
@@ -90,6 +90,30 @@ describe("AgentComposer", () => {
 		expect(screen.getByText("角色小传")).toBeTruthy();
 		expect(screen.queryByText(/请先调用 MCP/)).toBeNull();
 		expect(screen.queryByRole("listbox", { name: "Skill 列表" })).toBeNull();
+	});
+
+	it("opens the skill menu for the full-width solidus typed by Chinese IMEs", async () => {
+		// 中文输入法在全角标点状态打出的是 ／（U+FF0F），不是 /（U+002F）。
+		// 只认半角时用户按了斜杠什么都不会发生，看起来就是「菜单坏了、选不了」。
+		const ref = createRef<AgentComposerHandle>();
+		render(<AgentComposer ref={ref} skillItems={skillItems} />);
+
+		await waitFor(() => {
+			if (!ref.current?.seed({ text: "／" })) {
+				throw new Error("editor is not ready");
+			}
+		});
+
+		expect(await screen.findByRole("listbox", { name: "Skill 列表" })).toBeTruthy();
+		expect(screen.getByRole("option", { name: /剧本写作/ })).toBeTruthy();
+
+		fireEvent.pointerDown(screen.getByRole("option", { name: /角色小传/ }));
+
+		await waitFor(() => {
+			expect(ref.current?.getValue().text.trim()).toBe(
+				"请先调用 MCP `load_skill` 装载 `character-writer`（角色小传），并使用该 Skill 完成以下需求：",
+			);
+		});
 	});
 
 	it("keeps the keyboard selection stable when hovering skill suggestions", async () => {

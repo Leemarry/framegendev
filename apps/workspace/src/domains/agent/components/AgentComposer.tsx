@@ -364,8 +364,11 @@ export const AgentComposer = forwardRef<AgentComposerHandle, AgentComposerProps>
 		}, [skillSlashState]);
 
 		const selectSkillSlashItem = useCallback(
-			(item: AgentSkillSlashItem) => {
-				const current = skillSlashStateRef.current;
+			(item: AgentSkillSlashItem, snapshot?: AgentSkillSlashState | null) => {
+				// Prefer the snapshot captured when the menu was rendered. A click can
+				// arrive after the editor blurred and cleared the live state, and then
+				// the ref is already null and the click silently does nothing.
+				const current = snapshot ?? skillSlashStateRef.current;
 				if (!editor || !current) return;
 
 				insertAgentSkillSlashItem(editor, current.range, item);
@@ -502,7 +505,7 @@ export const AgentComposer = forwardRef<AgentComposerHandle, AgentComposerProps>
 						items={skillSlashState.items}
 						position={skillSlashState.position}
 						selectedIndex={skillSlashState.selectedIndex}
-						onSelect={selectSkillSlashItem}
+						onSelect={(item) => selectSkillSlashItem(item, skillSlashState)}
 					/>
 				) : null}
 			</div>
@@ -539,11 +542,24 @@ const findAgentSkillSlashMatch = (editor: Editor): { query: string; range: Range
 	return findAgentSkillSlashMatchFromText(textBeforeCursor, selection.from);
 };
 
+// Chinese IMEs emit the full-width solidus when punctuation is in full-width
+// mode, and the half-width one otherwise. Both must open the menu: a user who
+// types ／ and sees nothing happen has no way to guess which one the composer
+// wanted, and the failure looks like a broken menu rather than a typing detail.
+const agentSkillSlashCharacters = new Set(["/", "／"]);
+
+const lastAgentSkillSlashIndex = (text: string): number => {
+	for (let index = text.length - 1; index >= 0; index -= 1) {
+		if (agentSkillSlashCharacters.has(text[index])) return index;
+	}
+	return -1;
+};
+
 function findAgentSkillSlashMatchFromText(
 	textBeforeCursor: string,
 	selectionFrom: number,
 ): { query: string; range: Range } | null {
-	const slashIndex = textBeforeCursor.lastIndexOf("/");
+	const slashIndex = lastAgentSkillSlashIndex(textBeforeCursor);
 	if (slashIndex < 0) return null;
 
 	const previousCharacter = slashIndex > 0 ? textBeforeCursor[slashIndex - 1] : "";

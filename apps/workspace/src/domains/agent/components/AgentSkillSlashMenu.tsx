@@ -101,11 +101,18 @@ export const AgentSkillSlashMenu: React.FC<AgentSkillSlashMenuProps> = ({
 									data-selected={selected ? "true" : "false"}
 									role="option"
 									aria-selected={selected}
-									onMouseDown={(event) => {
+									// Selection runs on pointerdown, not mousedown: pointerdown fires
+									// before the browser moves focus, so the editor still owns the
+									// selection that locates the "/query" range. On mousedown the
+									// editor can already have blurred, the slash state is cleared,
+									// and the click is a no-op — which reads as "clicking does
+									// nothing". preventDefault also keeps focus in the editor.
+									onPointerDown={(event) => {
 										event.preventDefault();
 										event.stopPropagation();
 										onSelect(item);
 									}}
+									onMouseDown={stopAgentSkillSlashEvent}
 									onClick={stopAgentSkillSlashEvent}
 								>
 									<BookOpenCheck className="agent-skill-slash-icon" />
