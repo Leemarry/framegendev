@@ -39,7 +39,7 @@
 | [documents：文档工作区](#documents) | 14 | 3 M / 8 S | 🟡 |
 | [episode：剧集与剪辑](#episode) | 15 | 2 L / 4 M / 6 S | 🟡 |
 | [generation：生成与生成历史](#generation) | 16 | 1 L / 8 M / 5 S | 🟡 |
-| [agent：Drami](#agent) | 18 | 2 L / 11 M / 5 S | 🟡 |
+| [agent：Drami](#agent) | 19 | 3 L / 11 M / 5 S | 🟡 |
 | [settings：设置](#settings) | 25 | 7 L / 9 M / 7 S | 🟡 |
 | [newtools：工作流/浏览器/运行时](#newtools) | 15 | 6 L / 7 M / 2 S | ❌ |
 | [electron：桌面壳](#electron) | 16 | 3 L / 4 M / 9 S | 🅿 |
@@ -247,15 +247,16 @@
 | agent | 技能包 Slash 菜单 | `skillMenu.authoringTitle:技能包内容`，kind 有 工作流/提示词/Skill，source 有 自定义/包内，还有"已覆盖" | `AgentSkillSlashMenu.tsx` 只列 Skill | 全局模式下列出技能包 authoring 内容（flow/prompt/skill）并加来源与覆盖标签 | M | 🟡 |
 | agent | 附件上传 | `POST …/sessions/:id/attachments`（multipart、`X-Upload-ID`、进度）、`…/attachments/:aid/import` | `AgentChat.tsx:236,478` 直接写项目资料，无项目时报错"请先进入项目" | 改会话级附件上传（带进度），全局会话也能用 | M | 🟡 |
 | agent | A2UI 交互决策 | `POST …/sessions/:id/interactions/:iid/decision {runId,actionId,values}` | `lib/a2ui-actions.ts` 存在 | 核对调用的端点是否是 interactions | S | 🟡 |
-| agent | Drami 吉祥物与动效 | `agent-core-mascot-face/eye`、`data-agent-core-motion-layer=pose/ambient`；姿态 idle/thinking/working/waiting/success/error，标题栏 size-6、折叠态 size-16、空态 | `domains/agent/pets/`：声明式宠物包（art + 六姿态 themes/motion）+ 帧引擎 `motion.ts` + 校验注册表；内置 Nomi（触须）与 Kiki（狐狸尾耳）两只，`DramiMascot` 按 `data-drami-pet/pose/motion` 输出 pose+ambient 两层，rAF 逐帧插值、reduced-motion 与页面隐藏停静止帧；姿态由 `useDramiPose()` 从会话状态投影（运行=执行、待授权=等待、闲置=静候，完成/异常 6s 后回落）并接入标题栏、折叠胶囊、空态 | 完成/异常停留时长与官方实测未逐帧比对；导入宠物的造型上限受宠物包 schema 约束（见 docs/dev/drami-pet-motion.md） | L | 🟡 |
+| agent | Drami 吉祥物与动效 | `agent-core-mascot-face/eye`、`data-agent-core-motion-layer=pose/ambient`；姿态 idle/thinking/working/waiting/success/error，标题栏 size-6、折叠态 size-16、空态 | `domains/drami/`：声明式宠物包（art + 姿态 themes/motion）+ 帧引擎 `motion.ts` + 校验注册表；内置 Nomi/Kiki/Aura/Nene 四只，`DramiMascot` 按 `data-drami-pet/pose/motion` 输出 pose+ambient 两层，rAF 逐帧插值、reduced-motion 与页面隐藏停静止帧；姿态由 `useDramiPose()` 投影（运行=执行、待授权=等待、别处待确认=通知、闲置=静候，完成/异常 6s 后回落）；**本次新增第 7 姿态 `notify`（通知）**，四只内置宠物各补暖橙配色与短促摇摆，老宠物包缺该姿态由 `dramiPoseFallbacks` 回落 `waiting`（校验器放行、渲染器沿回落链取） | 官方只有六姿态，第 7 姿态为本次用户需求新增；完成/异常停留时长未逐帧比对 | L | 🟡 |
+| agent | 跨项目待确认中心 | 官方无对应功能（官方确认只在当前会话内可见） | `GET /api/v1/agent/attention` 聚合三类待确认（agent 表单含 `form` 与领域自定义 kind / `permission_request` / `document_tool_approval`），只取 `pending` 且未过期、项目名回落 id、按 `createdAt` 升序、源失败返回 500 不静默丢；`sessionState`/`sessionEnded` 由后端按 `domain.AgentRunStatusIsTerminal` 判定，失效确认显示「需要重新发起」；入口不用侧边抽屉：聊天框顶部常驻汇总条，单条点一下直接落到该会话、多条展开为浮在聊天内容上方的图层（不挤压对话）由用户选先处理哪个；接管后顶部显示「正在处理哪个项目」并能一键按原路返回；草稿按 `(projectId, sessionId)` 隔离持久化，来回切换不丢字不串会话；点确认仍走该会话原生确认卡（不代提交）；`AgentAttentionNotificationSync` 对**别的项目**主动发系统通知（无权限退 toast 且带项目名）+ `DramiMascot` 角标（数字=待确认条数）+「通知」姿态；重启后落库的待确认实测能重新列出；设计见 [Drami 待确认中心](docs/dev/drami-attention-center.md) | 失效确认暂不能一键重开（需重新发起）；工具调用授权只在内存、重启即失；不代用户提交（服务端对参数/选项 fail-closed） | L | 🟡 |
 | agent | 设置「Drami 动效」页 | `AgentCoreMotionPanel`：自动播放开关、上一个/下一个状态、状态序列、三档生产尺寸 | `domains/settings/components/DramiMotionPanel.tsx` 已实现（详见 settings 行「Drami 动效」）；`settings-navigation.ts` 不再列为待开发 | 无 | - | ✅ |
 | agent | 设置「Agent 扩展/工具」 | `AgentExtensionsPanel` 内嵌 xterm + `AgentToolsPanel`（ffmpeg 等命令工具可用性、转写 installNote、`/settings/transcription`） | `settings-navigation.ts:51` 只有标题 | 实现工具列表与可用性检测；xterm 可复用 `timeline/XtermView.tsx` | M | ❌ |
 | agent | 调试「System Prompts」 | `SystemPrompts-*.js` + 独立 bootstrap；路径 `/debug/system-prompts`，只允许 localhost/127.x；按 scope(global/project) 过滤，展示规则数/条件/channel/bytes/digest/content | 无 | 加调试页 + 后端报告接口 | M | ❌ |
 | agent | 飞书来源会话 | `sessions.feishu:飞书` | 无 | 只加标签，🅿 | S | 🅿 |
 
-**已对齐**：ACP 时间线、工具卡、计划（livePlan）、权限请求卡、stateSync 恢复文案、会话状态文案、selection 卡、文档工具审批、SSE events（带 after 断点续传）、cancel/status、模型二级菜单。
+**已对齐**：ACP 时间线、工具卡、计划（livePlan）、权限请求卡、stateSync 恢复文案、会话状态文案、selection 卡、文档工具审批、SSE events（带 after 断点续传）、cancel/status、模型二级菜单。10/21 修：输入框 `/` 技能菜单原来只认半角斜杠（U+002F），中文输入法在全角标点状态打出 `／`（U+FF0F）时菜单不弹，形式上就是「按了斜杠选不了」；`AgentComposer` 现两种斜杠都触发，并补了回归测试。
 
-**超出官方的扩展：本地 DeepSeek Harness 后端**（官方只有 codex / opencode）。`internal/service/dshacp` + `cmd/dsh-acp` 把 DSH headless CLI 包成 ACP agent，设置页「模型接入 → Agent 后端」可直接切换（`POST /agent/backends/active`，选择持久化到 app 设置）。10/21 已在 8090 真实服务上跑通整条链路：切到 `dsh` → 建会话 → 发中文消息 → 中文原样回「测试通过吗」。模型菜单也已拉通：`GET …/agent/runtime-config` 返回 profile 里的 3 个模型，选中后经 `--patch`（provider+model）落到 DSH，实测切到 `deepseek-v4-flash` 正常出结果；文件引用同样可用，给绝对路径 DSH 会调工具读回内容。仍缺：画布 MCP 未桥接（DSH 拿不到画布工具）、无交互式权限确认、未 vendored 需本机安装、不支持换 provider。方案、踩坑与缺口见 [DeepSeek Harness 作为 ACP agent 后端接入](../dev/dsh-agent-backend.md)。
+**超出官方的扩展：本地 DeepSeek Harness 后端**（官方只有 codex / opencode）。`internal/service/dshacp` + `cmd/dsh-acp` 把 DSH headless CLI 包成 ACP agent，设置页「模型接入 → Agent 后端」可直接切换（`POST /agent/backends/active`，选择持久化到 app 设置）。10/21 已在 8090 真实服务上跑通整条链路：切到 `dsh` → 建会话 → 发中文消息 → 中文原样回「测试通过吗」。模型菜单也已拉通：`GET …/agent/runtime-config` 返回 profile 里的 3 个模型，选中后经 `--patch`（provider+model）落到 DSH，实测切到 `deepseek-v4-flash` 正常出结果；文件引用同样可用，给绝对路径 DSH 会调工具读回内容。仍缺：无交互式权限确认、未 vendored 需本机安装、不支持换 provider。10/21 补上 MCP 桥接：`Initialize` 声明 `mcpCapabilities.http`，`session/new` 的 `mcpServers` 经 `mcp_patch.go` 翻成 `@deepseek-ai/dsh-mcp-client` 的 `insert` 覆盖层，工具以 `mcp__mediago_drama__*` 出现在模型工具表（最小 stdio server 已实测挂载成功）。方案、踩坑与缺口见 [DeepSeek Harness 作为 ACP agent 后端接入](../dev/dsh-agent-backend.md)。
 
 **官方有、我们没有的接口**（`routes.go` 的 agent 路由只挂在 `projectRoutes` 下）：
 
