@@ -36,16 +36,16 @@ type ExecuteWorkflowResponse struct {
 
 // WorkflowExecutionRecord represents the overall execution state.
 type WorkflowExecutionRecord struct {
-	ID           string                               `json:"id"`
-	WorkflowID   string                               `json:"workflowId"`
-	Status       WorkflowExecutionStatus              `json:"status"`
-	Progress     float64                              `json:"progress"`
-	StartedAt    *time.Time                           `json:"startedAt,omitempty"`
-	CompletedAt  *time.Time                           `json:"completedAt,omitempty"`
-	Error        string                               `json:"error,omitempty"`
+	ID           string                                 `json:"id"`
+	WorkflowID   string                                 `json:"workflowId"`
+	Status       WorkflowExecutionStatus                `json:"status"`
+	Progress     float64                                `json:"progress"`
+	StartedAt    *time.Time                             `json:"startedAt,omitempty"`
+	CompletedAt  *time.Time                             `json:"completedAt,omitempty"`
+	Error        string                                 `json:"error,omitempty"`
 	NodeStatuses map[string]WorkflowNodeExecutionStatus `json:"nodeStatuses"`
-	CreatedAt    time.Time                            `json:"createdAt"`
-	UpdatedAt    time.Time                            `json:"updatedAt"`
+	CreatedAt    time.Time                              `json:"createdAt"`
+	UpdatedAt    time.Time                              `json:"updatedAt"`
 }
 
 // WorkflowNodeExecutionStatus represents the status of one node.

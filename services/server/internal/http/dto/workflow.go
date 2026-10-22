@@ -171,4 +171,3 @@ type RegisterAssetRequest struct {
 	AssetType  string `json:"assetType" binding:"required"`
 	SizeBytes  int64  `json:"sizeBytes"`
 }
-
