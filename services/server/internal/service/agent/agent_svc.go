@@ -250,6 +250,19 @@ type AgentACPPermissionRequest struct {
 	CreatedAt string                     `json:"createdAt,omitempty"`
 }
 
+// AgentPendingPermissionEntry pairs an in-flight permission request with the
+// project and session that own it.
+//
+// Permission requests live only in memory while a run is blocked, so the project
+// identity has to travel alongside the request itself: without it the global
+// attention feed cannot tell which project is waiting, and cannot route the
+// user's decision back to the right session.
+type AgentPendingPermissionEntry struct {
+	ProjectID string
+	SessionID string
+	Request   AgentACPPermissionRequest
+}
+
 // AgentACPToolCallSummary describes the tool asking for permission.
 type AgentACPToolCallSummary struct {
 	ID     string `json:"id,omitempty"`

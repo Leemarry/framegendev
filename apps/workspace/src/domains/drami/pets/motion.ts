@@ -1,20 +1,58 @@
-import type { DramiPose } from "../pose";
+import { fallbackDramiPose, type DramiPose } from "../pose";
 import type {
 	PetArt,
 	PetChannel,
 	PetDefinition,
 	PetEarArt,
 	PetEyeVariant,
+	PetPalette,
 	PetPoseMotion,
+	PetPoseRecord,
 	PetTentaclesArt,
 } from "./types";
 
 /**
- * 六姿态动效引擎。
+ * 姿态动效引擎。
  *
  * 姿态动效是纯数据（振幅 / 频率 / 相位），这里把它换算成某一时刻的姿态帧；
  * 渲染组件只负责把帧写到 SVG 属性上，所以动效可以在测试里直接断言。
+ *
+ * 后加的姿态允许在宠物包里缺省（见 `dramiPoseFallbacks`），所以取配色和动效
+ * 一律走下面的 `poseTheme` / `poseMotion`：回落逻辑只有这一份，渲染器里不出现
+ * 「如果是某个新姿态就用旧姿态」这种分支。
  */
+
+/**
+ * 读取某个姿态在宠物包里的条目。
+ *
+ * `PetPoseRecord` 的键类型只包含「必需姿态 + 可选姿态」，用任意 `DramiPose`
+ * 去索引在类型上不成立；运行时又必须能问「这个姿态老包有没有」。转换收口在
+ * 这一处，调用方不必各自 cast。
+ */
+const poseEntry = <T>(record: PetPoseRecord<T>, pose: DramiPose): T | undefined =>
+	(record as Partial<Record<DramiPose, T>>)[pose];
+
+/** 沿回落链解析出实际可用的姿态键。 */
+export const resolvePoseKey = (pet: PetDefinition, pose: DramiPose): DramiPose => {
+	if (poseEntry(pet.motion, pose) || poseEntry(pet.themes, pose)) return pose;
+	const fallback = fallbackDramiPose(pose);
+	if (fallback !== pose && (poseEntry(pet.motion, fallback) || poseEntry(pet.themes, fallback))) {
+		return fallback;
+	}
+	return "idle";
+};
+
+/** 按姿态取配色；宠物包缺省该姿态时沿回落链取。 */
+export const poseTheme = (pet: PetDefinition, pose: DramiPose): PetPalette => {
+	const key = resolvePoseKey(pet, pose);
+	return pet.themes[key] ?? pet.themes.idle;
+};
+
+/** 按姿态取动效；宠物包缺省该姿态时沿回落链取。 */
+export const poseMotion = (pet: PetDefinition, pose: DramiPose): PetPoseMotion => {
+	const key = resolvePoseKey(pet, pose);
+	return pet.motion[key] ?? pet.motion.idle ?? {};
+};
 
 export interface PetFrame {
 	body: { x: number; y: number; rotate: number; scaleX: number; scaleY: number };
@@ -100,7 +138,7 @@ export const petFrameForPose = (
 	elapsedMs: number,
 	stateElapsedMs: number,
 ): PetFrame => {
-	const motion = pet.motion[pose] ?? {};
+	const motion = poseMotion(pet, pose);
 	const seconds = elapsedMs / 1000;
 	const frame: PetFrame = {
 		body: {
@@ -128,7 +166,7 @@ export const petFrameForPose = (
 
 /** 静止帧：只取各通道的基线，用于 prefers-reduced-motion。 */
 export const petStaticFrame = (pet: PetDefinition, pose: DramiPose): PetFrame => {
-	const motion = pet.motion[pose] ?? {};
+	const motion = poseMotion(pet, pose);
 	return {
 		body: {
 			x: channelBase(motion.bodyX),
@@ -183,7 +221,7 @@ export const lerpPetFrame = (from: PetFrame, to: PetFrame, factor: number): PetF
 });
 
 export const eyesForPose = (pet: PetDefinition, pose: DramiPose): PetEyeVariant => {
-	const variant = pet.motion[pose]?.eyes ?? "normal";
+	const variant = poseMotion(pet, pose).eyes ?? "normal";
 	return pet.art.eyes[variant] ? variant : "normal";
 };
 

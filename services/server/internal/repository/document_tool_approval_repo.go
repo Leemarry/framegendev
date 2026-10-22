@@ -29,6 +29,21 @@ func (repo *DocumentToolApprovalRepository) ListPendingDocumentToolApprovals(pro
 	return models, nil
 }
 
+// ListPendingDocumentToolApprovalsAllProjects returns every pending document
+// tool approval across all projects.
+//
+// See ListPendingAgentSelectionsAllProjects: the global attention feed needs the
+// cross-project view that the per-project listing cannot provide.
+func (repo *DocumentToolApprovalRepository) ListPendingDocumentToolApprovalsAllProjects() ([]domain.DocumentToolApprovalModel, error) {
+	models := []domain.DocumentToolApprovalModel{}
+	if err := repo.db.Where("status = ?", "pending").
+		Order("created_at ASC").
+		Find(&models).Error; err != nil {
+		return nil, fmt.Errorf("listing pending document tool approvals across projects: %w", err)
+	}
+	return models, nil
+}
+
 // CreateDocumentToolApproval inserts a document tool approval.
 func (repo *DocumentToolApprovalRepository) CreateDocumentToolApproval(model domain.DocumentToolApprovalModel) error {
 	if err := repo.db.Create(&model).Error; err != nil {

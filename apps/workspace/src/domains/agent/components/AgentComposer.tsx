@@ -21,6 +21,7 @@ import {
 	type AgentSkillSlashMenuPosition,
 } from "@/domains/agent/components/AgentSkillSlashMenu";
 import type { AgentReference } from "@/domains/agent/api/agent";
+import { useComposerDraftStore } from "@/domains/agent/lib/composer-drafts";
 import {
 	displaySegmentsToText,
 	normalizeDisplaySegments,
@@ -71,6 +72,13 @@ interface AgentComposerProps {
 	skillItems?: AgentSkillSlashItem[];
 	skillsErrorMessage?: string;
 	skillsLoading?: boolean;
+	/**
+	 * 草稿归属的会话键（见 `composerDraftKey`）。
+	 *
+	 * 换会话时输入框会重挂，没发出去的字本来只活在编辑器内存里，切走就没了。
+	 * 传入键就按会话存到本地，切回来原样恢复；不传则不落盘。
+	 */
+	draftKey?: string | null;
 }
 
 interface AgentSkillSlashState {
@@ -210,6 +218,7 @@ export const AgentComposer = forwardRef<AgentComposerHandle, AgentComposerProps>
 		{
 			className,
 			disabled = false,
+			draftKey = null,
 			globalScope = false,
 			onChange,
 			onSubmit,
@@ -225,6 +234,10 @@ export const AgentComposer = forwardRef<AgentComposerHandle, AgentComposerProps>
 		const surfaceRef = useRef<HTMLDivElement>(null);
 		const skillSlashStateRef = useRef<AgentSkillSlashState | null>(null);
 		const lastComposerStateRef = useRef<AgentComposerState | null>(null);
+		// 用 ref 而不是直接闭包：`useEditor` 只创建一次，onUpdate 里拿不到后续
+		// 变化的 draftKey。
+		const saveDraftRef = useRef<((html: string) => void) | null>(null);
+		const restoredDraftKeyRef = useRef<string | null>(null);
 		const [isReferenceOnly, setIsReferenceOnly] = useState(false);
 		const [skillSlashState, setSkillSlashState] = useState<AgentSkillSlashState | null>(null);
 
@@ -302,6 +315,9 @@ export const AgentComposer = forwardRef<AgentComposerHandle, AgentComposerProps>
 				extensions,
 				immediatelyRender: true,
 				onUpdate: ({ editor: nextEditor }) => {
+					// 每次编辑都落一次草稿：`emitChange` 在字数不变时会提前返回，
+					// 靠它存会漏掉「继续打几个字」这种最常见的编辑。
+					saveDraftRef.current?.(nextEditor.getHTML());
 					emitChange(nextEditor);
 				},
 			},
@@ -442,6 +458,28 @@ export const AgentComposer = forwardRef<AgentComposerHandle, AgentComposerProps>
 			emitChange(editor);
 		}, [editor, emitChange]);
 
+		// 草稿写入器随 draftKey 切换；没有键（例如全局智能体）就不落盘。
+		useEffect(() => {
+			const key = draftKey?.trim() || null;
+			saveDraftRef.current = key
+				? (html: string) => useComposerDraftStore.getState().setDraft(key, html)
+				: null;
+			if (!key) restoredDraftKeyRef.current = null;
+		}, [draftKey]);
+
+		// 切到某个会话时把它的草稿放回输入框。按 key 只恢复一次，避免和用户
+		// 正在输入的内容互相覆盖。
+		useEffect(() => {
+			if (!editor) return;
+			const key = draftKey?.trim() || null;
+			if (!key || restoredDraftKeyRef.current === key) return;
+			restoredDraftKeyRef.current = key;
+			const saved = useComposerDraftStore.getState().draftsBySession[key];
+			if (!saved || editor.getHTML() === saved) return;
+			editor.commands.setContent(saved, { emitUpdate: false });
+			emitChange(editor);
+		}, [draftKey, editor, emitChange]);
+
 		useEffect(() => {
 			const element = surfaceRef.current?.querySelector<HTMLElement>(".ProseMirror");
 			if (!element) return;
@@ -461,6 +499,9 @@ export const AgentComposer = forwardRef<AgentComposerHandle, AgentComposerProps>
 				clear: () => {
 					if (!editor) return;
 					editor.commands.clearContent();
+					// 发出去了就不再是草稿，否则下次进这个会话会看见已经发过的内容。
+					const key = draftKey?.trim();
+					if (key) useComposerDraftStore.getState().clearDraft(key);
 					emitChange(editor);
 				},
 				focus: () => {
@@ -478,7 +519,7 @@ export const AgentComposer = forwardRef<AgentComposerHandle, AgentComposerProps>
 					return true;
 				},
 			}),
-			[editor, emitChange],
+			[draftKey, editor, emitChange],
 		);
 
 		return (

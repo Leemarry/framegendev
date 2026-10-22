@@ -8,6 +8,7 @@ import type {
 	AgentACPRuntimeAlert as GeneratedAgentACPRuntimeAlert,
 	AgentACPToolCallSummary as GeneratedAgentACPToolCallSummary,
 	AgentA2UIPayload as GeneratedAgentA2UIPayload,
+	AgentAttentionItem,
 	AgentBackendsPayload,
 	AgentChatAppendRequest as GeneratedAgentChatAppendRequest,
 	AgentChatStateResponse,
@@ -435,5 +436,18 @@ export const decideAgentSelection = async (
 		projectAgentPath(projectId, `/selections/${encodeURIComponent(selectionId)}/decision`),
 		decision,
 	);
+	return response.data;
+};
+
+/**
+ * 跨项目待确认汇总的 SWR key。
+ *
+ * 与上面所有 `/agent/...` 接口不同，这个路径不带 projectId：待确认事项是全局
+ * 的，用户在当前项目也要能看到别的项目正在等他。
+ */
+export const agentAttentionKey = "/agent/attention";
+
+export const listAgentAttention = async () => {
+	const response = await httpClient.get<AgentAttentionItem[]>(agentAttentionKey);
 	return response.data;
 };

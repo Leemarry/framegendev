@@ -3,6 +3,7 @@ import { useLocation } from "react-router-dom";
 import useSWR from "swr";
 import { getProjects, projectsKey } from "@/domains/projects/api/projects";
 import { AgentStateSync } from "@/domains/agent/components/AgentStateSync";
+import { AgentAttentionNotificationSync } from "@/domains/agent/components/AgentAttentionNotificationSync";
 import { AgentCompletionNotificationSync } from "@/domains/agent/components/AgentCompletionNotificationSync";
 import { ProjectAgentDock } from "@/domains/agent/components/ProjectAgentDock";
 import { AgentPermissionNotificationSync } from "@/domains/agent/components/AgentPermissionNotificationSync";
@@ -83,6 +84,12 @@ export const App: React.FC = () => {
 				projectId={routeProjectId}
 			/>
 			<DocumentStateSync projectId={routeProjectId} />
+			{/*
+			 * 光有角标不够：角标长在 Drami 面板上，面板没打开就等于没提醒。
+			 * 这里对别的项目的待确认主动发通知，"在另一个项目一直不知道"
+			 * 就是这么补上的。
+			 */}
+			<AgentAttentionNotificationSync />
 
 			<AppLayout
 				headerActions={headerActions}

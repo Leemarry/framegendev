@@ -11,6 +11,8 @@ const badgeVariants = cva(
 				secondary: "border-border bg-ide-toolbar text-foreground",
 				destructive: "border-transparent bg-destructive text-destructive-foreground",
 				outline: "border-border/80 bg-transparent text-foreground",
+				// 提醒语气：待确认、待处理这类需要人看一眼的状态。
+				warning: "border-warning-border bg-warning-surface text-warning-foreground",
 			},
 		},
 		defaultVariants: {

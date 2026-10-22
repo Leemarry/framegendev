@@ -14,6 +14,7 @@ import (
 	mediamcp "github.com/mediago-dev/mediago-drama/packages/mcp/pkg/mcp"
 	"github.com/mediago-dev/mediago-drama/services/server/internal/domain"
 	"github.com/mediago-dev/mediago-drama/services/server/internal/platform/timestamp"
+	"github.com/mediago-dev/mediago-drama/services/server/internal/service/attention"
 	"github.com/mediago-dev/mediago-drama/services/server/internal/service/model"
 	"github.com/mediago-dev/mediago-drama/services/server/internal/service/shared"
 )
@@ -41,6 +42,13 @@ type AgentPermissionResolver interface {
 // AgentPendingPermissionProvider lists active ACP permission requests for a session.
 type AgentPendingPermissionProvider interface {
 	PendingPermissions(sessionID string) []AgentACPPermissionRequest
+}
+
+// AgentPendingPermissionLister lists active permission requests across every
+// session, so the cross-project attention feed can see blocked projects other
+// than the one the user is currently looking at.
+type AgentPendingPermissionLister interface {
+	PendingPermissionEntries() []AgentPendingPermissionEntry
 }
 
 // AgentSessionTitleRequest describes one short display title request.
@@ -435,6 +443,39 @@ func (runtime *AgentRuntime) PendingPermissions(sessionID string) []AgentACPPerm
 		return nil
 	}
 	return provider.PendingPermissions(sessionID)
+}
+
+// PendingPermissionsForAttention lists in-flight permission requests across all
+// sessions in the shape the global attention feed consumes.
+//
+// It is the AgentRuntime's implementation of attention.PermissionSource: the
+// runtime owns the sessions, so it is the only layer that can enumerate them.
+func (runtime *AgentRuntime) PendingPermissionsForAttention() []attention.PendingPermission {
+	if runtime == nil || runtime.runner == nil {
+		return nil
+	}
+	lister, ok := runtime.runner.(AgentPendingPermissionLister)
+	if !ok {
+		return nil
+	}
+	entries := lister.PendingPermissionEntries()
+	permissions := make([]attention.PendingPermission, 0, len(entries))
+	for _, entry := range entries {
+		title := strings.TrimSpace(entry.Request.RequestID)
+		if entry.Request.ToolCall != nil {
+			if value := strings.TrimSpace(entry.Request.ToolCall.Title); value != "" {
+				title = value
+			}
+		}
+		permissions = append(permissions, attention.PendingPermission{
+			ProjectID: entry.ProjectID,
+			SessionID: entry.SessionID,
+			RequestID: entry.Request.RequestID,
+			Title:     title,
+			CreatedAt: entry.Request.CreatedAt,
+		})
+	}
+	return permissions
 }
 
 func (runtime *AgentRuntime) sessionStatus(sessionID string) AgentSessionStatus {

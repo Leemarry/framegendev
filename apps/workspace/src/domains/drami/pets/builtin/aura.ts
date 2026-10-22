@@ -100,6 +100,7 @@ export const auraPet: PetDefinition = {
 		waiting: { light: "#fb923c", mid: "#fb923c", dark: "#c2410c", eye: "#ffffff", aura: "#fb923c" },
 		success: { light: "#f472b6", mid: "#f472b6", dark: "#db2777", eye: "#ffffff", aura: "#f472b6" },
 		error: { light: "#f87171", mid: "#f87171", dark: "#dc2626", eye: "#ffffff", aura: "#f87171" },
+		notify: { light: "#fef9c3", mid: "#facc15", dark: "#a16207", eye: "#ffffff", aura: "#facc15" },
 	},
 	motion: {
 		idle: {
@@ -169,6 +170,22 @@ export const auraPet: PetDefinition = {
 				rotate: 22,
 				scaleX: 1.08,
 				scaleY: 1.08,
+			},
+		},
+		notify: {
+			bodyX: { amplitude: 2.6, frequency: 5 },
+			bodyY: { base: -2, amplitude: 2, frequency: 5 },
+			rotate: { amplitude: 7, frequency: 5.5 },
+			rings: [{ speed: 60 }, { speed: -80 }],
+			eyes: "normal",
+			aura: 1,
+			intro: {
+				kind: "shake",
+				durationMs: 500,
+				amplitude: 8,
+				rotate: 18,
+				scaleX: 1.06,
+				scaleY: 1.06,
 			},
 		},
 	},

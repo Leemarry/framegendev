@@ -8,8 +8,8 @@ import (
 
 	"github.com/mediago-dev/mediago-drama/services/server/internal/domain"
 	"github.com/mediago-dev/mediago-drama/services/server/internal/repository"
-	"github.com/mediago-dev/mediago-drama/services/server/internal/testutil"
 	servicemedia "github.com/mediago-dev/mediago-drama/services/server/internal/service/media"
+	"github.com/mediago-dev/mediago-drama/services/server/internal/testutil"
 )
 
 func TestAssetCatalogUseEndpointSavesIntoTargetProject(t *testing.T) {

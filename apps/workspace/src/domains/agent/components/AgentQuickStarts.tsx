@@ -1,5 +1,14 @@
-import { CircleHelp, Clapperboard, FileCog, FilePenLine, Lightbulb, Workflow } from "lucide-react";
+import {
+	BellRing,
+	CircleHelp,
+	Clapperboard,
+	FileCog,
+	FilePenLine,
+	Lightbulb,
+	Workflow,
+} from "lucide-react";
 import { useAgentStore } from "@/domains/agent/stores";
+import { useAttentionTakeover } from "@/domains/agent/lib/useAttentionTakeover";
 import { DramiMascot } from "@/domains/drami/DramiMascot";
 import { useDramiPose } from "@/domains/drami/useDramiPose";
 
@@ -9,7 +18,7 @@ const cards = [
 		icon: FilePenLine,
 		description: "梳理题材、角色与节奏，搭好可直接制作的剧本",
 		prompt:
-			"我想快速创建一份适合漫剧制作的剧本。请先用简短问题和我确认题材、目标受众、故事基调、主要角色、单集时长和集数；信息足够后，帮我产出故事梗概、角色关系和可直接制作的分场剧本。",
+			"我想创建一套可持续制作的 AI 漫剧项目。请先调用 MCP `load_skill` 装载 `screenplay-writer`（剧本写作），再读取当前项目的 README、项目圣经、人物圣经、全季计划、剧情状态账、角色/场景/道具索引和当前集任务书。先确认或建立项目定位、受众、基调、集数、单集时长和主要角色；然后按“项目圣经→人物与场景资产→全季逐集卡片→当前集逐字剧本→分镜→生图/视频提示词→配音稿→剪辑时间线→验收清单”的顺序工作。若已有霸总甜宠项目，沿用已确认的人物、ID、时间线、伏笔和视觉规则，不要重新发明；若资料缺失，建立最小骨架并标注待确认。每次只推进一个正式单集，输出要包含开场钩子、冲突升级、反转、甜点、结尾钩子和本集状态变化。",
 		title: "从灵感开始写剧本",
 	},
 	{
@@ -73,6 +82,7 @@ const cards = [
 export function AgentQuickStarts({ globalScope = false }: { globalScope?: boolean }) {
 	const items = globalScope ? cards.slice(4) : cards.slice(0, 4);
 	const dramiPose = useDramiPose();
+	const { count: attentionCount, openAttention } = useAttentionTakeover();
 	return (
 		<section
 			aria-label="Drami 起点"
@@ -80,7 +90,12 @@ export function AgentQuickStarts({ globalScope = false }: { globalScope?: boolea
 		>
 			<div className="my-auto w-full max-w-3xl">
 				<div className="mb-5 text-center">
-					<DramiMascot className="mx-auto mb-3 size-10" pose={dramiPose} />
+					<DramiMascot
+						attentionCount={attentionCount}
+						className="mx-auto mb-3 size-10"
+						onAttentionClick={openAttention}
+						pose={dramiPose}
+					/>
 					<h2 className="text-base font-semibold text-foreground">
 						{globalScope ? "Drami 可以帮你做什么？" : "今天想创作什么？"}
 					</h2>
@@ -89,6 +104,17 @@ export function AgentQuickStarts({ globalScope = false }: { globalScope?: boolea
 							? "这里不读取任何项目内容。选择一个起点，或直接输入你的问题。"
 							: "选一个起点，我会把完整需求放进输入框，你可以修改后再发送。"}
 					</p>
+					{/* 空态是最容易被忽略的一屏，把待确认事项摆在这里最容易看到。 */}
+					{attentionCount > 0 ? (
+						<button
+							type="button"
+							onClick={openAttention}
+							className="mt-3 inline-flex items-center gap-1.5 rounded-full border border-warning-border bg-warning-surface px-3 py-1 text-xs font-medium text-warning-foreground transition-transform hover:scale-[1.02]"
+						>
+							<BellRing className="size-3.5" />
+							{attentionCount} 项待确认，去查看
+						</button>
+					) : null}
 				</div>
 				<div className="grid grid-cols-[repeat(auto-fit,minmax(10rem,1fr))] gap-2">
 					{items.map(({ key, icon: Icon, title, description, prompt }) => (

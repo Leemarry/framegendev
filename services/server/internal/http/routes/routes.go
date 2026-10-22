@@ -34,6 +34,7 @@ type Handlers struct {
 	CodexSkills           httphandlers.CodexSkills
 	DocumentToolApprovals httphandlers.DocumentToolApprovals
 	AgentSelections       httphandlers.AgentSelections
+	AgentAttention        httphandlers.AgentAttention
 	AgentPermissions      httphandlers.AgentPermissions
 	AgentChat             httphandlers.AgentChat
 	AgentMessages         httphandlers.AgentMessages
@@ -282,6 +283,9 @@ func registerGenerationRoutes(apiRoutes *gin.RouterGroup, handlers Handlers) {
 		handlers.GenerationTasks.HandleGenerationTextStream,
 	)
 	registerGenerationNotificationRoutes(apiRoutes, handlers.GenerationTasks, true)
+	// 跨项目待确认汇总：与 /agent/selections 等项目内接口不同，它必须挂在全局
+	// 路由组上，否则用户在其他项目时看不到别的项目正在等他确认。
+	apiRoutes.GET("/agent/attention", handlers.AgentAttention.HandleListAgentAttention)
 	apiRoutes.GET("/generation/tasks", handlers.GenerationTasks.HandleGenerationTasks)
 	apiRoutes.GET("/generation/tasks/:taskId", handlers.GenerationTasks.HandleGenerationTask)
 	apiRoutes.POST(

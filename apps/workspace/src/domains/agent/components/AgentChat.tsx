@@ -1,4 +1,5 @@
 import { AgentQuickStarts } from "./AgentQuickStarts";
+import { AgentAttentionInbox } from "./AgentAttentionInbox";
 import type React from "react";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
@@ -11,6 +12,7 @@ import {
 	type AgentReference,
 	type AgentRuntimeConfigPayload,
 } from "@/domains/agent/api/agent";
+import { composerDraftKey } from "@/domains/agent/lib/composer-drafts";
 import { uploadProjectAsset, type ProjectAsset } from "@/domains/workspace/api/project-assets";
 import { getWorkspaceDocuments, workspaceDocumentsKey } from "@/domains/workspace/api/workspace";
 import {
@@ -84,6 +86,8 @@ export const AgentChat: React.FC<AgentChatProps> = ({
 	const messages = useAgentStore(selectAgentMessages);
 	const isRunning = useAgentStore(selectAgentIsRunning);
 	const isChatHydrating = useAgentStore((state) => state.isChatHydrating);
+	// 当前对话的会话 id 决定草稿归属：切换会话时各自的草稿互不影响。
+	const activeSessionId = useAgentStore((state) => state.sessionId);
 	const runtimeAlerts = useAgentStore(selectAgentRuntimeAlerts);
 	const composerSeed = useAgentStore(selectAgentComposerSeed);
 	const consumeComposerSeed = useAgentStore(selectConsumeAgentComposerSeed);
@@ -372,6 +376,7 @@ export const AgentChat: React.FC<AgentChatProps> = ({
 
 	return (
 		<section className="agent-chat-shell flex h-full min-h-0 flex-col bg-ide-panel">
+			<AgentAttentionInbox />
 			<div className="min-h-0 flex-1 overflow-hidden">
 				{!readOnly &&
 				!isChatHydrating &&
@@ -402,6 +407,7 @@ export const AgentChat: React.FC<AgentChatProps> = ({
 					composerContext={composerContext}
 					composerRef={composerRef}
 					disabled={readOnly || isRunning || isSavingAttachments}
+					draftKey={composerDraftKey(projectId, activeSessionId)}
 					readOnly={readOnly}
 					globalScope={globalScope}
 					fileInputRef={fileInputRef}

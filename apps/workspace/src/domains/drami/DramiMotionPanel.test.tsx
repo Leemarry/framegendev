@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { kikiPet } from "./pets/builtin/kiki";
 import { defaultPetId } from "./pets/registry";
+import { dramiPoses } from "./pose";
 import { useDramiPetStore } from "./store";
 import { DramiMotionPanel } from "./DramiMotionPanel";
 
@@ -22,18 +23,30 @@ describe("DramiMotionPanel", () => {
 		vi.useRealTimers();
 	});
 
-	it("previews the six poses and switches on click", () => {
+	it("previews every pose and switches on click", () => {
 		render(<DramiMotionPanel />);
 		expect(screen.getByRole("heading", { name: "Drami 动效" })).toBeInTheDocument();
 
 		const sequence = screen.getByRole("region", { name: "姿态控制" });
 		const poseButtons = within(sequence).getAllByRole("button");
-		expect(poseButtons).toHaveLength(6);
+		expect(poseButtons).toHaveLength(dramiPoses.length);
 		expect(screen.getByRole("heading", { name: "执行" })).toBeInTheDocument();
 
 		fireEvent.click(within(sequence).getByRole("button", { name: /完成/ }));
 		expect(screen.getByRole("heading", { name: "完成" })).toBeInTheDocument();
 		expect(within(sequence).getByRole("button", { name: /完成/ })).toHaveAttribute(
+			"aria-pressed",
+			"true",
+		);
+	});
+
+	it("previews the new 「通知」 pose without altering the other six", () => {
+		render(<DramiMotionPanel />);
+
+		const sequence = screen.getByRole("region", { name: "姿态控制" });
+		fireEvent.click(within(sequence).getByRole("button", { name: /通知/ }));
+		expect(screen.getByRole("heading", { name: "通知" })).toBeInTheDocument();
+		expect(within(sequence).getByRole("button", { name: /通知/ })).toHaveAttribute(
 			"aria-pressed",
 			"true",
 		);

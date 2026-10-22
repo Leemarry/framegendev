@@ -25,6 +25,7 @@ import (
 	"github.com/mediago-dev/mediago-drama/services/server/internal/repository"
 	serviceacp "github.com/mediago-dev/mediago-drama/services/server/internal/service/acp"
 	serviceagent "github.com/mediago-dev/mediago-drama/services/server/internal/service/agent"
+	serviceattention "github.com/mediago-dev/mediago-drama/services/server/internal/service/attention"
 	servicebilling "github.com/mediago-dev/mediago-drama/services/server/internal/service/billing"
 	servicecapability "github.com/mediago-dev/mediago-drama/services/server/internal/service/capability"
 	servicecodexskill "github.com/mediago-dev/mediago-drama/services/server/internal/service/codexskill"
@@ -466,6 +467,28 @@ func newAPIHandler(config Config) *apiHandler {
 				return generationService.CompleteText(ctx, completion)
 			},
 		},
+	)
+
+	// 跨项目待确认汇总。数据库没打开时不能把 nil 仓库装进接口——那会让
+	// 接口非 nil 而在调用时空指针解引用，所以先判错再赋接口值。
+	var (
+		attentionSelections serviceattention.SelectionSource
+		attentionApprovals  serviceattention.ApprovalSource
+		attentionProjects   serviceattention.ProjectSource
+		attentionSessions   serviceattention.SessionSource
+	)
+	if workspaceReposErr == nil {
+		attentionSelections = workspaceRepos.Selections
+		attentionApprovals = workspaceRepos.Approvals
+		attentionProjects = workspaceRepos.Workspace
+		attentionSessions = workspaceRepos.AgentSessions
+	}
+	handler.attention = serviceattention.NewService(
+		attentionSelections,
+		attentionApprovals,
+		attentionProjects,
+		handler.agentRuntime,
+		attentionSessions,
 	)
 	return handler
 }

@@ -59,6 +59,7 @@ type permissionDecision struct {
 type acpClient struct {
 	publish             func(agentEvent)
 	workspaceDir        string
+	projectID           string
 	sessionID           string
 	runID               string
 	acpSessionID        string

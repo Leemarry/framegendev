@@ -17,12 +17,15 @@ const swrMocks = vi.hoisted(() => ({
 const agentApiMocks = vi.hoisted(() => ({
 	createAgentSession: vi.fn(),
 	getAgentChatState: vi.fn(),
+	listAgentAttention: vi.fn(async () => []),
 	listAgentSessions: vi.fn(),
 }));
 
 vi.mock("swr", () => ({
-	default: (_key: unknown, _fetcher: unknown, config?: unknown) => {
+	default: (key: unknown, _fetcher: unknown, config?: unknown) => {
 		swrMocks.configs.push(config);
+		// 待确认汇总单独返回空，避免与会话列表的桩数据混在一起。
+		if (key === "/agent/attention") return { data: [], error: null, isLoading: false };
 		return {
 			data: swrMocks.sessions,
 			error: null,
@@ -33,11 +36,13 @@ vi.mock("swr", () => ({
 }));
 
 vi.mock("@/domains/agent/api/agent", () => ({
+	agentAttentionKey: "/agent/attention",
 	agentChatKey: (projectId?: string | null, sessionId?: string | null) =>
 		`chat:${projectId ?? ""}:${sessionId ?? ""}`,
 	agentSessionsKey: (projectId?: string | null) => `sessions:${projectId ?? ""}`,
 	createAgentSession: agentApiMocks.createAgentSession,
 	getAgentChatState: agentApiMocks.getAgentChatState,
+	listAgentAttention: agentApiMocks.listAgentAttention,
 	listAgentSessions: agentApiMocks.listAgentSessions,
 }));
 

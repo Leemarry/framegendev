@@ -33,6 +33,7 @@ import {
 	useAgentStore,
 } from "@/domains/agent/stores";
 import { setPersistedAgentSessionId } from "@/domains/agent/stores/persistence";
+import { useAttentionTakeover } from "@/domains/agent/lib/useAttentionTakeover";
 import { useProjectStore } from "@/domains/projects/stores";
 import {
 	agentProjectPath,
@@ -66,6 +67,7 @@ export const AgentPanel: React.FC<{
 }) => {
 	const isRunning = useAgentStore(selectAgentIsRunning);
 	const dramiPose = useDramiPose();
+	const { count: attentionCount, openAttention } = useAttentionTakeover();
 	const activeConversation = useAgentStore(selectAgentActiveConversation);
 	const isChatHydrating = useAgentStore((state) => state.isChatHydrating);
 	const activeSessionId = useAgentStore(selectAgentSessionId);
@@ -253,12 +255,21 @@ export const AgentPanel: React.FC<{
 									className="flex min-w-0 flex-1 items-center gap-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
 									onClick={() => onExpandedChange?.(true)}
 								>
-									<DramiMascot className="-ml-1 -mt-3 size-16" pose={dramiPose} />
+									<DramiMascot
+										attentionCount={attentionCount}
+										className="-ml-1 -mt-3 size-16"
+										pose={dramiPose}
+									/>
 									<span>Drami</span>
 								</button>
 							) : (
 								<>
-									<DramiMascot className="size-6" pose={dramiPose} />
+									<DramiMascot
+										attentionCount={attentionCount}
+										className="size-6"
+										onAttentionClick={openAttention}
+										pose={dramiPose}
+									/>
 									<span
 										className="min-w-0 flex-1 truncate"
 										role={onHeaderPointerDown ? "button" : undefined}

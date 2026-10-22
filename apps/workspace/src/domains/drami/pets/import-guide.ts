@@ -1,3 +1,4 @@
+import { dramiPoseFallbacks, dramiPoseLabels, requiredDramiPoses } from "../pose";
 import { petSchemaVersion, type PetDefinition } from "./types";
 
 /**
@@ -106,9 +107,20 @@ export const petImportSteps: readonly string[] = [
 /**
  * 给 AI 的提示词模板。
  *
- * 目标不是让用户读 schema，而是把「照着改」这件事讲清楚：字段含义、六种
- * 姿态固定叫什么、颜色关键字怎么用，最后附一份完整示例。
+ * 目标不是让用户读 schema，而是把「照着改」这件事讲清楚：字段含义、姿态固定
+ * 叫什么、颜色关键字怎么用，最后附一份完整示例。姿态清单从 `pose.ts` 派生，
+ * 以后再加姿态时提示词不会和校验规则对不上。
  */
+const requiredPoseText = requiredDramiPoses.join(" / ");
+
+/** 可缺省姿态的说明，例如「notify（通知）可省略，省略时沿用 waiting」。 */
+const optionalPoseText = Object.entries(dramiPoseFallbacks)
+	.map(
+		([pose, fallback]) =>
+			`${pose}（${dramiPoseLabels[pose as keyof typeof dramiPoseLabels]}）可省略，省略时沿用 ${fallback}`,
+	)
+	.join("；");
+
 export const petPackagePrompt = [
 	"请为我生成一枚 Drami 电子小宠物的宠物包 JSON，我会把它粘贴进产品的「设置 → Drami 动效 → 导入新宠物」。",
 	"",
@@ -117,13 +129,14 @@ export const petPackagePrompt = [
 	"2. 顶层字段：schemaVersion 固定为 1；id 用 2~40 位小写字母/数字/连字符且不能与已有宠物重名；name 不超过 40 字；description 可选。",
 	'3. art：viewBox 用 "0 0 100 100"；pivot 是主体旋转缩放的中心点；body 是若干形状组成的造型；eyes 必须给出 offset 与 normal / happy / shock 三组形状，可选 thinking。',
 	'4. 形状只有两种：{ kind: "path", d } 用 SVG 路径，{ kind: "ellipse", cx, cy, rx, ry } 用椭圆（圆就写 rx=ry）。',
-	'5. 颜色只有两种写法：关键字 bodyGradient / bodyInner / glass / eye / aura / none（会跟随六种姿态自动变色），或固定色 { color: "#rrggbb", opacity }。',
-	"6. themes 必须写满六种姿态 idle / thinking / working / waiting / success / error，每种给 light / mid / dark / eye / aura 五个颜色。",
-	"7. motion 也要写满六种姿态。每个通道都是振荡：value = base + amplitude × sin(frequency × 秒 + phase)，frequency 单位是弧度/秒。可用通道：bodyX、bodyY、rotate、scaleX、scaleY、earLeft、earRight、pendantLeft、pendantRight、topknot。",
-	'8. 姿态切换的一次性动作写在 motion[姿态].intro：{ kind: "jump" 或 "shake", durationMs, amplitude, rotate?, scaleX?, scaleY? }。success 通常 jump、error 通常 shake。',
-	"9. eyes 取 normal / happy / shock / thinking，success 用 happy、error 用 shock。",
-	"10. 可选造型部件：appendage（tentacles 触须或 tail 尾巴）、ears（左右耳）、pendants（左右双马尾）、topknot（呆毛）、rings（同心旋转光环，速度写在 motion[姿态].rings 里）、aura（背景光环）。",
-	"11. 造型尽量对称、重心落在 pivot 附近，尺寸控制在 viewBox 内。",
+	'5. 颜色只有两种写法：关键字 bodyGradient / bodyInner / glass / eye / aura / none（会跟随姿态自动变色），或固定色 { color: "#rrggbb", opacity }。',
+	`6. themes 必须写满这些姿态：${requiredPoseText}，每种给 light / mid / dark / eye / aura 五个颜色。`,
+	`7. motion 也要写满同样的姿态。每个通道都是振荡：value = base + amplitude × sin(frequency × 秒 + phase)，frequency 单位是弧度/秒。可用通道：bodyX、bodyY、rotate、scaleX、scaleY、earLeft、earRight、pendantLeft、pendantRight、topknot。`,
+	`8. 另外有可选姿态：${optionalPoseText}。要写就按同样结构写一份配色和动作，不写也能正常导入。`,
+	'9. 姿态切换的一次性动作写在 motion[姿态].intro：{ kind: "jump" 或 "shake", durationMs, amplitude, rotate?, scaleX?, scaleY? }。success 通常 jump、error 通常 shake。',
+	"10. eyes 取 normal / happy / shock / thinking，success 用 happy、error 用 shock。",
+	"11. 可选造型部件：appendage（tentacles 触须或 tail 尾巴）、ears（左右耳）、pendants（左右双马尾）、topknot（呆毛）、rings（同心旋转光环，速度写在 motion[姿态].rings 里）、aura（背景光环）。",
+	"12. 造型尽量对称、重心落在 pivot 附近，尺寸控制在 viewBox 内。",
 	"",
 	"下面是一份完整可用的示例，请保持同样的结构和字段风格：",
 	petExampleJson,

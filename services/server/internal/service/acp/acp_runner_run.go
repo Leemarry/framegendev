@@ -51,6 +51,7 @@ func (runner *acpAgentRunner) runOnce(ctx context.Context, request agentRunReque
 	client := &acpClient{
 		publish:      publish,
 		workspaceDir: workspaceDir,
+		projectID:    request.ProjectID,
 		sessionID:    request.SessionID,
 		runID:        request.RunID,
 		rawLog:       rawLog,

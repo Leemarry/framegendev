@@ -10,6 +10,7 @@ import (
 	appworkspace "github.com/mediago-dev/mediago-drama/services/server/internal/app/workspace"
 	"github.com/mediago-dev/mediago-drama/services/server/internal/platform/timestamp"
 	serviceagent "github.com/mediago-dev/mediago-drama/services/server/internal/service/agent"
+	serviceattention "github.com/mediago-dev/mediago-drama/services/server/internal/service/attention"
 	servicebilling "github.com/mediago-dev/mediago-drama/services/server/internal/service/billing"
 	servicecapability "github.com/mediago-dev/mediago-drama/services/server/internal/service/capability"
 	servicecodexskill "github.com/mediago-dev/mediago-drama/services/server/internal/service/codexskill"
@@ -47,6 +48,7 @@ type apiHandler struct {
 	billing           *servicebilling.Service
 	generation        *servicegeneration.GenerationService
 	selection         *serviceselection.Service
+	attention         *serviceattention.Service
 	workflows         *serviceworkflow.Service
 	workflowExecution *serviceworkflow.ExecutionService
 	workflowRuns      *serviceworkflow.RunService

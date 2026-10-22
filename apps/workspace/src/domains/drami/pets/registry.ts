@@ -1,4 +1,4 @@
-import { dramiPoses } from "../pose";
+import { dramiPoseHasFallback, dramiPoses } from "../pose";
 import { auraPet } from "./builtin/aura";
 import { kikiPet } from "./builtin/kiki";
 import { nenePet } from "./builtin/nene";
@@ -190,9 +190,14 @@ const artError = (art: unknown): string | null => {
 };
 
 const themesError = (themes: unknown): string | null => {
-	if (!isRecord(themes)) return "themes 需要包含六种姿态";
+	if (!isRecord(themes)) return "themes 需要包含各姿态的配色";
 	for (const pose of dramiPoses) {
 		const palette = themes[pose];
+		if (palette === undefined && dramiPoseHasFallback(pose)) {
+			// 后加姿态对宠物包是可选的：缺省时渲染器沿回落链取，
+			// 这样历史宠物包不必补图也仍然可用。
+			continue;
+		}
 		if (!isRecord(palette)) return `themes.${pose} 缺失`;
 		for (const key of ["light", "mid", "dark", "eye", "aura"] as const) {
 			if (!isColor(palette[key])) return `themes.${pose}.${key} 需要是颜色字符串`;
@@ -202,9 +207,10 @@ const themesError = (themes: unknown): string | null => {
 };
 
 const motionError = (motion: unknown): string | null => {
-	if (!isRecord(motion)) return "motion 需要包含六种姿态";
+	if (!isRecord(motion)) return "motion 需要包含各姿态的动效";
 	for (const pose of dramiPoses) {
 		const value = motion[pose];
+		if (value === undefined && dramiPoseHasFallback(pose)) continue;
 		if (!isRecord(value)) return `motion.${pose} 缺失`;
 		for (const key of [
 			"bodyX",

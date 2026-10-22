@@ -20,6 +20,7 @@ type AgentACPContentBlock = agent.AgentACPContentBlock
 type AgentACPLocation = agent.AgentACPLocation
 type AgentACPPlanEntry = agent.AgentACPPlanEntry
 type AgentACPPermissionRequest = agent.AgentACPPermissionRequest
+type AgentPendingPermissionEntry = agent.AgentPendingPermissionEntry
 type AgentACPRuntimeAlert = agent.AgentACPRuntimeAlert
 type AgentACPToolCallSummary = agent.AgentACPToolCallSummary
 type AgentACPPermissionOption = agent.AgentACPPermissionOption

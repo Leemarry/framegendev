@@ -50,6 +50,43 @@ func (runner *acpAgentRunner) PendingPermissions(sessionID string) []AgentACPPer
 	return client.PendingPermissions()
 }
 
+// PendingPermissionEntries lists every active permission request across all
+// sessions, tagged with the project and session that own it.
+//
+// The per-session listing cannot answer "is any other project blocked right
+// now", which is what the cross-project attention feed needs: a user working in
+// project B must be able to see that project A is waiting on a permission.
+func (runner *acpAgentRunner) PendingPermissionEntries() []AgentPendingPermissionEntry {
+	entries := []AgentPendingPermissionEntry{}
+	runner.activeClients.Range(func(_, value any) bool {
+		client, ok := value.(*acpClient)
+		if !ok || client == nil {
+			return true
+		}
+		requests := client.PendingPermissions()
+		if len(requests) == 0 {
+			return true
+		}
+		projectID := strings.TrimSpace(client.projectID)
+		sessionID := strings.TrimSpace(client.sessionID)
+		for _, request := range requests {
+			entries = append(entries, AgentPendingPermissionEntry{
+				ProjectID: projectID,
+				SessionID: sessionID,
+				Request:   request,
+			})
+		}
+		return true
+	})
+	sort.Slice(entries, func(first int, second int) bool {
+		if entries[first].Request.CreatedAt != entries[second].Request.CreatedAt {
+			return entries[first].Request.CreatedAt < entries[second].Request.CreatedAt
+		}
+		return entries[first].Request.RequestID < entries[second].Request.RequestID
+	})
+	return entries
+}
+
 func (client *acpClient) RequestPermission(ctx context.Context, params acp.RequestPermissionRequest) (acp.RequestPermissionResponse, error) {
 	title := "ACP 请求权限"
 	if params.ToolCall.Title != nil && strings.TrimSpace(*params.ToolCall.Title) != "" {

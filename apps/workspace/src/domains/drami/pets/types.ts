@@ -1,12 +1,20 @@
-import type { DramiPose } from "../pose";
+import type { DramiOptionalPose, RequiredDramiPose } from "../pose";
 
 /**
  * 电子小宠物（Drami 助手形象）的声明式描述。
  *
- * 造型、配色和六种姿态的动效全部是数据，内置宠物与用户导入的宠物走同一套
+ * 造型、配色和各姿态的动效全部是数据，内置宠物与用户导入的宠物走同一套
  * 渲染器 —— 新增宠物不需要写渲染分支。导入时只做校验、不重建对象，所以
  * 宠物包里渲染器不认识的字段会原样保留。
  */
+
+/**
+ * 按姿态的映射：必需姿态全量，声明了回落的姿态可选。
+ *
+ * 用它在类型层面就把「后加姿态对老宠物包是可选的」这件事表达出来，
+ * 与 `dramiPoseFallbacks` 共用同一份姿态事实，不另建清单。
+ */
+export type PetPoseRecord<T> = Record<RequiredDramiPose, T> & Partial<Record<DramiOptionalPose, T>>;
 
 /** 单个姿态的配色：渐变三段 + 眼睛 + 光环。 */
 export interface PetPalette {
@@ -187,8 +195,8 @@ export interface PetDefinition {
 	name: string;
 	description?: string;
 	art: PetArt;
-	themes: Record<DramiPose, PetPalette>;
-	motion: Record<DramiPose, PetPoseMotion>;
+	themes: PetPoseRecord<PetPalette>;
+	motion: PetPoseRecord<PetPoseMotion>;
 }
 
 export const petSchemaVersion = 1;

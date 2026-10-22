@@ -1,4 +1,4 @@
-import { cleanup, render } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { defaultPetId } from "./pets/registry";
 import { useDramiPetStore } from "./store";
@@ -77,5 +77,25 @@ describe("DramiMascot", () => {
 		expect(container.querySelector("[data-drami-pet]")?.getAttribute("data-drami-motion")).toBe(
 			"static",
 		);
+	});
+
+	it("shows a pending-attention badge only when something is waiting", () => {
+		const { container, rerender } = render(<DramiMascot pose="notify" attentionCount={0} />);
+		expect(container.querySelector("[role='status']")).toBeNull();
+
+		rerender(<DramiMascot pose="notify" attentionCount={3} />);
+		expect(screen.getByRole("status")).toHaveTextContent("3");
+		expect(screen.getByRole("status").getAttribute("aria-label")).toBe("3 项待确认");
+
+		rerender(<DramiMascot pose="notify" attentionCount={120} />);
+		expect(screen.getByRole("status")).toHaveTextContent("99+");
+	});
+
+	it("makes the badge clickable when a handler is provided", () => {
+		const onAttentionClick = vi.fn();
+		render(<DramiMascot attentionCount={2} onAttentionClick={onAttentionClick} />);
+
+		fireEvent.click(screen.getByRole("button", { name: /2 项待确认/ }));
+		expect(onAttentionClick).toHaveBeenCalledTimes(1);
 	});
 });

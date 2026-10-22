@@ -7,6 +7,7 @@ import {
 	lerpPetFrame,
 	petFrameForPose,
 	petStaticFrame,
+	poseTheme,
 	prefersReducedMotion,
 	tentaclePath,
 	type PetFrame,
@@ -23,6 +24,15 @@ export interface DramiMascotProps {
 	paused?: boolean;
 	/** 指定宠物 id，用于设置页逐只预览；不传时用主使用的宠物。 */
 	petId?: string;
+	/**
+	 * 待确认事项数量，>0 时在右上角显示角标。
+	 *
+	 * 由调用方传入而不是组件自己取数：设置页逐只预览宠物时不该冒出角标，
+	 * 而工作台里的小宠物需要。角标本身只是提示，点它才打开抽屉。
+	 */
+	attentionCount?: number;
+	/** 点击角标的回调，通常是打开待确认抽屉。 */
+	onAttentionClick?: () => void;
 }
 
 /**
@@ -37,10 +47,12 @@ export function DramiMascot({
 	working = false,
 	paused = false,
 	petId,
+	attentionCount = 0,
+	onAttentionClick,
 }: DramiMascotProps) {
 	const pet = useDramiPet(petId);
 	const resolvedPose = pose ?? (working ? "working" : "idle");
-	const palette = pet.themes[resolvedPose] ?? pet.themes.idle;
+	const palette = poseTheme(pet, resolvedPose);
 	const eyeVariant = eyesForPose(pet, resolvedPose);
 	const { art } = pet;
 	const tentacles = art.appendage?.kind === "tentacles" ? art.appendage : null;
@@ -173,13 +185,13 @@ export function DramiMascot({
 
 	return (
 		<span
-			aria-hidden="true"
 			className={cn("relative inline-block shrink-0", className)}
 			data-drami-motion={animated ? "animated" : "static"}
 			data-drami-pet={pet.id}
 			data-drami-pose={resolvedPose}
 		>
 			<svg
+				aria-hidden="true"
 				viewBox={art.viewBox}
 				focusable="false"
 				preserveAspectRatio="xMidYMid meet"
@@ -327,6 +339,36 @@ export function DramiMascot({
 					</g>
 				</g>
 			</svg>
+
+			{attentionCount > 0 ? (
+				onAttentionClick ? (
+					<button
+						type="button"
+						onClick={onAttentionClick}
+						className={dramiAttentionBadgeClass}
+						aria-label={`${attentionCount} 项待确认，点击查看`}
+						title={`${attentionCount} 项待确认`}
+					>
+						{attentionBadgeText(attentionCount)}
+					</button>
+				) : (
+					// 没有回调时只做提示，不用 button：这个挂载点可能整体被包在
+					// 另一个按钮里，嵌套 button 是非法结构。
+					<span
+						role="status"
+						className={dramiAttentionBadgeClass}
+						aria-label={`${attentionCount} 项待确认`}
+						title={`${attentionCount} 项待确认`}
+					>
+						{attentionBadgeText(attentionCount)}
+					</span>
+				)
+			) : null}
 		</span>
 	);
 }
+
+const dramiAttentionBadgeClass =
+	"absolute -right-1 -top-1 z-10 flex min-w-5 items-center justify-center rounded-full border border-warning-border bg-warning-surface px-1 text-[10px] font-semibold leading-5 text-warning-foreground shadow-sm";
+
+const attentionBadgeText = (count: number): string => (count > 99 ? "99+" : String(count));

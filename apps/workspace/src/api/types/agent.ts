@@ -471,3 +471,45 @@ export interface AgentACPConfigSelection {
 	source?: string;
 	value?: string;
 }
+
+/**
+ * 等待人工处理的事项类型。
+ *
+ * 四种都是「agent 停下来等人」，但后果不同：`generation_plan` 点了才花钱，
+ * 另外三种不点就跑不下去。`selection` 是所有非生成确认的 agent 表单
+ * （`kind: form` 及领域自定义 kind）的统一归类——kind 是开放集合，逐条枚举
+ * 会漏掉没记住的那个。
+ */
+export type AgentAttentionKind =
+	| "generation_plan"
+	| "selection"
+	| "permission_request"
+	| "document_tool_approval";
+
+/**
+ * 跨项目待确认事项。
+ *
+ * 与服务端 `internal/service/attention` 的 `Item` 一一对应；`id` 已带类型前缀
+ * （如 `generation_plan:xxx`），可直接当列表 key 用。
+ */
+export interface AgentAttentionItem {
+	id: string;
+	kind: AgentAttentionKind;
+	projectId: string;
+	projectName: string;
+	title: string;
+	detail?: string;
+	sessionId?: string;
+	requestId?: string;
+	itemCount: number;
+	createdAt: string;
+	/** 该事项所属会话的落库运行状态，如 `paused`、`running`。 */
+	sessionState?: string;
+	/**
+	 * 那次运行已经结束了（重启、失败、取消）。
+	 *
+	 * 条目还在，但点了也没有会话接单，所以界面必须说明「需要重新发起」，
+	 * 而不是让用户以为点一下就能继续。
+	 */
+	sessionEnded?: boolean;
+}

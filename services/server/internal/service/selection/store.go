@@ -325,13 +325,10 @@ func (store *Service) finishTerminalRunSelectionUnlocked(projectID string, curre
 	return record, nil
 }
 
+// isTerminalSelectionRunStatus 委托给 domain 里的唯一定义：待确认中心也要用同一份
+// 「运行已结束」判定，两边各写一份必然漂移。
 func isTerminalSelectionRunStatus(status string) bool {
-	switch strings.TrimSpace(status) {
-	case "completed", "failed", "cancelled", "finished", "interrupted", "paused":
-		return true
-	default:
-		return false
-	}
+	return domain.AgentRunStatusIsTerminal(status)
 }
 
 // WaitForSelection blocks until the selection leaves pending or the blocking

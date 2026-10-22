@@ -163,6 +163,35 @@ func (repo *AgentSessionRepository) ReleaseRootRunLease(
 	return result.RowsAffected == 1, nil
 }
 
+// ListAgentSessionLastStatuses returns the persisted last_status of the given
+// sessions, keyed by session id. Unknown ids are simply absent from the map.
+//
+// It is batched on purpose: the global attention feed asks about every pending
+// item at once, and one query per item would turn one page load into N queries.
+func (repo *AgentSessionRepository) ListAgentSessionLastStatuses(sessionIDs []string) (map[string]string, error) {
+	statuses := make(map[string]string, len(sessionIDs))
+	cleaned := make([]string, 0, len(sessionIDs))
+	for _, id := range sessionIDs {
+		if trimmed := strings.TrimSpace(id); trimmed != "" {
+			cleaned = append(cleaned, trimmed)
+		}
+	}
+	if len(cleaned) == 0 {
+		return statuses, nil
+	}
+
+	var models []domain.AgentSessionModel
+	if err := repo.db.Select("session_id", "last_status").
+		Where("session_id IN ?", cleaned).
+		Find(&models).Error; err != nil {
+		return nil, fmt.Errorf("listing agent session statuses: %w", err)
+	}
+	for _, model := range models {
+		statuses[model.SessionID] = strings.TrimSpace(model.LastStatus)
+	}
+	return statuses, nil
+}
+
 // GetAgentSession returns a session by ID.
 func (repo *AgentSessionRepository) GetAgentSession(sessionID string) (domain.AgentSessionModel, error) {
 	var model domain.AgentSessionModel

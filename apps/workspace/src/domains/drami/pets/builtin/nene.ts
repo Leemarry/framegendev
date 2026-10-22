@@ -151,6 +151,7 @@ export const nenePet: PetDefinition = {
 		waiting: { light: "#fb923c", mid: "#fb923c", dark: "#c2410c", eye: "#38bdf8", aura: "#fb923c" },
 		success: { light: "#f472b6", mid: "#db2777", dark: "#be185d", eye: "#38bdf8", aura: "#f472b6" },
 		error: { light: "#f87171", mid: "#ef4444", dark: "#dc2626", eye: "#38bdf8", aura: "#f87171" },
+		notify: { light: "#fef9c3", mid: "#facc15", dark: "#a16207", eye: "#38bdf8", aura: "#facc15" },
 	},
 	motion: {
 		idle: {
@@ -229,6 +230,24 @@ export const nenePet: PetDefinition = {
 				durationMs: 400,
 				amplitude: 6,
 				rotate: 16,
+				scaleX: 1.05,
+				scaleY: 0.95,
+			},
+		},
+		notify: {
+			bodyX: { amplitude: 3, frequency: 5.5 },
+			bodyY: { base: -2, amplitude: 2, frequency: 5.5 },
+			rotate: { amplitude: 8, frequency: 5 },
+			pendantLeft: { amplitude: 11, frequency: 6.5 },
+			pendantRight: { amplitude: -11, frequency: 6.5 },
+			topknot: { amplitude: 14, frequency: 7 },
+			eyes: "normal",
+			aura: 1,
+			intro: {
+				kind: "shake",
+				durationMs: 500,
+				amplitude: 8,
+				rotate: 14,
 				scaleX: 1.05,
 				scaleY: 0.95,
 			},

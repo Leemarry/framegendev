@@ -387,7 +387,9 @@ it("seeds the project starter without sending and hides starters for an existing
 	useAgentStore.getState().resetSession();
 	const view = renderAgentChat(AgentChat);
 	fireEvent.click(screen.getByRole("button", { name: /从灵感开始写剧本/ }));
-	expect(useAgentStore.getState().composerSeed?.text).toContain("适合漫剧制作的剧本");
+	// 起点文案已改成「先 load_skill 装载 screenplay-writer，再按流水线推进」，
+	// 这里断言语义锚点而不是整句原文，免得每次调文案都要改测试。
+	expect(useAgentStore.getState().composerSeed?.text).toContain("screenplay-writer");
 	expect(testState.runAgentPrompt).not.toHaveBeenCalled();
 	view.unmount();
 	useAgentStore

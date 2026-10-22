@@ -32,6 +32,7 @@ export const AgentChatComposerForm: React.FC<{
 	composerContext: ComposerContext;
 	composerRef: React.RefObject<AgentComposerHandle | null>;
 	disabled: boolean;
+	draftKey?: string | null;
 	fileInputRef: React.RefObject<HTMLInputElement | null>;
 	isRuntimeConfigLoading: boolean;
 	isSkillsLoading: boolean;
@@ -63,6 +64,7 @@ export const AgentChatComposerForm: React.FC<{
 	composerContext,
 	composerRef,
 	disabled,
+	draftKey = null,
 	readOnly = false,
 	fileInputRef,
 	isRuntimeConfigLoading,
@@ -120,6 +122,7 @@ export const AgentChatComposerForm: React.FC<{
 				ref={composerRef}
 				className="agent-composer-main"
 				disabled={disabled}
+				draftKey={draftKey}
 				globalScope={globalScope}
 				placeholder={
 					openComments.length > 0

@@ -32,6 +32,23 @@ func (repo *AgentSelectionRepository) ListPendingAgentSelections(projectID strin
 	return models, nil
 }
 
+// ListPendingAgentSelectionsAllProjects returns every pending selection across
+// all projects.
+//
+// It backs the global attention feed: the per-project listing cannot answer
+// "which other project is waiting for me", which is exactly what a user who is
+// working elsewhere needs to see.
+func (repo *AgentSelectionRepository) ListPendingAgentSelectionsAllProjects() ([]domain.AgentSelectionModel, error) {
+	models := []domain.AgentSelectionModel{}
+	if err := repo.db.Where("status = ?", "pending").
+		Order("created_at ASC").
+		Find(&models).Error; err != nil {
+		return nil, fmt.Errorf("listing pending agent selections across projects: %w", err)
+	}
+	normalizeAgentSelectionModels(models)
+	return models, nil
+}
+
 // CreateAgentSelection inserts an agent selection.
 func (repo *AgentSelectionRepository) CreateAgentSelection(model domain.AgentSelectionModel) error {
 	normalizeAgentSelectionModel(&model)

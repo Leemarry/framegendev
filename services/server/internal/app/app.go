@@ -177,6 +177,7 @@ func NewHandlerWithConfig(staticFS fs.FS, config Config) http.Handler {
 	codexSkillHandler := httphandlers.NewCodexSkills(api.codexSkills)
 	approvalHandler := httphandlers.NewDocumentToolApprovals(api.workspaceState, repository.IsRecordNotFound)
 	selectionHandler := httphandlers.NewAgentSelections(api.selection, repository.IsRecordNotFound)
+	attentionHandler := httphandlers.NewAgentAttention(api.attention)
 	permissionHandler := httphandlers.NewAgentPermissions(api)
 	chatHandler := httphandlers.NewAgentChat(api.workspaceState, api.PendingAgentPermissions)
 	messageHandler := httphandlers.NewAgentMessages(api)
@@ -248,6 +249,7 @@ func NewHandlerWithConfig(staticFS fs.FS, config Config) http.Handler {
 		CodexSkills:           codexSkillHandler,
 		DocumentToolApprovals: approvalHandler,
 		AgentSelections:       selectionHandler,
+		AgentAttention:        attentionHandler,
 		AgentPermissions:      permissionHandler,
 		AgentChat:             chatHandler,
 		AgentMessages:         messageHandler,

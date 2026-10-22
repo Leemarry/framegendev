@@ -1,5 +1,7 @@
 # Drami 电子小宠物与六姿态动效
 
+> 部分已过期，仅供参考：姿态已扩到七态（新增 `notify` 通知），代码也已从 `domains/agent/pets/` 迁到 `domains/drami/pets/`。当前事实源是 [Drami 待确认中心](drami-attention-center.md) §4「第 7 姿态 `notify`」与 `apps/workspace/src/domains/drami/pose.ts`；本文其余关于帧引擎、宠物包契约、验证方式的描述仍然有效。
+
 记录「全局 Drami 助手与动效控制」的实现取舍、宠物包契约和验证方式。功能进度只写在 [差距表](../parity/GAP.md)，本文不重复。
 
 ## 结构
