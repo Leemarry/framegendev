@@ -27,6 +27,9 @@ const (
 	// background WITHOUT a tracked notification target, so clients can still
 	// revalidate resource covers/counts. It carries no notification record.
 	generationTaskCompletedEventType = "generation.task.completed"
+	// generationTaskFailedEventType announces a task that ended in failure.
+	// 失败必须有独立事件：只播完成事件时，用户永远等不到「生成失败」的提醒。
+	generationTaskFailedEventType    = "generation.task.failed"
 	generationNotificationBufferSize = 128
 	generationNotificationListLimit  = 100
 )
@@ -184,8 +187,44 @@ func (service *GenerationNotificationService) AnnounceTaskCompletion(task Genera
 		ID:        "task-completed-" + task.ID,
 		Type:      generationTaskCompletedEventType,
 		ProjectID: projectID,
+		Task:      generationEventTaskSummary(task),
 		CreatedAt: firstNonEmpty(task.UpdatedAt, timestamp.NowRFC3339Nano()),
 	})
+}
+
+// AnnounceTaskFailure tells connected clients that a task just failed.
+//
+// 失败提醒和完成提醒走同一条 SSE 通道，客户端才能用同一套「一批只提醒一次」
+// 的聚合逻辑处理成功与失败；分开两条链路会让聚合变复杂且容易双重提醒。
+func (service *GenerationNotificationService) AnnounceTaskFailure(task GenerationTaskRecord) {
+	if service == nil || service.initErr != nil || !isFailedGenerationTaskStatus(task.Status) {
+		return
+	}
+	projectID := GenerationProjectIDForRequest(task.ProjectID, "")
+	if projectID == "" {
+		return
+	}
+	service.broker.Publish(GenerationNotificationEvent{
+		ID:        "task-failed-" + task.ID,
+		Type:      generationTaskFailedEventType,
+		ProjectID: projectID,
+		Task:      generationEventTaskSummary(task),
+		CreatedAt: firstNonEmpty(task.UpdatedAt, timestamp.NowRFC3339Nano()),
+	})
+}
+
+// generationEventTaskSummary 把任务压成客户端聚合所需的几个字段。
+// 只带聚合和提示要用的东西（批次、类型、错误、可重试），不把整条任务塞进事件。
+func generationEventTaskSummary(task GenerationTaskRecord) *GenerationNotificationEventTask {
+	return &GenerationNotificationEventTask{
+		ID:        task.ID,
+		BatchID:   strings.TrimSpace(task.BatchID),
+		Kind:      task.Kind,
+		Status:    task.Status,
+		Error:     task.Error,
+		ErrorCode: task.ErrorCode,
+		Retryable: task.Retryable,
+	}
 }
 
 // ListNotifications lists completed generation notifications.

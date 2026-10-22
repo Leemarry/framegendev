@@ -11,8 +11,13 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mediago-dev/mediago-drama/packages/core/pkg/generation"
 	"github.com/mediago-dev/mediago-drama/packages/core/pkg/multimodal"
 )
+
+// customProviderLabel 是自定义通道在失败信息里的自称，用户配的是自己的
+// baseURL，报「自定义供应商」比报内部 id 更好懂。
+const customProviderLabel = "自定义供应商"
 
 // TextProvider executes a fixed definition/model/credential snapshot.
 type TextProvider struct {
@@ -69,7 +74,13 @@ func Request(ctx context.Context, client *http.Client, baseURL, path, protocol, 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		defer resp.Body.Close()
 		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 8192))
-		return nil, fmt.Errorf("供应商 HTTP %d: %s", resp.StatusCode, SafeError(string(raw), key))
+		// 走统一的失败分类：裸字符串会让上层既拿不到「内容被拒 / 参数不对 /
+		// 限流」的判断，也没有可重试标记，最后只能把供应商原文丢给用户看。
+		return nil, generation.HTTPErrorFromBody(
+			customProviderLabel,
+			resp.StatusCode,
+			SafeError(string(raw), key),
+		)
 	}
 	return resp, nil
 }

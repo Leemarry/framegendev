@@ -77,6 +77,10 @@ type GenerationNotificationsResponse = dto.GenerationNotificationsResponse
 // GenerationNotificationEvent is one generation notification SSE event.
 type GenerationNotificationEvent = dto.GenerationNotificationEvent
 
+// GenerationNotificationEventTask is the task summary carried by a terminal
+// generation event, used by clients to aggregate one reminder per batch.
+type GenerationNotificationEventTask = dto.GenerationNotificationEventTask
+
 // GenerationAsset is a generated asset reference or inline payload.
 type GenerationAsset = dto.GenerationAsset
 

@@ -274,11 +274,26 @@ type GenerationNotificationsResponse struct {
 
 // GenerationNotificationEvent is one SSE payload for generation notifications.
 type GenerationNotificationEvent struct {
-	ID           string                       `json:"id"`
-	Type         string                       `json:"type"`
-	ProjectID    string                       `json:"projectId,omitempty"`
-	Notification GenerationNotificationRecord `json:"notification"`
-	CreatedAt    string                       `json:"createdAt"`
+	ID           string                           `json:"id"`
+	Type         string                           `json:"type"`
+	ProjectID    string                           `json:"projectId,omitempty"`
+	Notification GenerationNotificationRecord     `json:"notification"`
+	Task         *GenerationNotificationEventTask `json:"task,omitempty"`
+	CreatedAt    string                           `json:"createdAt"`
+}
+
+// GenerationNotificationEventTask summarizes the task behind a terminal
+// generation event. Clients need it to collapse one reminder per batch and to
+// tell a retryable failure from a policy rejection without refetching the whole
+// task list — the event itself used to carry no task identity at all.
+type GenerationNotificationEventTask struct {
+	ID        string `json:"id"`
+	BatchID   string `json:"batchId,omitempty"`
+	Kind      string `json:"kind,omitempty"`
+	Status    string `json:"status"`
+	Error     string `json:"error,omitempty"`
+	ErrorCode string `json:"errorCode,omitempty"`
+	Retryable bool   `json:"retryable,omitempty"`
 }
 
 // GenerationAsset is a generated asset reference or inline payload.

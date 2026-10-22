@@ -89,29 +89,73 @@ func HTTPErrorFromResponse(provider string, response *http.Response) error {
 	}
 
 	body, _ := io.ReadAll(io.LimitReader(response.Body, 4096))
-	statusCode := response.StatusCode
-	reason := FailureProviderError
-	code := "provider_http_error"
-	message := "Provider request failed."
-	retryable := statusCode == http.StatusTooManyRequests || statusCode >= 500
-	if statusCode == http.StatusTooManyRequests {
-		reason = FailureRateLimited
-		code = "rate_limited"
-		message = "Provider rate limit exceeded."
-	} else if statusCode == http.StatusUnauthorized || statusCode == http.StatusForbidden {
-		reason = FailureAuthentication
-		code = "authentication"
-		message = "Provider authentication failed."
-	}
+	return HTTPErrorFromBody(provider, response.StatusCode, string(body))
+}
+
+// HTTPErrorFromBody creates an HTTPError when the caller already read (and
+// possibly redacted) the response body. Keeping classification here means every
+// provider channel normalizes failures the same way.
+func HTTPErrorFromBody(provider string, statusCode int, body string) *HTTPError {
+	trimmedBody := strings.TrimSpace(body)
+	code, reason, message, retryable := classifyHTTPFailure(statusCode, trimmedBody)
 	return &HTTPError{
 		Provider:   provider,
 		StatusCode: statusCode,
-		Body:       strings.TrimSpace(string(body)),
+		Body:       trimmedBody,
 		Code:       code,
 		Reason:     reason,
 		Message:    message,
 		Retryable:  retryable,
 	}
+}
+
+// Markers that mean the provider refused the content itself rather than the
+// request shape. Checked before parameter markers because several channels
+// report moderation rejections with an `invalid_parameters` code — trusting the
+// code first would tell the user "你的参数填错了" when the real problem is the
+// prompt.
+var policyViolationMarkers = []string{
+	"policyviolation",
+	"policy_violation",
+	"content policy",
+	"content_policy",
+	"contentpolicy",
+	"usage polic",
+	"违反",
+	"内容政策",
+	"内容审核",
+	"违规内容",
+}
+
+var invalidParameterMarkers = []string{
+	"invalidparameter",
+	"invalid_parameter",
+	"invalid_request",
+	"badrequest",
+}
+
+func classifyHTTPFailure(statusCode int, body string) (string, FailureReason, string, bool) {
+	normalized := strings.ToLower(body)
+	for _, marker := range policyViolationMarkers {
+		if strings.Contains(normalized, marker) {
+			return "policy_violation", FailurePolicyViolation, "Provider policy rejected the request.", false
+		}
+	}
+	for _, marker := range invalidParameterMarkers {
+		if strings.Contains(normalized, marker) {
+			return "invalid_parameter", FailureInvalidParameter, "Provider rejected request parameters.", false
+		}
+	}
+	if statusCode == http.StatusTooManyRequests {
+		return "rate_limited", FailureRateLimited, "Provider rate limit exceeded.", true
+	}
+	if statusCode == http.StatusUnauthorized || statusCode == http.StatusForbidden {
+		return "authentication", FailureAuthentication, "Provider authentication failed.", false
+	}
+	if statusCode >= 500 {
+		return "provider_http_error", FailureProviderError, "Provider service failed.", true
+	}
+	return "provider_http_error", FailureProviderError, "Provider request failed.", false
 }
 
 // FailureFromError extracts normalized provider failure details from an error.

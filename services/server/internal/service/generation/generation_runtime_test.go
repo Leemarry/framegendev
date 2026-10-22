@@ -632,11 +632,19 @@ func TestFailedGenerationResponseMapsProviderFailure(t *testing.T) {
 	if response.Message != "供应商返回错误，请稍后重试或调整请求。" {
 		t.Fatalf("message = %q, want provider failure message", response.Message)
 	}
-	if response.Error != rawBody ||
-		response.ErrorCode != "provider_http_error" ||
+	// 用户看到的是「该怎么办」+ 供应商那句人话，而不是整段 JSON：
+	// 原始响应体里有 code/type 这类机器字段，糊在界面上没人能看懂。
+	if !strings.Contains(response.Error, "has not activated the model") ||
+		!strings.Contains(response.Error, "Ark Console") {
+		t.Fatalf("error = %q, want the provider's readable explanation", response.Error)
+	}
+	if strings.Contains(response.Error, `"error"`) || strings.Contains(response.Error, "{") {
+		t.Fatalf("error = %q, must not leak the raw JSON body", response.Error)
+	}
+	if response.ErrorCode != "provider_http_error" ||
 		response.ErrorType != "provider_error" ||
 		response.Retryable {
-		t.Fatalf("response = %+v, want structured provider failure with raw detail", response)
+		t.Fatalf("response = %+v, want structured provider failure fields", response)
 	}
 }
 

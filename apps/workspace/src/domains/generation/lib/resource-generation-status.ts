@@ -80,16 +80,30 @@ const latestActiveOrRecentGenerationTask = (tasks: GenerationTask[]) =>
 // 在任务列表里找出匹配 (documentId, sectionId) 的一条状态：优先展示「进行中」的生成，
 // 只有当该资源没有任何进行中的任务时，才回退到最新一条（完成/失败）。这样一条历史失败
 // 不会盖过正在进行的生成——「有在生成就显示生成中」。
+export const sectionGenerationTasks = (
+	tasks: GenerationTask[],
+	documentId: string,
+	sectionId: string,
+) =>
+	tasks.filter(
+		(task) =>
+			task.documentId?.trim() === documentId.trim() && task.sectionId?.trim() === sectionId.trim(),
+	);
+
+// 某个章节当前应当代表的生成任务：有进行中的取最新的进行中，否则取最新一条历史。
+// 「章节状态」与「自动化环节」共用这一处挑选规则，避免两份不同的取最新逻辑。
+export const latestSectionGenerationTask = (
+	tasks: GenerationTask[],
+	documentId: string,
+	sectionId: string,
+) => latestActiveOrRecentGenerationTask(sectionGenerationTasks(tasks, documentId, sectionId));
+
 export const generationStatusForSection = (
 	tasks: GenerationTask[],
 	documentId: string,
 	sectionId: string,
 ) => {
-	const matchingTasks = tasks.filter(
-		(task) =>
-			task.documentId?.trim() === documentId.trim() && task.sectionId?.trim() === sectionId.trim(),
-	);
-	const task = latestActiveOrRecentGenerationTask(matchingTasks);
+	const task = latestSectionGenerationTask(tasks, documentId, sectionId);
 	return task ? resourceGenerationStatusFromTask(task) : undefined;
 };
 

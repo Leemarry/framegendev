@@ -53,6 +53,10 @@ type GenerationTaskService struct {
 	// It anchors "the task finished" at the write that makes it true — poll
 	// re-upserts of an already-completed task do not re-fire.
 	onTaskCompleted func(GenerationTaskRecord)
+	// onTaskFailed fires exactly once per non-terminal→failed transition. 失败
+	// 也要单独一个回调：只有完成回调时，用户永远收不到「生成失败了」的提醒，
+	// 而这恰恰是他最需要知道的一条。
+	onTaskFailed func(GenerationTaskRecord)
 }
 
 // SetTaskStartedListener installs the active-task transition callback.
@@ -69,6 +73,14 @@ func (service *GenerationTaskService) SetTaskCompletionListener(listener func(Ge
 		return
 	}
 	service.onTaskCompleted = listener
+}
+
+// SetTaskFailureListener installs the failure-transition callback.
+func (service *GenerationTaskService) SetTaskFailureListener(listener func(GenerationTaskRecord)) {
+	if service == nil {
+		return
+	}
+	service.onTaskFailed = listener
 }
 
 type generationTaskModel = domain.GenerationTaskModel
@@ -911,6 +923,7 @@ func (service *GenerationTaskService) upsertTask(task GenerationTaskRecord, requ
 
 	startedTransition := false
 	completedTransition := false
+	failedTransition := false
 	// Registered before the lock's deferred unlock, so it runs after the
 	// mutex is released (LIFO) — the listener may read back through the
 	// service or publish events without re-entering the lock.
@@ -920,6 +933,9 @@ func (service *GenerationTaskService) upsertTask(task GenerationTaskRecord, requ
 		}
 		if notifyCompletion && completedTransition && service.onTaskCompleted != nil {
 			service.onTaskCompleted(task)
+		}
+		if notifyCompletion && failedTransition && service.onTaskFailed != nil {
+			service.onTaskFailed(task)
 		}
 	}()
 	service.mu.Lock()
@@ -997,6 +1013,8 @@ func (service *GenerationTaskService) upsertTask(task GenerationTaskRecord, requ
 		IsActiveGenerationStatus(task.Status)
 	completedTransition = !isCompletedGenerationTaskStatus(previousStatus) &&
 		isCompletedGenerationTaskStatus(task.Status)
+	failedTransition = !IsTerminalGenerationTaskStatus(previousStatus) &&
+		isFailedGenerationTaskStatus(task.Status)
 	return true, nil
 }
 
@@ -1042,6 +1060,18 @@ func shouldDefaultSelectGenerationAsset(task GenerationTaskRecord) bool {
 func isCompletedGenerationTaskStatus(status string) bool {
 	switch strings.ToLower(strings.TrimSpace(status)) {
 	case "completed", "succeeded", "success":
+		return true
+	default:
+		return false
+	}
+}
+
+// isFailedGenerationTaskStatus reports whether a status means the task failed.
+// Cancelled tasks are deliberately excluded: the user asked for them to stop,
+// so announcing "生成失败" would be noise, not information.
+func isFailedGenerationTaskStatus(status string) bool {
+	switch strings.ToLower(strings.TrimSpace(status)) {
+	case "failed", "error":
 		return true
 	default:
 		return false

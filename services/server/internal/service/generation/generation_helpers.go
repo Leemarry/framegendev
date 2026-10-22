@@ -2,10 +2,12 @@ package generation
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"regexp"
 	"strings"
+	"unicode/utf8"
 
 	coregeneration "github.com/mediago-dev/mediago-drama/packages/core/pkg/generation"
 	"github.com/mediago-dev/mediago-drama/services/server/internal/domain"
@@ -195,14 +197,88 @@ func FailedGenerationResponse(id string, err error) GenerationMessageResponse {
 	}
 }
 
+// generationSafeFailureError 组装给用户看的失败文案。
+//
+// 真正的毛病是「供应商的整段 JSON 原样贴在界面上」，不是「别显示原文」：后台自己
+// 写的非 JSON 说明（例如「图片生成超时」）本来就是人话，而且带着业务含义，必须
+// 原样保留。所以只对 JSON 响应体做提炼，其余一律照旧。
 func generationSafeFailureError(failure generationFailureDetails) string {
-	if raw := strings.TrimSpace(failure.Raw); raw != "" {
+	raw := strings.TrimSpace(failure.Raw)
+	if raw != "" && !looksLikeJSONPayload(raw) {
 		return raw
 	}
-	if message := strings.TrimSpace(failure.Message); message != "" {
+
+	message := strings.TrimSpace(failure.Message)
+	detail := readableGenerationFailureDetail(raw)
+
+	switch {
+	case message != "" && detail != "" && !strings.Contains(message, detail):
+		return message + " " + detail
+	case message != "":
 		return message
+	case detail != "":
+		return detail
+	default:
+		return "生成请求失败。"
 	}
-	return "生成请求失败。"
+}
+
+// looksLikeJSONPayload 判断原文是不是机器数据而不是人话。
+func looksLikeJSONPayload(raw string) bool {
+	start := strings.Index(raw, "{")
+	if start < 0 {
+		return false
+	}
+	end := strings.LastIndex(raw, "}")
+	return end > start
+}
+
+// readableGenerationFailureDetail 从供应商原始错误里挖出人类可读的那一句。
+//
+// 只认 message 一类的字段，挖不到就返回空——宁可少说，也不把整段 JSON 甩给用户。
+func readableGenerationFailureDetail(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return ""
+	}
+	start := strings.Index(raw, "{")
+	end := strings.LastIndex(raw, "}")
+	if start < 0 || end <= start {
+		return ""
+	}
+
+	var payload map[string]any
+	if err := json.Unmarshal([]byte(raw[start:end+1]), &payload); err != nil {
+		return ""
+	}
+	for _, key := range []string{"message", "error_message", "msg", "detail", "reason"} {
+		if line := readableFailureString(payload[key]); line != "" {
+			return line
+		}
+	}
+	if nested, ok := payload["error"].(map[string]any); ok {
+		for _, key := range []string{"message", "error_message", "msg", "detail"} {
+			if line := readableFailureString(nested[key]); line != "" {
+				return line
+			}
+		}
+	}
+	return ""
+}
+
+func readableFailureString(value any) string {
+	text, ok := value.(string)
+	if !ok {
+		return ""
+	}
+	text = strings.TrimSpace(text)
+	if text == "" || strings.ContainsAny(text, "{}") {
+		return ""
+	}
+	if utf8.RuneCountInString(text) > 300 {
+		text = string([]rune(text)[:300]) + "…"
+	}
+	return text
 }
 
 // SubmittingGenerationResponse returns a local async submission response.
@@ -575,7 +651,7 @@ func isGenerationTimeoutError(err error) bool {
 func generationFailureMessage(failure coregeneration.FailureInfo) string {
 	switch failure.Reason {
 	case coregeneration.FailurePolicyViolation:
-		return "生成结果触发供应商内容安全策略，未返回可用结果。"
+		return "提示词或参考图触发了供应商内容审核，未生成结果。请修改描述后重试（原样重试通常还会被拒）。"
 	case coregeneration.FailureInvalidParameter:
 		return "请求参数无效，请调整参数后重试。"
 	case coregeneration.FailureTimeout:

@@ -283,6 +283,70 @@ func TestGenerationTaskCompletionTransitionAnnouncesUntrackedTasks(t *testing.T)
 	expectEvent("retry completion transition")
 }
 
+func TestGenerationTaskFailureTransitionAnnouncesFailure(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "workspace.db")
+	repos, err := repository.OpenWorkspaceRepositories(dbPath)
+	testutil.CloseDB(t, repos.DB)
+	if err != nil {
+		t.Fatalf("OpenWorkspaceRepositories() error = %v", err)
+	}
+	seedGenerationTaskProject(t, dbPath, "project-a")
+	notifications := NewGenerationNotificationServiceFromRepository(repos.GenerationNotifications, nil, nil)
+	tasks := newTestGenerationTaskService(t, dbPath, nil)
+	tasks.SetTaskFailureListener(notifications.AnnounceTaskFailure)
+	events, unsubscribe := notifications.Subscribe()
+	defer unsubscribe()
+
+	task := GenerationTaskRecord{
+		ID:        "task-failed",
+		BatchID:   "batch-1",
+		ProjectID: "project-a",
+		Kind:      "image",
+		Status:    "running",
+	}
+	if err := tasks.Upsert(task); err != nil {
+		t.Fatalf("Upsert(running) error = %v", err)
+	}
+
+	task.Status = "failed"
+	task.Error = "提示词触发了供应商内容审核"
+	task.Retryable = false
+	if err := tasks.Upsert(task); err != nil {
+		t.Fatalf("Upsert(failed) error = %v", err)
+	}
+
+	select {
+	case event := <-events:
+		if event.Type != "generation.task.failed" {
+			t.Fatalf("event type = %q, want generation.task.failed", event.Type)
+		}
+		if event.Task == nil {
+			t.Fatal("failed event must carry the task summary for client-side aggregation")
+		}
+		// 客户端靠这三个字段做「一批只提醒一次」和不带重试按钮的区分。
+		if event.Task.BatchID != "batch-1" || event.Task.Status != "failed" || event.Task.Retryable {
+			t.Fatalf("task summary = %+v", event.Task)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("no failure event published")
+	}
+
+	// 取消是用户主动要求停止，不该再提醒成「生成失败」。
+	cancelled := GenerationTaskRecord{ID: "task-cancelled", ProjectID: "project-a", Kind: "image", Status: "running"}
+	if err := tasks.Upsert(cancelled); err != nil {
+		t.Fatalf("Upsert(cancelled running) error = %v", err)
+	}
+	cancelled.Status = "cancelled"
+	if err := tasks.Upsert(cancelled); err != nil {
+		t.Fatalf("Upsert(cancelled) error = %v", err)
+	}
+	select {
+	case event := <-events:
+		t.Fatalf("cancelled task must not announce a failure, got %+v", event)
+	case <-time.After(150 * time.Millisecond):
+	}
+}
+
 func TestAnnounceTaskCompletionSkipsTrackedTasks(t *testing.T) {
 	dbPath := filepath.Join(t.TempDir(), "workspace.db")
 	repos, err := repository.OpenWorkspaceRepositories(dbPath)

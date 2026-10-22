@@ -114,6 +114,7 @@ func (workflow *GenerationService) SetGenerationNotifications(notifications *Gen
 	if workflow.generationTasks != nil && notifications != nil {
 		workflow.generationTasks.SetTaskStartedListener(notifications.AnnounceTaskStarted)
 		workflow.generationTasks.SetTaskCompletionListener(notifications.AnnounceTaskCompletion)
+		workflow.generationTasks.SetTaskFailureListener(notifications.AnnounceTaskFailure)
 	}
 }
 
