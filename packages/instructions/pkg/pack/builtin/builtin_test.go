@@ -19,7 +19,7 @@ func TestBuiltinPackParses(t *testing.T) {
 	}
 	if bundle.Manifest.ID != "builtin" ||
 		bundle.Manifest.Name != "默认技能包" ||
-		counts[pack.KindSkill] != 13 ||
+		counts[pack.KindSkill] != 14 ||
 		counts[pack.KindPrompt] != 10 {
 		t.Fatalf("builtin manifest=%#v counts=%#v", bundle.Manifest, counts)
 	}
@@ -33,7 +33,7 @@ func TestBuiltinPackParses(t *testing.T) {
 			foundAutoMentionResolver = true
 			continue
 		}
-		if entry.Slug == "image-generation" || entry.Slug == "video-generation" || entry.Slug == "image-prompt-standard" {
+		if entry.Slug == "image-generation" || entry.Slug == "video-generation" || entry.Slug == "image-prompt-standard" || entry.Slug == "document-automation" {
 			if hidden, _ := entry.Metadata["hidden"].(bool); hidden {
 				t.Fatalf("%s hidden = %#v, want visible so load_skill can resolve it", entry.Slug, entry.Metadata["hidden"])
 			}
@@ -313,6 +313,62 @@ func TestBuiltinCreativeSkillsDoNotBlockOnMissingVisualStyle(t *testing.T) {
 			t.Fatalf("builtin skills missing %s", slug)
 		}
 	}
+}
+
+func TestDocumentAutomationSkillOwnsPipelineOrder(t *testing.T) {
+	bundle, err := Builtin(context.Background())
+	if err != nil {
+		t.Fatalf("Builtin() error = %v", err)
+	}
+
+	for _, entry := range bundle.Entries {
+		if entry.Kind != pack.KindSkill || entry.Slug != "document-automation" {
+			continue
+		}
+
+		body := entry.Description + "\n" + entry.Body
+		for _, fragment := range []string{
+			"抽取实体",
+			"批量出图",
+			"生成分镜",
+			"批量出片",
+			"`screenplay-writer`",
+			"`character-image`",
+			"`image-prompt-standard`",
+			"`storyboard-writer`",
+			"`video-generation`",
+			"缺图的引用项要先回到第 2 步补齐",
+			"重跑只提交明确失败的项",
+			"提交成功后当前 run 立即结束",
+			"用户可能在等待期间切换到别的项目",
+			"目标章节必须已有稳定锚点",
+			"任一环节目标数量超过 50 时先分批",
+			"不编造文档 ID、section ID、资产 ID、任务 ID",
+			"不要整段展示给用户",
+		} {
+			if !strings.Contains(body, fragment) {
+				t.Fatalf("document-automation missing orchestration rule %q:\n%s", fragment, body)
+			}
+		}
+		for _, fragment := range []string{
+			"七段结构",
+			"60–150 字",
+			"ask_user_form",
+			"generate_media_batch",
+			"promptSupplements",
+			"confirmationSelectionId",
+		} {
+			if strings.Contains(body, fragment) {
+				t.Fatalf("document-automation should reference skills instead of restating %q:\n%s", fragment, body)
+			}
+		}
+		if hint, ok := entry.Metadata["hint"].(map[string]string); !ok || len(hint) != 0 {
+			t.Fatalf("document-automation hint = %#v, want no document category restriction", entry.Metadata["hint"])
+		}
+		return
+	}
+
+	t.Fatal("builtin skills missing document-automation")
 }
 
 func TestAutoMentionResolverOwnsAutomaticMentionRules(t *testing.T) {

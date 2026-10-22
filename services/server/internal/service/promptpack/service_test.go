@@ -188,8 +188,17 @@ func TestServiceSeedsBuiltinPackIdempotently(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListEntries() second error = %v", err)
 	}
-	if len(first) != 9 || len(second) != len(first) {
-		t.Fatalf("skill counts first=%d second=%d, want 9 visible skills and idempotent", len(first), len(second))
+	// 这里不写死条数：内置包会持续加 skill，写死数字等于把「当前内容」抄成
+	// 断言，每次加内容都得改测试，真正的性质是「非空、不重复、重复读幂等」。
+	if len(first) == 0 || len(second) != len(first) {
+		t.Fatalf("skill counts first=%d second=%d, want a non-empty and idempotent set", len(first), len(second))
+	}
+	seen := make(map[string]struct{}, len(first))
+	for _, entry := range first {
+		if _, duplicated := seen[entry.ID]; duplicated {
+			t.Fatalf("entry %q listed twice in %#v", entry.ID, first)
+		}
+		seen[entry.ID] = struct{}{}
 	}
 	if _, ok := findEntry(first, "auto-mention-resolver"); !ok {
 		t.Fatalf("entries = %#v, want auto-mention-resolver", first)

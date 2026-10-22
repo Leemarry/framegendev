@@ -1,12 +1,16 @@
 import { createPortal } from "react-dom";
+import { useMemo } from "react";
+import { DocumentAutomationRunSummary } from "./DocumentAutomationRunSummary";
 import { DocumentBatchToolbar } from "./DocumentBatchToolbar";
 import { Check, Copy, ImageIcon, Settings2, X } from "lucide-react";
 import { PhotoProvider } from "react-photo-view";
 import "react-photo-view/dist/react-photo-view.css";
 import type { MarkdownDocument } from "@/domains/documents/stores";
 import { documentCategoryDescriptorMap } from "@/domains/documents/lib/categories";
+import { automationProfileForCategory } from "@/domains/documents/lib/automation-stages";
 import { useDocumentGeneration } from "@/domains/documents/hooks/useDocumentGeneration";
 import { documentGenerationVersions } from "@/domains/generation/lib/document-generation-history";
+import { sectionAutomationRun } from "@/domains/generation/lib/section-automation-run";
 import { BatchGenerationSettingsDialog } from "@/domains/generation/components/BatchGenerationSettingsDialog";
 import { Button } from "@/shared/components/ui/button";
 import { DocumentGenerationResult } from "./DocumentGenerationResult";
@@ -75,6 +79,26 @@ export const DocumentResourcePanel = ({
 				),
 		);
 	const completedCount = results.filter(({ versions }) => versions.length > 0).length;
+	const automationProfile = automationProfileForCategory(document.category);
+	const automationRun = useMemo(
+		() =>
+			sectionAutomationRun({
+				documentId: document.id,
+				outputKind: automationProfile.outputKind ?? "image",
+				projectId,
+				sectionIds: resources.map((resource) => resource.sectionId),
+				selectedAssets: controller.selected.assets,
+				tasks,
+			}),
+		[
+			automationProfile.outputKind,
+			controller.selected.assets,
+			document.id,
+			projectId,
+			resources,
+			tasks,
+		],
+	);
 	return (
 		<>
 			{open && (
@@ -123,6 +147,13 @@ export const DocumentResourcePanel = ({
 						</div>
 					</header>
 					<div className="document-resource-notices">
+						{automationProfile.generates && (
+							<DocumentAutomationRunSummary
+								run={automationRun}
+								disabled={locked}
+								onRetryFailed={(sectionIds) => controller.start(sectionIds)}
+							/>
+						)}
 						<details className="document-resource-tip">
 							<summary className="flex cursor-pointer list-none items-center gap-2">
 								<Copy className="size-3.5 text-primary" />
