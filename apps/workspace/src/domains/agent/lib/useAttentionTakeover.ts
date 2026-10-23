@@ -2,6 +2,7 @@ import { useCallback } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import useSWR from "swr";
 import type { AgentAttentionItem } from "@/api/types/agent";
+import { createAgentSession } from "@/domains/agent/api/agent";
 import { useAgentAttention } from "@/domains/agent/lib/useAgentAttention";
 import { getProjects, projectsKey } from "@/domains/projects/api/projects";
 import { agentProjectPath, agentProjectRouteState } from "@/domains/workspace/lib/workbench-route";
@@ -29,8 +30,8 @@ export const useAttentionTakeover = () => {
 		[projectsPayload],
 	);
 
-	const takeover = useCallback(
-		(item: AgentAttentionItem) => {
+	const navigateToSession = useCallback(
+		(item: AgentAttentionItem, sessionId: string) => {
 			const store = useAgentLayoutStore.getState();
 			const currentProjectId = getRouteProjectId(location.search)?.trim() || "";
 			if (currentProjectId && currentProjectId !== item.projectId) {
@@ -46,11 +47,31 @@ export const useAttentionTakeover = () => {
 			}
 			store.setAttentionInboxOpen(false);
 			store.setTab("agent");
-			navigate(agentProjectPath(item.projectId, { agentSessionId: item.sessionId }), {
+			navigate(agentProjectPath(item.projectId, { agentSessionId: sessionId }), {
 				state: agentProjectRouteState("agent"),
 			});
 		},
 		[location.pathname, location.search, navigate, projectNameOf],
+	);
+
+	const takeover = useCallback(
+		(item: AgentAttentionItem) => {
+			if (item.sessionId) navigateToSession(item, item.sessionId);
+		},
+		[navigateToSession],
+	);
+
+	/**
+	 * 失效确认的会话已经结束，原确认无法恢复；建一个新会话并落到那里，
+	 * 让用户从同一项目、同一入口重新发起，而不是点进一个不存在的会话。
+	 */
+	const restart = useCallback(
+		async (item: AgentAttentionItem) => {
+			const session = await createAgentSession(item.projectId, true);
+			if (!session.sessionId) throw new Error("新建会话没有返回会话 ID");
+			navigateToSession(item, session.sessionId);
+		},
+		[navigateToSession],
 	);
 
 	/**
@@ -65,5 +86,5 @@ export const useAttentionTakeover = () => {
 		store.setAttentionInboxOpen(true);
 	}, []);
 
-	return { items, count, takeover, openAttention, projectNameOf };
+	return { items, count, takeover, restart, openAttention, projectNameOf };
 };

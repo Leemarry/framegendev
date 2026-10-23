@@ -2,6 +2,7 @@ import { BellRing, ChevronDown, ChevronUp, CircleAlert, RefreshCw } from "lucide
 import type React from "react";
 import { useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
+import { toast } from "sonner";
 import type { AgentAttentionItem } from "@/api/types/agent";
 import {
 	attentionKindHints,
@@ -34,7 +35,7 @@ export const AgentAttentionInbox: React.FC = () => {
 	const setOpen = useAgentLayoutStore((state) => state.setAttentionInboxOpen);
 	const returnTo = useAgentLayoutStore((state) => state.attentionReturnTo);
 	const clearReturnTo = useAgentLayoutStore((state) => state.clearAttentionReturnTo);
-	const { items, takeover, projectNameOf } = useAttentionTakeover();
+	const { items, takeover, restart, projectNameOf } = useAttentionTakeover();
 	const { error, isLoading, refresh } = useAgentAttention();
 	const navigate = useNavigate();
 	const surfaceRef = useRef<HTMLDivElement>(null);
@@ -136,7 +137,20 @@ export const AgentAttentionInbox: React.FC = () => {
 							<ul className="space-y-1">
 								{group.items.map((item) => (
 									<li key={item.id}>
-										<AttentionRow item={item} onOpen={() => takeover(item)} />
+										<AttentionRow
+											item={item}
+											onOpen={() => {
+												if (item.sessionEnded) {
+													void restart(item).catch((error) => {
+														toast.error("重新发起失败", {
+															description: error instanceof Error ? error.message : "请稍后重试",
+														});
+													});
+													return;
+												}
+												takeover(item);
+											}}
+										/>
 									</li>
 								))}
 							</ul>
@@ -181,7 +195,7 @@ const AttentionRow: React.FC<{ item: AgentAttentionItem; onOpen: () => void }> =
 				</span>
 			</span>
 			<span className="shrink-0 text-[11px] font-medium text-warning-foreground">
-				{sessionNotice ? "去查看" : "去处理"}
+				{item.sessionEnded ? "重新发起" : sessionNotice ? "去查看" : "去处理"}
 			</span>
 		</button>
 	);

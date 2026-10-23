@@ -18,6 +18,12 @@ const attentionMock: {
 	refresh: vi.fn(),
 };
 
+const sessionMock = vi.hoisted(() => ({ createAgentSession: vi.fn() }));
+
+vi.mock("@/domains/agent/api/agent", () => ({
+	createAgentSession: sessionMock.createAgentSession,
+}));
+
 vi.mock("@/domains/agent/lib/useAgentAttention", () => ({
 	useAgentAttention: () => ({
 		items: attentionMock.items,
@@ -209,5 +215,24 @@ describe("AgentAttentionInbox", () => {
 		renderInbox();
 
 		expect(screen.getByText(/该对话已暂停（应用重启过），需重新发起/)).toBeInTheDocument();
+	});
+
+	it("reopens an ended confirmation in a fresh session", async () => {
+		attentionMock.items = [item({ sessionEnded: true, sessionState: "ended" })];
+		sessionMock.createAgentSession.mockResolvedValue({ sessionId: "session-new" });
+		useAgentLayoutStore.setState({ attentionInboxOpen: true });
+		renderInbox();
+
+		fireEvent.click(screen.getByRole("button", { name: /重新发起/ }));
+
+		await waitFor(() =>
+			expect(sessionMock.createAgentSession).toHaveBeenCalledWith("project-a", true),
+		);
+		await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent("session-new"));
+		expect(useAgentLayoutStore.getState().attentionReturnTo).toMatchObject({
+			projectId: "project-b",
+			path: "/projects?projectId=project-b",
+			targetProjectName: "雨夜木屋",
+		});
 	});
 });
