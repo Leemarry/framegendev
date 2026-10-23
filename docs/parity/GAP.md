@@ -149,12 +149,12 @@
 |---|---|---|---|---|---|---|
 | documents | 工作区视图与工具栏分组 | `views:`文档工作区视图、`content`正文、`timeline`时间轴；`openComments/closeComments`、`openResources/closeResources`、`collaborationTools`/`projectTools`/`historyTools` | `WritingWorkspace.tsx:70/81` 正文/时间轴 tab；`:113` CommentsGutter；`:118` EpisodeTimelineView；`DocumentHeaderActions.tsx:44-70` 变更记录/批注/资源栏开关 | 无（结构对齐） | - | ✅ |
 | documents | 文档类型与新建入口 | `categories`：screenplay 剧本 / character 角色 / scene 场景 / prop 道具 / storyboard 分镜 / reference 资料 + overview；新建文档对话框含各类型说明与"其他方式""资料上传"分支 | `lib/categories.ts` 6 类齐（含 overview 过滤）；入口在项目侧栏 | 对话框本体文案与"其他方式/资料上传"分支需运行验证；侧栏入口与官方"新建文档"弹窗形态不一致 | S | 🟡 |
-| documents | 章节历史 | `section.*`：区块历史、恢复当前区块到{{version}}、仅此区块（其他区块保持不变）、恢复会写入新的整篇历史、这个区块还没有历史版本 | `DocumentHistoryPanel` 只有整篇历史，无区块维度 | 加章节历史面板、区块级比较与恢复入口 | M | ❌ |
+| documents | 章节历史 | `section.*`：区块历史、恢复当前区块到{{version}}、仅此区块（其他区块保持不变）、恢复会写入新的整篇历史、这个区块还没有历史版本 | `DocumentSectionHistoryDialog.tsx` 按 H2 选择章节，读取历史版本内容，仅替换目标区块并保留其他区块；恢复走现有保存队列生成新的整篇历史；无历史时显示“这个区块还没有历史版本”；见 [P1 实现](../dev/p1-gap-implementation.md) | 无（官方区块级差异视图未单独做，当前为区块全文对比） | M | ✅ |
 | documents | 整篇历史抽屉 | `history.*`：整篇文档/选择历史版本/恢复生成新版本/元数据变更提示/当前版本·时间/版本计数/`dirty`（等待保存完成）/`conflictDescription` | `DocumentHistoryPanel.tsx:282` 选择历史版本 combobox；`DocumentHistorySnapshot` 当前版本/历史版本 hash；恢复确认文案已有 | 缺 `historyRail`（当前 / 查看更早的 {{count}} 个版本）分组、元数据变更提示、保存中禁用文案 | S | 🟡 |
 | documents | 差异视图 | `diff.*`：并列/统一布局、上一个/下一个变更、变更 {{position}} / {{count}}、阅读视图、源文件、展开 {{count}} 未变更行、无变化 | `DocumentHistoryDiff.tsx` 支持 parallel + reading | 缺布局切换按钮组、变更导航与计数、展开未变更行 | S | 🟡 |
 | documents | 批注 | 结构：`WritingWorkspace-D5-aetNc.js` 的 `comments.*`；正文/悬空与交给 Agent 同行，正文批注 `overflow-hidden` 按锚点布局；可见：用户提供 0.1.17 截图 | `CommentsGutter` 顶部分类/提交、宽批注区与正文同底色、卡片随锚点滚动，批注区滚轮驱动正文；按完整可见文本匹配跨格式/跨段引用，真正删除的引用保留悬空；`WritingEditor` 在编辑器句柄更新时重新注册，点击批注选中全文引用；本地浏览器：现有 6 条显示正文 4/悬空 2，滚动 180px 两侧同移，点击选区及打开 Drami 保留 documentId 已验证；截图 `.cache/parity/drami-dock-review/comments-layout-fixed.png`、`comments-selection-fixed.png`；相关 35 测试及 lint/format/build 通过 | 官方拖动调整栏宽、密集批注折叠仍未实现；未重新运行官方实例验证 | S | 🟡 |
-| documents | 正文内查找 | 文档搜索：`搜索正文`、上一个/下一个匹配、第 {{position}} 个匹配共 {{total}} 个、没有匹配结果、Escape 关闭 | 无 | 缺正文内查找栏与快捷键 | S | ❌ |
-| documents | 全局文档搜索 | `search.*`：搜索{{scope}}文档、所有项目/当前项目、最近文档/最近更新、标题匹配/正文匹配、找到 {{count}} 个匹配、部分项目文档加载失败 | 无（⌘K 只搜项目） | 缺文档搜索对话框 + 后端按标题/正文检索 | M | ❌ |
+| documents | 正文内查找 | 文档搜索：`搜索正文`、上一个/下一个匹配、第 {{position}} 个匹配共 {{total}} 个、没有匹配结果、Escape 关闭 | `DocumentFindBar.tsx` + `WritingEditor`：Ctrl/Cmd+F 打开，上/下一个匹配与计数，Enter/Shift+Enter 导航，Escape 关闭；编辑器句柄按文本节点定位并滚动选区；见 [P1 实现](../dev/p1-gap-implementation.md) | 无 | S | ✅ |
+| documents | 全局文档搜索 | `search.*`：搜索{{scope}}文档、所有项目/当前项目、最近文档/最近更新、标题匹配/正文匹配、找到 {{count}} 个匹配、部分项目文档加载失败 | `ProjectDocumentSearchDialog.tsx`：当前项目用 store、其他项目并发加载；标题/正文匹配、最近更新、匹配计数；部分项目失败保留其余结果并提示；见 [P1 实现](../dev/p1-gap-implementation.md) | 仍是前端按项目加载后检索，未做服务端全文索引 | M | ✅ |
 | documents | 资源预览栏 | `resourcePreview`：批量操作、`「{{title}}」还没有可生成的资源`、打开项目后预览文档生成的资源、调整资源预览宽度 | 分镜栏保留；角色/场景/道具新增图片结果栏，保持现有项目 UI，直接在正文格式工具栏追加全选/批量生成（无需先开资源栏），预览支持候选/主图/重生成与段落关联线，见 [资源模型](DOCUMENT-RESOURCE-MODEL.md#2026-10-21文档-h2-批量图片-p0-与原型接线) | 仍缺拖拽调宽；真实供应商出图未实测 | S | 🟡 |
 | documents | 分镜同步轨道 | `tracks`：画面/旁白/字幕/音乐/素材 + 各自空态；`groupCount:{{count}} 个组 · {{duration}}`；折叠/展开分镜同步面板 | `StoryboardTimelinePanel.tsx:41-62` 5 轨齐全，空态文案与官方一致 | 音乐轨道标签写"背景音乐"，官方为"音乐"；缺分组计数与折叠按钮 | S | 🟡 |
 | documents | 区块生成入口 | `章节音频`/`章节视频`；audio/video 生成弹窗的 `source`：文章语音 / 文章视频 / 文章生成 / 文章文本 | `DocumentSectionGenerator.tsx` + `GenerationModalShell.tsx`；按用户要求，H2 图片菜单仅角色／场景／道具显示，剧本／分镜／资料隐藏，见 [类别接线](DOCUMENT-RESOURCE-MODEL.md#2026-10-21h2-图片菜单按文档类别开放) | 核对四种 source 文案与弹窗标题 | S | 🟡 |
@@ -163,7 +163,7 @@
 | documents | 保存队列与冲突 | `window.saveConflict`、`window.saveFailed` | `DocumentStateSync`、`DocumentConflictNotice`、`stores/document-save-queue.ts`；冲突/恢复提示已移入正文顶部正常布局，不再与底部 Drami 重叠，浏览器 2040/960 宽核对；恢复读取显示实际 HTTP 错误与加载状态，超时保留原稿并允许重试；补齐恢复生命周期：安全载入后标记来源快照已处理；正文、元数据和既有评论已被保存的旧稿自动归档；可手动保留当前正文并归档旧稿，原副本保留，新修改仍提示；恢复/保存/仓储 60 条测试及 lint/format/build 通过；浏览器两窗口和再次刷新均无旧稿提示，证据 `.cache/parity/drami-dock-review/recovery-lifecycle-fixed.png` | 无 | - | ✅ |
 | documents | 文档自动化流水线（写→出图→分镜→出片） | 官方无对应功能，本项目扩展 | 技能 document-automation 四环节 + 服务端 internal/service/automation（pipeline/engine/http_executor）+ cmd/automation-run；前端 utomation-stages.ts / section-automation-run.ts 只由任务派生运行视图。实测链路（2026-10-23）：后端带 SUB2API_API_KEY 启动后，app 内 dsh agent 可正常读写文档；EP001 五份文档（剧本 9 场 / 角色 5 / 场景 4 / 道具 7 / 分镜 9 组）已产出并带完整 section 锚点，见 [交接](docs/dev/handoff-document-automation-skills.md) | ① 未设凭据时 agent 整轮失败（MISSING_CREDENTIAL），~/.dsh/.credentials.yaml 的 efs 对 headless 不生效；② 单轮输出约 1000 字即截断，需二次「续写」提示；③ 长轮次后 workspace 全接口死锁，只能重启后端；④ H3 变体层级仍被后端静默丢弃（levelDocumentResourceSections 只认 H2） | M | 🟡 |
 
-**已对齐**：正文/时间轴双视图、评论栏与资源栏开关、整篇历史与并排差异、@提及解析、章节生成引用、保存队列与冲突提示、批注正文/悬空分类、文档 6 类型。
+**已对齐**：正文/时间轴双视图、评论栏与资源栏开关、整篇历史与并排差异、章节历史与区块恢复、正文内查找、全局文档搜索、@提及解析、章节生成引用、保存队列与冲突提示、批注正文/悬空分类、文档 6 类型。
 
 ---
 
@@ -176,21 +176,21 @@
 |---|---|---|---|---|---|---|
 | episode | 剪辑工作台布局 | `title:剪辑工作台`、`close:关闭剪辑工作台`；素材区 / 预览 / 时间轴 / 检查器四区 | `EpisodeNLEWorkbench.tsx`：`剪辑素材区`、`剪辑预览`、`剪辑时间轴`、`片段检查器`、`片段参数` aria 齐全 | 无 | - | ✅ |
 | episode | 撤销/重做 | `undoTimeline` / `redoTimeline` | `EpisodeNLEWorkbench.tsx:191/207` 撤销/重做 | 无 | - | ✅ |
-| episode | 分割片段 | `splitClip:分割片段` | 无 | 按播放头分割片段的工具栏按钮与逻辑 | M | ❌ |
-| episode | 吸附 | `snap:吸附`（开关） | 无 | 吸附开关 + 对齐到播放头/相邻片段 | S | ❌ |
-| episode | 逐帧 | `nextFrame:下一帧` / `previousFrame:上一帧` | 无 | 逐帧按钮与快捷键 | S | ❌ |
+| episode | 分割片段 | `splitClip:分割片段` | `nle-editing.ts` 的 `splitNLEClip` 校验切点、按速度继承源时间并保留总时长；工作台工具栏与 `EpisodeNLEWorkbench` 播放头分割已接；见 [P1 实现](../dev/p1-gap-implementation.md) | 无 | M | ✅ |
+| episode | 吸附 | `snap:吸附`（开关） | `snapTimelineTime` + `timelineSnapPoints` 对齐播放头、片段起止与画幅边界；工作台“吸附”开关控制时间轴点击与分割落点 | 无 | S | ✅ |
+| episode | 逐帧 | `nextFrame:下一帧` / `previousFrame:上一帧` | `EpisodeNLEPlayer` 增加上一帧/下一帧按钮，按 30fps 步进；播放器聚焦时支持方向键逐帧、空格播放/暂停 | 无 | S | ✅ |
 | episode | 素材视图/筛选 | `viewAssets:素材视图`、`filterAssets:筛选素材` | 有素材区 + `搜索剪辑素材` + `素材分类` | 官方是"视图 + 筛选"两层，我们是单层分类；需运行核对 | S | 🟡 |
 | episode | 生成剪辑方案 | `generatePlan:生成剪辑方案`；`previewProposal:预览{{label}}`、`apply:应用{{label}}`、`applyAll:全部应用`、`undoApply:取消应用{{label}}` | 无 | 方案生成（后端）+ 预览/应用/撤销（前端） | L | ❌ |
 | episode | Drami 剪辑指令 | `command:Drami 剪辑指令`、`name:Drami 剪辑助手`、`readStoryboards:已读取 {{count}} 个分镜`、`defaultPrompt` | `EpisodeNLEWorkbench.tsx:424` 占位"Drami 剪辑助手【待开发】" | 接 agent 会话，输出剪辑指令并落到方案 | L | 🚧 |
 | episode | 导出（视频 + 剪映） | `exportAll:导出全部分镜`、`exportAllTitle`、`exportJianying:导出剪映草稿`、`savedCount:已保存 {{count}} 个视频`、`skippedCount:跳过 {{count}} 个未生成分镜`、`partial`、`failedCount` | `EpisodeTimelineView.tsx:452` 剪映导出入口 + `EpisodeNLEExportDialog`（导出剪映草稿、已导出 N 个分镜） | 缺"导出全部分镜视频"（批量保存/下载）与跳过统计 | M | 🟡 |
 | episode | 剪映导出前置校验 | `jianyingFolderMissing`（→设置里选草稿文件夹）、`jianyingNoClips`、`noVideos`、`exists`（同名草稿已存在）、`unsupported`（非本地素材无法写入） | `EpisodeNLEExportDialog.tsx:70` 只有"导出失败，请重试" | 补 5 类前置校验与精确文案 | S | 🟡 |
-| episode | 预览失败态 | `previewError.title:预览播放失败`、`description`、`notReady:预览播放器尚未准备好` | 无 | 预览器错误态与重试 | S | ❌ |
+| episode | 预览失败态 | `previewError.title:预览播放失败`、`description`、`notReady:预览播放器尚未准备好` | `EpisodeNLEPlayer` 在视频错误时显示覆盖层“预览播放失败”、说明与“重试”；无片段时显示“预览播放器尚未准备好”；截帧复用同一播放源 | 无 | S | ✅ |
 | episode | 字幕 | `tracks.caption:字幕`、`captionEmpty:未填写对白字幕`；SRT 解析在 `srt-parser-*.js` | `EpisodeNLECaptionInspector.tsx` 有片段字幕编辑 | 缺 SRT 导入/导出（解析器已在官方包里，需自实现或引依赖） | M | 🟡 |
-| episode | 截帧 | `frameCapture`：截取视频画面、保存首帧/尾帧、快捷截取（不定位直接入库）、拖动时间轴选帧、截帧时间输入 | 无 | 截帧对话框（写入素材库） | M | ❌ |
+| episode | 截帧 | `frameCapture`：截取视频画面、保存首帧/尾帧、快捷截取（不定位直接入库）、拖动时间轴选帧、截帧时间输入 | 共享 `FrameCaptureDialog`：视频预览、时间轴滑杆/时间输入、首帧/上一帧/下一帧/尾帧、保存当前帧到素材库；工作台工具栏“截帧”按播放头定位；见 [P1 实现](../dev/p1-gap-implementation.md) | 无 | M | ✅ |
 | episode | 保存草稿 | `saveDraft:保存草稿`、`save.*`（保存失败/文件已保存/视频素材保存失败） | NLE 编辑随项目状态持久化，无显式"保存草稿"入口 | 显式保存入口与失败提示需运行验证 | S | 🟡 |
 | episode | 分镜同步面板 | `分镜同步` 5 轨 + `groupCount` + 折叠/展开 | `StoryboardTimelinePanel` 已有 | 同 documents 分镜同步行 | - | ✅ |
 
-**已对齐**：NLE 三栏工作台、撤销/重做、素材区搜索与分类、片段检查器、音频目标轨道、画幅切换、剪映草稿导出主链路、分镜同步轨道、片段条播放/定位/生成。
+**已对齐**：NLE 三栏工作台、撤销/重做、分割片段、吸附、逐帧、素材区搜索与分类、片段检查器、音频目标轨道、画幅切换、预览失败态与重试、截帧、剪映草稿导出主链路、分镜同步轨道、片段条播放/定位/生成。
 
 **官方有、我们没有的接口**：剪映导出走本地草稿目录（`JianyingDraftPanel`，我们已有设置项）；方案生成与截帧若走后端，需要 `POST /episodes/:id/clip-plans` 与 `POST /generation/frames` 之类的新接口（官方 chunk 里未出现固定路径，属推断，实施前需用官方实例验证）。
 
@@ -209,7 +209,7 @@
 | generation | 生成会话侧栏 | `generation.sidebar`：groups 音频/图片/文本/视频生成、`newConversation`、新建会话对话框（生成类型 + 会话名称 + `{{kind}}探索`）、删除会话（"{{count}} 条记录一并删除"）、历史会话、当前 | 后端 `/generation/sessions` 全有（GET/POST/DELETE/preferences）；前端 `Studio.tsx` 用 `?conversation=` 定位，侧栏走 `studio-conversations` 屏 | 缺新建会话对话框（类型 + 名称）与分组标题文案；删除确认文案需对齐 | M | 🟡 |
 | generation | 历史列表与状态 | `history.emptyKindTitle:暂无{{kind}}生成记录`、`emptyDescription`、`item.cancelled`、`item.failed`、`generating`、`timing.*`（已用/生成 {{time}}/导入 {{time}}）、`units`（张/段/个） | `MediaGenerationHistory.tsx`（44KB）含派生、用此提示词、复制提示词、选入 | 缺"已取消"状态、timing/units 文案、"素材导入"来源标签 | S | 🟡 |
 | generation | 历史条目删除语义 | `item.delete{Title,Description}`（按 kind：删除这张图片？）、`deleteRecordTitle`、`deleteImported*`（仅从生成列表移除，素材库源文件保留）、`deleteMixed*`、`deleteAfterFinish` | 有删除，统一按记录删除 | 缺"素材导入项只移除列表项"的区分与混合确认文案 | M | 🟡 |
-| generation | 历史操作菜单 | `history.actions`：取消生成、截取画面、复制/使用提示词、删除、派生、下载、编辑、预览、从素材库中选择 | 已有派生/提示词/下载/预览；视频普通生成列表补齐素材库卡片，空列表及已有结果时均可导入，沿用真实素材上传/加入历史/选用契约 | 缺视频结果截帧；图片入口的素材库卡片尚未接入 | M | 🟡 |
+| generation | 历史操作菜单 | `history.actions`：取消生成、截取画面、复制/使用提示词、删除、派生、下载、编辑、预览、从素材库中选择 | 已有派生/提示词/下载/预览；视频结果通过共享 `FrameCaptureDialog` 截帧并写入素材库；视频普通生成列表补齐素材库卡片，空列表及已有结果时均可导入，沿用真实素材上传/加入历史/选用契约 | 图片入口的素材库卡片尚未接入 | M | 🟡 |
 | generation | 选入/取消选入 | `selectImage/selectVideo/selectAudio/selectResult` + `cancel*` | `GenerationImagePreviewSlider.tsx:55` 选入/取消选入 | 无 | - | ✅ |
 | generation | 生成通知 | `/generation/notifications`(GET)、`/read`、`/events`；`title:生成通知`、`{{count}} 条未读`、`全部已读`、`empty:生成完成后会显示在这里` | `GenerationNotificationSync` + `GenerationNotificationButton`；server 侧 `routes.go:461-486` 已有三组通知路由 | 缺未读数徽标与"全部已读"，SSE 断点需核对 | S | 🟡 |
 | generation | 生成弹窗入口与标题 | `MediaGenerationDialog-C_wPklEs.js`：视频普通生成显示素材库卡片、视频工作台抽屉；父层 rightPane 在普通/工作流模式下共用 | 时间线及 section 视频入口已接素材库卡片和视频工作台；时间线右侧列出所有视频分镜，切换同步标题/提示词/历史/选用归属，工作流共用此栏；两分镜实际导入/选用/刷新持久化通过 | 通用 section 入口仍只显示当前资源，缺同文档完整资源切换；底部提示词工具栏布局仍需对齐；图片/音频入口待补 | M | 🟡 |
@@ -217,12 +217,12 @@
 | generation | 生成参数控件 | `dialogs`：`count`生成数量、`primary/secondary`（其他设置）、`reference`（使用参考素材/参考图）、`voice`音色（全部/收藏 + 年龄/性别/语言/音色风格） | `BatchGenerationSettingsDialog`、`ReferenceSelectionDialog`、`MediaGenerationDialogs.tsx:233-660` 音色选择（收藏持久化 `generation.minimax.voiceFavorites`） | 无 | - | ✅ |
 | generation | 提示词操作 | `moreActions`：`copyPrompt`、`documentation`模型文档、`importPrompt`（覆盖并导入/替换当前编辑器提示词/禁用/无提示词/已一致/标题） | `PromptEditor` + `PromptOptimizeControl` | 缺"导入提示词（覆盖确认）"与"模型文档"链接 | S | 🟡 |
 | generation | 生成设置表单 | `GenerationSettingsForm` + 模型/版本/供应商、`modelPicker`：ComfyUI 实例 / ComfyUI 工作流 / HyperFrames 模板 | `GenerationSettingsForm.tsx`(28KB) + `useGenerationSettingsForm.ts`(30KB) + `GenerationModelRoutePicker` | 缺 comfyInstance / comfyWorkflow / hyperFramesTemplate 三类选择器 | M | 🟡 |
-| generation | 生成预设 | `modelPreset:生成预设`、`unavailableModel`、`chooseModel:选择预设模型`、`clearPreset`、`presetNotConfigured`、`optionalPreset`、`catalogError` | 无（`apps/workspace/src` 搜不到"生成预设"） | 加预设选择器与不可用提示 | M | ❌ |
+| generation | 生成预设 | `modelPreset:生成预设`、`unavailableModel`、`chooseModel:选择预设模型`、`clearPreset`、`presetNotConfigured`、`optionalPreset`、`catalogError` | `GenerationPresetPicker` + `generation-presets.ts`：保存当前模型/参数为预设、应用、删除、同名覆盖；不可用模型显示“预设不可用”，无模型时禁用保存；按 kind 本机持久化；见 [P1 实现](../dev/p1-gap-implementation.md) | 预设为本机 localStorage，未接服务端同步 | M | ✅ |
 | generation | 文档资源批量生成 | `documentResources`：`batchGenerate:批量生成`、全选/清空、按类型空态、卡片主图与预览 nth、状态 pending/failed/completed | 已接 H2 图片 P0：正文勾选、记忆设置直接提交、分页版本、主图、部分失败与超时保护，见 [资源模型](DOCUMENT-RESOURCE-MODEL.md#2026-10-21文档-h2-批量图片-p0-与原型接线) | H3、持久 run、定稿锁及 episode/视频自动化未接；真实供应商待验 | L | 🟡 |
-| generation | 截帧 | `frameCapture`（同 episode） | 无 | 与 episode 共用同一个截帧组件 | M | ❌ |
+| generation | 截帧 | `frameCapture`（同 episode） | 视频生成历史卡片与右键菜单“截取画面”，复用 `FrameCaptureDialog`，保存到素材库；与 episode 共用 `shared/lib/video-frame.ts` | 无 | M | ✅ |
 | generation | 生成预估 | `POST /generation/estimate` | 无（`routes.go` 无 estimate） | 后端加接口；积分预估部分 🅿 | S | 🅿 |
 
-**已对齐**：批量生成设置、参考素材选择、图片贴纸编辑、提示词优化、音色选择与试听（含收藏）、任务取消/重试、SSE 通知主链路、`/generation/selected-assets` 增删查、`/messages/optimize-and-generate`。
+**已对齐**：批量生成设置、参考素材选择、图片贴纸编辑、提示词优化、生成预设、音色选择与试听（含收藏）、任务取消/重试、视频结果截帧、SSE 通知主链路、`/generation/selected-assets` 增删查、`/messages/optimize-and-generate`。
 
 **官方有、我们 `routes.go` 缺的接口**：`POST /generation/estimate`、`POST /generation/provider-prompt-preview`。
 
@@ -241,7 +241,7 @@
 | agent | 会话管理菜单 | `sessions.*`：归档会话/恢复会话/永久删除/运行中无法归档/所有会话/还没有归档会话/飞书来源标签 | 服务端 lifecycle active/archived、archive/restore/delete API；侧栏提供逐会话操作 | 标题栏历史弹层仍是轻量菜单 | M | ✅ |
 | agent | 全局空态与起点 | `quickStarts.globalTitle`：Drami 可以帮你做什么？；`globalDescription`：这里不读取任何项目内容；4 张卡：解答 Drama 使用问题 / 创建或修改技能包内容 / 创建 ComfyUI 工作流 / 创建 HyperFrames 模板 | `AgentQuickStarts` 使用官方标题、说明、四卡及完整提示词；仅空会话显示，点击填充 Composer | 结构与单测已核对，全局完整运行流程仍待验收 | M | 🟡 |
 | agent | 项目空态与起点 | `projectTitle`：今天想创作什么？；`projectDescription`：选一个起点，我会把完整需求放进输入框；4 张卡：从灵感开始写剧本 / 把故事拆成分镜 / 为我构思一个好故事 / 看看 Agent 能帮我什么 | `AgentQuickStarts` 项目四卡及官方提示词；实际点击仅填充，收起再展开保留草稿；官方与本地运行截图 `.cache/parity/drami-dock-review/03-expanded.png`、`05-local-expanded.png`（运行/结构） | 模型执行仍取决于真实运行时配置 | S | ✅ |
-| agent | 项目内悬浮 Agent 面板 | `section.global-agent-surface`，`absolute z-[45] bottom-4`，折叠 `h-12` 胶囊，展开 `--global-agent-width/height`（320×280 ~ 2400×1600）；拖动、四角与边缘 resize、键盘微调、拖放附件、`data-agent-surface-layer` | `ProjectAgentDock` 复用 `AgentPanel`，仅项目内容区底部居中，默认最小 256×48 自适应胶囊/展开 900×640；背景文档保留，新建与历史保留 documentId；会话恢复仅更新 agentSessionId，保留文档/素材/视图参数与路由 state/hash；交给 Agent 直接打开浮窗，不重写页面地址；新增 3 条路由回归测试先复现再通过，浏览器打开/发送按钮检查保留正文（消息请求拦截，无真实运行）；拖动、上边缘/左右/上角缩放、键盘调整、几何持久化、Escape/外部点击收起；按当前作用域运行会话计数（同一会话去重），3 秒刷新；悬浮/键盘聚焦在上方展示任务名与状态，使用 Portal 避免裁切；217 条相关测试及 lint/format/build 通过，浏览器以临时响应验证 2→1→0（未提交真实 Agent 任务）；官方及本地截图在 `.cache/parity/drami-dock-review/` | 附件拖放已补（仅 Files，拖入提示，复用附件上传链路）；surface-layer 门户待对齐；键盘缩放测试通过，鼠标拖动最终验收受 CDP 超时限制 | L | 🟡 |
+| agent | 项目内悬浮 Agent 面板 | `section.global-agent-surface`，`absolute z-[45] bottom-4`，折叠 `h-12` 胶囊，展开 `--global-agent-width/height`（320×280 ~ 2400×1600）；拖动、四角与边缘 resize、键盘微调、拖放附件、`data-agent-surface-layer` | `ProjectAgentDock` 复用 `AgentPanel`，仅项目内容区底部居中，默认最小 256×48 自适应胶囊/展开 900×640；背景文档保留，新建与历史保留 documentId；会话恢复仅更新 agentSessionId，保留文档/素材/视图参数与路由 state/hash；交给 Agent 直接打开浮窗，不重写页面地址；新增 3 条路由回归测试先复现再通过，浏览器打开/发送按钮检查保留正文（消息请求拦截，无真实运行）；拖动、上边缘/左右/上角缩放、键盘调整、几何持久化、Escape/外部点击收起；按当前作用域运行会话计数（同一会话去重），3 秒刷新；悬浮/键盘聚焦在上方展示任务名与状态，使用 Portal 避免裁切；217 条相关测试及 lint/format/build 通过，浏览器以临时响应验证 2→1→0（未提交真实 Agent 任务）；官方及本地截图在 `.cache/parity/drami-dock-review/` | 附件拖放已补（仅 Files，拖入提示，复用附件上传链路）；surface-layer 已按官方 Context 机制标记 Popover/Select/Tooltip/历史菜单，悬浮面板补 `global-agent-surface` 类与 `z-[45]`；键盘缩放测试通过，鼠标拖动最终验收受 CDP 超时限制 | L | 🟡 |
 | agent | 运行中会话指示 | `agentSurface.runningCount:{{count}} 个执行中`、`#agent-running-sessions` 弹窗、`/agent/sessions/running` | 无 | 折叠胶囊与标题栏加入口 | S | ❌ |
 | agent | Composer 运行时选项 | `runtimeConfig`：模型（提供商 + 模型）、推理强度（最低/低/中/高/极高/超高）、权限（请求批准/帮我批准 autoReview/完全访问）、速度 `serviceTier`（标准/快速/弹性/优先） | `AgentRuntimeConfigControls.tsx:110-133` 有模型、推理强度，权限叫"模式" | "模式"改名"权限"并对齐选项；新增"速度"下拉；补"默认提供方/默认速度/MiniMax 国内" | M | 🟡 |
 | agent | Composer 提示与占位 | 项目：`@ 引用文档`、`/ 调起 Skill`、`Enter 发送`；全局：`/ 选择技能包内容`、`Enter 发送`，占位"向 Drami 提问，或让它创建和修改技能包内容" | 项目提示已加 `/ 调起 Skill`；全局为 `/ 选择技能包内容 · Enter 发送`，不注入项目批注；归档完全隐藏 Composer 和运行操作 | 快捷键 chip 和速度选项仍待对齐 | S | 🟡 |
