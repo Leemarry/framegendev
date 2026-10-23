@@ -113,6 +113,7 @@ import { confirmDialog } from "@/shared/components/callable/ConfirmDialog";
 import { apiResourceURL } from "@/shared/lib/api-base";
 import { cn } from "@/shared/lib/utils";
 import { AssetLibraryMetadataEditor } from "./AssetLibraryMetadataEditor";
+import { AssetLibraryContextMenu } from "./AssetLibraryContextMenu";
 import { AssetLibraryBulkPanel } from "./AssetLibraryBulkPanel";
 import { AssetLibraryCompareDialog } from "./AssetLibraryCompareDialog";
 import { AssetLibraryUseDialog } from "./AssetLibraryUseDialog";
@@ -319,6 +320,11 @@ export const AssetLibraryWorkspace: React.FC<{
 	const [uploading, setUploading] = useState<"media" | null>(null);
 	const [useForCreationAssets, setUseForCreationAssets] = useState<MediaAsset[] | null>(null);
 	const [selectedKeys, setSelectedKeys] = useState<Set<string>>(() => new Set<string>());
+	const [contextMenu, setContextMenu] = useState<{
+		key: string;
+		x: number;
+		y: number;
+	} | null>(null);
 	const [bulkBusy, setBulkBusy] = useState(false);
 	const [bulkProgress, setBulkProgress] = useState<{ done: number; total: number } | null>(null);
 	const [compareAssets, setCompareAssets] = useState<[MediaAsset, MediaAsset] | null>(null);
@@ -551,6 +557,17 @@ export const AssetLibraryWorkspace: React.FC<{
 		[selectedItems],
 	);
 	const bulkSelectionActive = bulkAssets.length > 1;
+	const contextItem = contextMenu
+		? (filteredItems.find((item) => item.key === contextMenu.key) ?? null)
+		: null;
+	const contextAssets =
+		contextItem?.mediaAsset && contextMenu
+			? selectedKeys.size > 1 && selectedKeys.has(contextMenu.key)
+				? bulkAssets
+				: [contextItem.mediaAsset]
+			: [];
+	const contextFavorite =
+		contextAssets.length > 0 && contextAssets.every((asset) => asset.favorite);
 	const comparableAssets =
 		bulkAssets.length === 2 && bulkAssets.every((asset) => asset.kind === "image")
 			? ([bulkAssets[0], bulkAssets[1]] as [MediaAsset, MediaAsset])
@@ -853,6 +870,12 @@ export const AssetLibraryWorkspace: React.FC<{
 		setSelectedKeys(new Set([key]));
 	};
 
+	const openContextMenu = (item: AssetLibraryItem, event: React.MouseEvent<HTMLElement>) => {
+		event.preventDefault();
+		if (!selectedKeys.has(item.key)) selectOnly(item.key);
+		setContextMenu({ key: item.key, x: event.clientX, y: event.clientY });
+	};
+
 	const selectItem = (item: AssetLibraryItem, modifiers: LibrarySelectionModifiers) => {
 		const result = librarySelectionClick({
 			anchorIndex: selectionAnchorRef.current,
@@ -926,6 +949,20 @@ export const AssetLibraryWorkspace: React.FC<{
 	const bulkRestore = async () => {
 		await runBulkAssetAction("素材已恢复", (asset) =>
 			restoreMediaAsset(asset.id, asset.projectId || undefined),
+		);
+	};
+
+	const bulkPurge = async () => {
+		const confirmed = await confirmDialog({
+			confirmIcon: <Trash2 className="size-4" />,
+			confirmLabel: "彻底删除",
+			description: "彻底删除后无法恢复，素材文件也会被移除。",
+			title: `彻底删除 ${bulkAssets.length} 项素材？`,
+			variant: "destructive",
+		});
+		if (!confirmed) return;
+		await runBulkAssetAction("已彻底删除", (asset) =>
+			deleteMediaAsset(asset.id, asset.projectId || undefined),
 		);
 	};
 
@@ -1621,6 +1658,7 @@ export const AssetLibraryWorkspace: React.FC<{
 									busy={busyKey === item.key}
 									item={item}
 									selected={selectedKeys.has(item.key)}
+									onContextMenu={(event) => openContextMenu(item, event)}
 									onSelect={(modifiers) => selectItem(item, modifiers)}
 									onDelete={() =>
 										trashMode && item.sourceType === "media"
@@ -1763,6 +1801,34 @@ export const AssetLibraryWorkspace: React.FC<{
 			{compareAssets ? (
 				<AssetLibraryCompareDialog assets={compareAssets} onClose={() => setCompareAssets(null)} />
 			) : null}
+			{contextMenu && contextItem && contextAssets.length > 0 ? (
+				<AssetLibraryContextMenu
+					busy={bulkBusy}
+					favorite={contextFavorite}
+					selectedCount={contextAssets.length}
+					trashMode={trashMode}
+					x={contextMenu.x}
+					y={contextMenu.y}
+					onClearSelection={() => setSelectedKeys(new Set())}
+					onClose={() => setContextMenu(null)}
+					onRestore={() => {
+						if (contextAssets.length > 1) void bulkRestore();
+						else if (contextItem) void restoreItem(contextItem);
+					}}
+					onToggleFavorite={() => {
+						if (contextAssets.length > 1) void bulkToggleFavorite();
+						else if (contextItem) void toggleFavorite(contextItem);
+					}}
+					onTrash={() => {
+						if (trashMode) {
+							if (contextAssets.length > 1) void bulkPurge();
+							else if (contextItem) void purgeItem(contextItem);
+						} else if (contextAssets.length > 1) void bulkTrash();
+						else if (contextItem) void deleteItem(contextItem);
+					}}
+					onUse={() => setUseForCreationAssets(contextAssets)}
+				/>
+			) : null}
 		</>
 	);
 	if (presentation === "page")
@@ -1806,13 +1872,25 @@ const AssetLibraryCard: React.FC<{
 	active: boolean;
 	busy: boolean;
 	item: AssetLibraryItem;
+	onContextMenu: (event: React.MouseEvent<HTMLElement>) => void;
 	onDelete: () => void;
 	onDownload: () => void;
 	onPreview: () => void;
 	onRestore?: () => void;
 	onSelect: (modifiers: LibrarySelectionModifiers) => void;
 	selected: boolean;
-}> = ({ active, busy, item, onDelete, onDownload, onPreview, onRestore, onSelect, selected }) => {
+}> = ({
+	active,
+	busy,
+	item,
+	onContextMenu,
+	onDelete,
+	onDownload,
+	onPreview,
+	onRestore,
+	onSelect,
+	selected,
+}) => {
 	const thumbnailSource = assetLibraryItemThumbnailSource(item);
 	const kindTag = assetLibraryKindTag(item);
 	const resourceTags = assetLibraryResourceTags(item);
@@ -1825,6 +1903,7 @@ const AssetLibraryCard: React.FC<{
 				"relative min-w-0 overflow-hidden rounded-sm border bg-card transition-colors",
 				active ? "border-primary" : "border-border hover:border-input",
 			)}
+			onContextMenu={onContextMenu}
 		>
 			{selected ? (
 				<span

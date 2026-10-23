@@ -832,6 +832,41 @@ describe("AssetLibraryButton", () => {
 		expect(await screen.findByText("读取引用失败。")).toBeTruthy();
 		expect(screen.queryByText("尚未用于项目")).not.toBeInTheDocument();
 	});
+
+	it("opens bulk actions from a selected card context menu", async () => {
+		vi.mocked(getMediaAssets).mockResolvedValue({
+			assets: [
+				mediaAsset({ filename: "first.png", id: "first-media" }),
+				mediaAsset({ filename: "second.png", id: "second-media" }),
+			],
+		});
+
+		renderAssetLibraryButton("/");
+		fireEvent.click(screen.getByRole("button", { name: "打开素材库" }));
+		await screen.findByRole("dialog", { name: "全局素材库" });
+		const first = await screen.findByRole("button", { name: "预览 first.png" });
+		const second = screen.getByRole("button", { name: "预览 second.png" });
+
+		fireEvent.click(first, { ctrlKey: true });
+		fireEvent.click(second, { ctrlKey: true });
+		expect(screen.getByText("已选择 2 项")).toBeTruthy();
+
+		fireEvent.contextMenu(second, { clientX: 120, clientY: 80 });
+		expect(screen.getByRole("menu", { name: "已选择 2 项" })).toBeTruthy();
+		fireEvent.click(screen.getByRole("menuitem", { name: "收藏" }));
+
+		await waitFor(() => expect(updateMediaAssetFields).toHaveBeenCalledTimes(2));
+		expect(updateMediaAssetFields).toHaveBeenCalledWith(
+			"first-media",
+			{ favorite: true },
+			undefined,
+		);
+		expect(updateMediaAssetFields).toHaveBeenCalledWith(
+			"second-media",
+			{ favorite: true },
+			undefined,
+		);
+	});
 });
 
 const renderAssetLibraryButton = (initialEntry: string) => {
