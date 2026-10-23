@@ -320,6 +320,7 @@ export const AssetLibraryWorkspace: React.FC<{
 	const [useForCreationAssets, setUseForCreationAssets] = useState<MediaAsset[] | null>(null);
 	const [selectedKeys, setSelectedKeys] = useState<Set<string>>(() => new Set<string>());
 	const [bulkBusy, setBulkBusy] = useState(false);
+	const [bulkProgress, setBulkProgress] = useState<{ done: number; total: number } | null>(null);
 	const [compareAssets, setCompareAssets] = useState<[MediaAsset, MediaAsset] | null>(null);
 	const selectionAnchorRef = useRef(-1);
 	const [importQueue, setImportQueue] = useState<ImportQueueEntry[]>([]);
@@ -871,18 +872,25 @@ export const AssetLibraryWorkspace: React.FC<{
 		apply: (asset: MediaAsset) => Promise<unknown>,
 	) => {
 		if (bulkBusy || !bulkAssets.length) return;
+		const total = selectedItems.length;
 		setBulkBusy(true);
+		setBulkProgress({ done: 0, total });
 		const failed: string[] = [];
+		let done = 0;
 		for (const item of selectedItems) {
 			const asset = item.mediaAsset;
-			if (!asset) continue;
-			try {
-				await apply(asset);
-			} catch {
-				failed.push(item.key);
+			if (asset) {
+				try {
+					await apply(asset);
+				} catch {
+					failed.push(item.key);
+				}
 			}
+			done += 1;
+			setBulkProgress({ done, total });
 		}
 		setBulkBusy(false);
+		setBulkProgress(null);
 		await Promise.all([mutateMediaAssets(), mutateSelectedAssets()]);
 		setSelectedKeys(new Set(failed));
 		if (failed.length) {
@@ -940,6 +948,26 @@ export const AssetLibraryWorkspace: React.FC<{
 					note: asset.note ?? "",
 					rating: asset.rating ?? 0,
 				},
+				asset.projectId || undefined,
+			),
+		);
+	};
+
+	const bulkApplyRating = async (rating: number) => {
+		await runBulkAssetAction(rating === 0 ? "已清除评分" : `已将评分设为 ${rating} 星`, (asset) =>
+			updateMediaAssetMetadata(
+				asset.id,
+				{ tags: asset.tags ?? [], note: asset.note ?? "", rating },
+				asset.projectId || undefined,
+			),
+		);
+	};
+
+	const bulkApplyNote = async (note: string) => {
+		await runBulkAssetAction(note.trim() ? "已更新备注" : "已清空备注", (asset) =>
+			updateMediaAssetMetadata(
+				asset.id,
+				{ tags: asset.tags ?? [], note, rating: asset.rating ?? 0 },
 				asset.projectId || undefined,
 			),
 		);
@@ -1622,9 +1650,13 @@ export const AssetLibraryWorkspace: React.FC<{
 							className="flex min-h-0 flex-col gap-3 overflow-y-auto border-t border-border bg-card p-4 lg:border-l lg:border-t-0"
 						>
 							<AssetLibraryBulkPanel
+								key={`bulk:${bulkAssets.map((asset) => asset.id).join(",")}`}
 								assets={bulkAssets}
 								busy={bulkBusy}
+								progress={bulkProgress ?? undefined}
 								trashMode={trashMode}
+								onApplyNote={(note) => void bulkApplyNote(note)}
+								onApplyRating={(rating) => void bulkApplyRating(rating)}
 								onApplyTags={(added, removed) => void bulkApplyTags(added, removed)}
 								onCompare={comparableAssets ? () => setCompareAssets(comparableAssets) : undefined}
 								onUse={bulkAssets.length ? () => setUseForCreationAssets(bulkAssets) : undefined}
