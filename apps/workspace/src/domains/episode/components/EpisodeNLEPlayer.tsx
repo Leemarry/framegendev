@@ -64,13 +64,17 @@ export function EpisodeNLEPlayer({ episode, seekTime = 0, seekNonce = 0, onTimeC
 			setError("当前片段缺少可播放媒体");
 			return;
 		}
-		if (video.current) {
-			video.current.currentTime = sourceTimeForClip(clip, timeRef.current);
-			void video.current.play().then(
+		const element = video.current;
+		if (!element) return;
+		const play = () => {
+			element.currentTime = sourceTimeForClip(clip, timeRef.current);
+			void element.play().then(
 				() => setPlaying(true),
 				() => setError("媒体播放失败，请检查素材或重试"),
 			);
-		}
+		};
+		element.addEventListener("loadedmetadata", play, { once: true });
+		element.load();
 	};
 	useEffect(() => {
 		updateTime(seekTime);

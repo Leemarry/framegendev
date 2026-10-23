@@ -69,6 +69,7 @@ export const WritingEditor: React.FC<WritingEditorProps> = ({
 	const [historyOpen, setHistoryOpen] = useState(false);
 	const [sectionHistoryOpen, setSectionHistoryOpen] = useState(false);
 	const [findOpen, setFindOpen] = useState(false);
+	const [findFocusNonce, setFindFocusNonce] = useState(0);
 	const [findQuery, setFindQuery] = useState("");
 	const [findCount, setFindCount] = useState(0);
 	const [findPosition, setFindPosition] = useState(0);
@@ -179,6 +180,7 @@ export const WritingEditor: React.FC<WritingEditorProps> = ({
 			if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "f") {
 				event.preventDefault();
 				setFindOpen(true);
+				setFindFocusNonce((current) => current + 1);
 			} else if (event.key === "Escape" && findOpen) {
 				event.preventDefault();
 				closeFind();
@@ -336,6 +338,7 @@ export const WritingEditor: React.FC<WritingEditorProps> = ({
 						{findOpen ? (
 							<DocumentFindBar
 								count={findCount}
+								focusNonce={findFocusNonce}
 								position={findPosition}
 								query={findQuery}
 								onClose={closeFind}

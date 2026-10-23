@@ -103,13 +103,12 @@ export const useMarkdownEditorImperativeHandle = ({
 		},
 		[editor],
 	);
-	const countTextMatches = useCallback((query: string) => textMatches(query).length, [textMatches]);
 	const selectTextMatch = useCallback(
 		(query: string, index: number) => {
 			const matches = textMatches(query);
 			if (!matches.length) return 0;
 			const target = matches[((index % matches.length) + matches.length) % matches.length];
-			editor?.chain().focus().setTextSelection(target).scrollIntoView().run();
+			editor?.chain().setTextSelection(target).scrollIntoView().run();
 			return matches.length;
 		},
 		[editor, textMatches],
@@ -134,7 +133,6 @@ export const useMarkdownEditorImperativeHandle = ({
 		() => ({
 			documentId,
 			applyBlockDelta,
-			countTextMatches,
 			setSelection: setStructuredSelection,
 			selectTextMatch,
 			commitBlockDelta,
@@ -143,7 +141,6 @@ export const useMarkdownEditorImperativeHandle = ({
 		[
 			applyBlockDelta,
 			commitBlockDelta,
-			countTextMatches,
 			documentId,
 			hasPendingBlockDelta,
 			ref,

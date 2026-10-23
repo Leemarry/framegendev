@@ -50,7 +50,7 @@ export function FrameCaptureDialog({
 		setPlaying(false);
 		setError("");
 		setManual("");
-	}, [open, initialTime, src]);
+	}, [open, src]);
 
 	const seek = (seconds: number) => {
 		const video = videoRef.current;
@@ -60,6 +60,11 @@ export function FrameCaptureDialog({
 		video.currentTime = next;
 		setTime(next);
 	};
+
+	useEffect(() => {
+		if (!open || !videoRef.current || videoRef.current.readyState < 1) return;
+		seek(initialTime);
+	}, [open, src]);
 
 	const toggle = () => {
 		const video = videoRef.current;

@@ -5,6 +5,7 @@ import { Input } from "@/shared/components/ui/input";
 
 interface DocumentFindBarProps {
 	count: number;
+	focusNonce?: number;
 	onClose: () => void;
 	onNext: () => void;
 	onPrevious: () => void;
@@ -16,6 +17,7 @@ interface DocumentFindBarProps {
 /** 正文查找条：匹配计数与上一个/下一个，Escape 关闭。 */
 export function DocumentFindBar({
 	count,
+	focusNonce = 0,
 	onClose,
 	onNext,
 	onPrevious,
@@ -26,7 +28,7 @@ export function DocumentFindBar({
 	const inputRef = useRef<HTMLInputElement>(null);
 	useEffect(() => {
 		inputRef.current?.focus();
-	}, []);
+	}, [focusNonce]);
 	const label = !query.trim()
 		? "输入关键词查找正文"
 		: count === 0

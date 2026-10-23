@@ -10,7 +10,6 @@ export interface DocumentSectionVersion {
 	content: string;
 	createdAt: string;
 	hash: string;
-	summary: string;
 }
 
 const sectionIdentity = (markdown: string, documentId: string, blockId: string) => {
@@ -79,7 +78,6 @@ export function documentSectionVersions(
 				content,
 				createdAt: version.createdAt,
 				hash: version.hash,
-				summary: version.title,
 			},
 		];
 	});

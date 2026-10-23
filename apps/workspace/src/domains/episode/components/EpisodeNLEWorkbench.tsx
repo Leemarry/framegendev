@@ -161,9 +161,8 @@ export function EpisodeNLEWorkbench({
 			snapEnabled ? snapTimelineTime(raw, timelineSnapPoints(episode, [playhead])) : frameTime(raw),
 		);
 	};
-	const splitPoint = snapEnabled
-		? snapTimelineTime(playhead, timelineSnapPoints(episode))
-		: playhead;
+	const splitPoint =
+		snapEnabled && selected ? snapTimelineTime(playhead, [selected.start, selected.end]) : playhead;
 	const canSplit = Boolean(
 		selected &&
 		splitPoint > selected.start + 1 / 30 - 1e-6 &&

@@ -57,8 +57,3 @@ export async function captureVideoFrame(src: string, seconds: number) {
 		video.load();
 	}
 }
-
-/** 从已经在播放/暂停的视频元素截取当前帧。 */
-export function captureFrameFromVideo(video: HTMLVideoElement) {
-	return canvasToBlob(video);
-}

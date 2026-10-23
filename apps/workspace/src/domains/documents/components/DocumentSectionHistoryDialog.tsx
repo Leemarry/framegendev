@@ -46,7 +46,6 @@ export function DocumentSectionHistoryDialog({
 	const toast = useToast();
 	const sections = useMemo(() => (document ? listDocumentSections(document) : []), [document]);
 	const [sectionId, setSectionId] = useState("");
-	const [restoring, setRestoring] = useState(false);
 	const [error, setError] = useState("");
 	useEffect(() => {
 		if (!open) return;
@@ -124,10 +123,8 @@ export function DocumentSectionHistoryDialog({
 			setError("当前章节已不存在，无法恢复。");
 			return;
 		}
-		setRestoring(true);
 		setError("");
 		state.updateDocumentContent(current.id, next);
-		setRestoring(false);
 		toast.success("已恢复此区块", { description: "保存后会生成新的整篇历史版本。" });
 		onOpenChange(false);
 	};
@@ -209,7 +206,7 @@ export function DocumentSectionHistoryDialog({
 												<Button
 													size="sm"
 													variant="outline"
-													disabled={restoring || Boolean(document?.isDirty)}
+													disabled={Boolean(document?.isDirty)}
 													onClick={() => restore(version.content)}
 												>
 													<RotateCcw className="size-3.5" />
