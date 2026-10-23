@@ -42,7 +42,10 @@ vi.mock("./WorkflowNodeSettings", () => ({
 	WorkflowNodeParamFields: () => null,
 }));
 
-afterEach(cleanup);
+afterEach(() => {
+	cleanup();
+	localStorage.clear();
+});
 
 const graph = (nodes: WorkflowGraph["nodes"]): WorkflowGraph =>
 	({
@@ -58,6 +61,14 @@ const textNode = (config?: Record<string, unknown>) =>
 		type: "textNode",
 		position: { x: 0, y: 0 },
 		data: { label: "写台词", config },
+	}) as WorkflowGraph["nodes"][number];
+
+const imageGenerationNode = (config?: Record<string, unknown>) =>
+	({
+		id: "image-1",
+		type: "imageGeneration",
+		position: { x: 0, y: 0 },
+		data: { label: "生成图片", config },
 	}) as WorkflowGraph["nodes"][number];
 
 describe("WorkflowRunStepConfig", () => {
@@ -80,6 +91,57 @@ describe("WorkflowRunStepConfig", () => {
 
 		fireEvent.click(screen.getByRole("button", { name: "定位节点" }));
 		expect(onFocus).toHaveBeenCalledWith("text-1");
+	});
+
+	it("applies and saves generation presets for a run step", () => {
+		localStorage.setItem(
+			"mediago.generation-presets.image",
+			JSON.stringify([
+				{
+					id: "preset-1",
+					name: "旧预设",
+					routeId: "model-old",
+					params: { style: "noir" },
+					createdAt: "2026-06-01T09:00:00Z",
+				},
+			]),
+		);
+		const onConfigChange = vi.fn();
+		render(
+			<WorkflowRunStepConfig
+				graph={graph([imageGenerationNode({ modelId: "model-x", params: { duration: 5 } })])}
+				onConfigChange={onConfigChange}
+				onFocus={vi.fn()}
+			/>,
+		);
+
+		fireEvent.click(screen.getByRole("button", { name: "生成预设" }));
+		fireEvent.click(screen.getByText("旧预设"));
+		expect(onConfigChange).toHaveBeenCalledWith("image-1", {
+			modelId: "model-old",
+			params: { style: "noir" },
+		});
+
+		fireEvent.click(screen.getByRole("button", { name: "生成预设" }));
+		fireEvent.change(screen.getByLabelText("预设名称"), { target: { value: "新预设" } });
+		fireEvent.click(screen.getByRole("button", { name: "保存" }));
+
+		const saved = JSON.parse(
+			localStorage.getItem("mediago.generation-presets.image") ?? "[]",
+		) as Array<{
+			name: string;
+			routeId: string;
+			params: Record<string, unknown>;
+		}>;
+		expect(saved).toEqual(
+			expect.arrayContaining([
+				expect.objectContaining({
+					name: "新预设",
+					routeId: "model-x",
+					params: { duration: 5 },
+				}),
+			]),
+		);
 	});
 
 	it("shows an empty hint when the canvas has no generation step", () => {

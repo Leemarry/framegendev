@@ -1,7 +1,14 @@
 import { Crosshair } from "lucide-react";
+import { useState } from "react";
+import {
+	deleteGenerationPreset,
+	readGenerationPresets,
+	saveGenerationPreset,
+} from "../../lib/generation-presets";
 import { getNodeCapability } from "../../lib/workflow-node-capabilities";
 import type { WorkflowGraph, WorkflowNode } from "../../lib/workflow-schema-v4";
 import { GenerationModelSelect } from "../GenerationModelSelect";
+import { GenerationPresetPicker } from "../GenerationPresetPicker";
 import { configWithModel, WorkflowNodeParamFields } from "./WorkflowNodeSettings";
 import { Button } from "@/shared/components/ui/button";
 
@@ -27,6 +34,7 @@ export function WorkflowRunStepConfig({
 	onConfigChange,
 	onFocus,
 }: WorkflowRunStepConfigProps) {
+	const [presetRevision, setPresetRevision] = useState(0);
 	const steps = graph.nodes.flatMap((node) => {
 		const kind = getNodeCapability(node.type).settingsKind;
 		return kind ? [{ kind, node }] : [];
@@ -41,13 +49,19 @@ export function WorkflowRunStepConfig({
 	}
 
 	return (
-		<section aria-label="配置步骤" className="mt-2 rounded border border-border p-2 text-xs">
+		<section
+			aria-label="配置步骤"
+			data-preset-revision={presetRevision}
+			className="mt-2 rounded border border-border p-2 text-xs"
+		>
 			<p className="mb-2 text-muted-foreground">
 				展开步骤选择模型与生成设置；未选模型的文字节点也要先配置。
 			</p>
 			<div className="max-h-64 space-y-2 overflow-auto">
 				{steps.map(({ kind, node }, index) => {
 					const config = node.data.config ?? {};
+					const presetKind = kind === "image" || kind === "video" ? kind : null;
+					const presets = presetKind ? readGenerationPresets(presetKind) : [];
 					return (
 						<details key={node.id} className="rounded border border-border bg-background">
 							<summary className="flex cursor-pointer items-center justify-between gap-2 px-2 py-1.5">
@@ -59,6 +73,34 @@ export function WorkflowRunStepConfig({
 								</span>
 							</summary>
 							<div className="grid gap-2 border-t border-border p-2">
+								{presetKind ? (
+									<GenerationPresetPicker
+										canSave={Boolean(config.modelId)}
+										presets={presets.map((preset) => ({ ...preset, available: true }))}
+										onApply={(id) => {
+											const preset = presets.find((item) => item.id === id);
+											if (!preset) return;
+											onConfigChange(node.id, {
+												...config,
+												modelId: preset.routeId,
+												params: { ...preset.params },
+											});
+										}}
+										onDelete={(id) => {
+											deleteGenerationPreset(presetKind, id);
+											setPresetRevision((value) => value + 1);
+										}}
+										onSave={(name) => {
+											saveGenerationPreset(
+												presetKind,
+												name,
+												config.modelId ?? "",
+												config.params ?? {},
+											);
+											setPresetRevision((value) => value + 1);
+										}}
+									/>
+								) : null}
 								<GenerationModelSelect
 									kind={kind}
 									value={config.modelId}
