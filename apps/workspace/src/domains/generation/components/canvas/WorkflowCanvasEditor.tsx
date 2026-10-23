@@ -29,6 +29,7 @@ import { NodeConfigContext, WorkflowNodeView, type CanvasNode } from "./Workflow
 import {
 	creatableNodeTypes,
 	getNodeCapability,
+	isGenerationNodeType,
 	nodeMediaKindOf,
 } from "../../lib/workflow-node-capabilities";
 import {
@@ -88,6 +89,7 @@ import {
 	Redo2,
 	Route,
 	Rows3,
+	Sparkles,
 	Trash2,
 	Undo2,
 	Ungroup,
@@ -974,6 +976,12 @@ function WorkflowCanvasEditorInner({ workflow, onUpdate }: WorkflowCanvasEditorP
 		selectedNodes.every(
 			(node) => (node.measured?.width ?? 0) > 0 && (node.measured?.height ?? 0) > 0,
 		);
+	const selectedGenerationNodeIds = selectedNodes
+		.filter((node) => isGenerationNodeType(node.data.node.type))
+		.map((node) => node.id);
+	const generateSelectedNodes = async () => {
+		for (const id of selectedGenerationNodeIds) await generateNode(id);
+	};
 	const selectionAnchor = (() => {
 		if (!showSelectionToolbar) return null;
 		let minX = Infinity;
@@ -1837,6 +1845,8 @@ function WorkflowCanvasEditorInner({ workflow, onUpdate }: WorkflowCanvasEditorP
 						canUndo={!!history.past.length}
 						canRedo={!!history.future.length}
 						selectionCount={selection().nodes.length}
+						generationCount={selectedGenerationNodeIds.length}
+						onGenerateSelected={() => void generateSelectedNodes()}
 						onGroup={groupSelection}
 						onMergeGroups={mergeSelectionGroups}
 						onUngroup={() => ungroupSelection(contextMenu.nodeId)}
@@ -1935,6 +1945,8 @@ function CanvasContextMenu({
 	onUngroup,
 	isGroup,
 	selectionCount,
+	generationCount,
+	onGenerateSelected,
 	onArrangeSelection,
 	onDeleteSelection,
 	compatibleTypes,
@@ -1958,6 +1970,8 @@ function CanvasContextMenu({
 	onUngroup: () => void;
 	isGroup?: boolean;
 	selectionCount: number;
+	generationCount: number;
+	onGenerateSelected: () => void;
 	onArrangeSelection: (layout: SelectionLayout) => void;
 	onDeleteSelection: () => void;
 	compatibleTypes?: string[];
@@ -2004,6 +2018,13 @@ function CanvasContextMenu({
 					<MenuButton label="解组" icon={Ungroup} onClick={onUngroup} />
 					<MenuButton label="复制选中节点" icon={Copy} onClick={() => onCopy()} />
 					<MenuButton label="创建副本" icon={CopyPlus} onClick={() => onDuplicate()} />
+					{generationCount > 0 && (
+						<MenuButton
+							label={`从选中的 ${generationCount} 个节点生成`}
+							icon={Sparkles}
+							onClick={onGenerateSelected}
+						/>
+					)}
 					<MenuButton
 						label="水平排列"
 						icon={Columns3}

@@ -645,6 +645,11 @@ export function nodeMediaKindOf(type: string): "image" | "video" | "audio" {
 	return kind === "video" || kind === "audio" ? kind : "image";
 }
 
+/** 是否是可运行的生成节点；文字、图片、视频、音频生成节点统一看设置类型。 */
+export function isGenerationNodeType(type: string): boolean {
+	return Boolean(getNodeCapability(type).settingsKind);
+}
+
 /** 一个工具在当前节点上的可用状态。 */
 export interface ResolvedNodeTool {
 	id: NodeToolId;

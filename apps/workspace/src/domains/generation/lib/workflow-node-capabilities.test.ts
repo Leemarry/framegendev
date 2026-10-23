@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
 	getNodeCapability,
+	isGenerationNodeType,
 	nodeCapabilities,
 	nodeContentKind,
 	nodeMediaKindOf,
@@ -51,6 +52,15 @@ describe("node capability registry", () => {
 		const unknown = getNodeCapability("someImportedPluginNode");
 		expect(unknown.label).toBe("节点");
 		expect(unknown.tools).toEqual([]);
+	});
+
+	it("recognizes generation nodes by their settings kind", () => {
+		expect(isGenerationNodeType("textNode")).toBe(true);
+		expect(isGenerationNodeType("imageGeneration")).toBe(true);
+		expect(isGenerationNodeType("videoGeneration")).toBe(true);
+		expect(isGenerationNodeType("audioGeneration")).toBe(true);
+		expect(isGenerationNodeType("imageNode")).toBe(false);
+		expect(isGenerationNodeType("canvasGroup")).toBe(false);
 	});
 });
 
