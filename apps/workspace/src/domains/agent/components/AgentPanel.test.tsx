@@ -175,6 +175,19 @@ describe("AgentPanel", () => {
 		expect(tooltip.closest('[data-side="top"]')).toBeTruthy();
 	});
 
+	it("opens the running sessions popover from the header count", () => {
+		swrMocks.sessions = [{ sessionId: "session-1", title: "牛魔王角色设定", running: true }];
+		renderAgentPanel();
+
+		fireEvent.click(screen.getByRole("button", { name: "查看 1 个执行中的会话" }));
+
+		const popover = document.getElementById("agent-running-sessions");
+		expect(popover).toBeTruthy();
+		expect(popover).toHaveTextContent("运行中的会话");
+		expect(popover).toHaveTextContent("牛魔王角色设定");
+		expect(popover).toHaveTextContent("运行中");
+	});
+
 	it("hides the task count when all sessions have finished", () => {
 		renderAgentPanel();
 		expect(screen.queryByRole("status")).toBeNull();

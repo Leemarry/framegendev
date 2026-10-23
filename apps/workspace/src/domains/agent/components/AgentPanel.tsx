@@ -18,6 +18,7 @@ import { DramiMascot } from "@/domains/drami/DramiMascot";
 import { useDramiPose } from "@/domains/drami/useDramiPose";
 import { AgentChat } from "@/domains/agent/components/AgentChat";
 import { Button } from "@/shared/components/ui/button";
+import { Popover, PopoverContent, PopoverTrigger } from "@/shared/components/ui/popover";
 import {
 	Tooltip,
 	TooltipContent,
@@ -282,12 +283,41 @@ export const AgentPanel: React.FC<{
 								</>
 							)}
 							{runningTaskCount > 0 ? (
-								<span
-									role="status"
-									className="shrink-0 whitespace-nowrap text-xs text-muted-foreground"
-								>
-									{runningTaskCount} 个执行中
-								</span>
+								<Popover>
+									<PopoverTrigger asChild>
+										<button
+											type="button"
+											className="shrink-0 whitespace-nowrap rounded-sm text-xs text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+											aria-label={`查看 ${runningTaskCount} 个执行中的会话`}
+											onPointerDown={(event) => event.stopPropagation()}
+										>
+											<span role="status">{runningTaskCount} 个执行中</span>
+										</button>
+									</PopoverTrigger>
+									<PopoverContent
+										id="agent-running-sessions"
+										align="end"
+										side="top"
+										className="w-72 max-w-[calc(100vw-2rem)] p-2"
+									>
+										<p className="px-2 py-1 text-xs font-medium text-muted-foreground">
+											运行中的会话
+										</p>
+										{Array.from(runningTasks.values()).map((task) => (
+											<div
+												key={task.sessionId}
+												className="flex items-center gap-4 rounded-md bg-ide-list-active px-3 py-2"
+											>
+												<span className="min-w-0 flex-1 truncate">
+													{task.title || task.lastMessage || "Agent 任务"}
+												</span>
+												<span className="shrink-0 text-warning-foreground">
+													{task.lastStatus === "waiting" ? "等待中" : "运行中"}
+												</span>
+											</div>
+										))}
+									</PopoverContent>
+								</Popover>
 							) : null}
 							{!readOnly ? (
 								<Button
