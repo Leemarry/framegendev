@@ -1,4 +1,4 @@
-import { Pause, Play, SkipBack } from "lucide-react";
+import { ChevronLeft, ChevronRight, Pause, Play, SkipBack } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { Episode } from "../lib/sample";
 import { defaultClipEdit, formatFrameTime, frameTime, sourceTimeForClip } from "../lib/nle-editing";
@@ -9,10 +9,11 @@ export { sourceTimeForClip } from "../lib/nle-editing";
 interface Props {
 	episode: Episode;
 	seekTime?: number;
+	seekNonce?: number;
 	onTimeChange?: (time: number) => void;
 }
 
-export function EpisodeNLEPlayer({ episode, seekTime = 0, onTimeChange }: Props) {
+export function EpisodeNLEPlayer({ episode, seekTime = 0, seekNonce = 0, onTimeChange }: Props) {
 	const [time, setTime] = useState(seekTime);
 	const [playing, setPlaying] = useState(false);
 	const [error, setError] = useState("");
@@ -45,11 +46,37 @@ export function EpisodeNLEPlayer({ episode, seekTime = 0, onTimeChange }: Props)
 		if (nextClip && nextClip.id === clip?.id && video.current)
 			video.current.currentTime = sourceTimeForClip(nextClip, value);
 	};
+	const stepFrames = (frames: number) => {
+		setPlaying(false);
+		seek(timeRef.current + frames / 30);
+	};
+	const togglePlayback = () => {
+		if (clip && !clip.videoUrl) {
+			setError("当前片段缺少媒体");
+			return;
+		}
+		if (time >= episode.duration) seek(0);
+		setPlaying((current) => !current);
+	};
+	const retry = () => {
+		setError("");
+		if (!clip?.videoUrl) {
+			setError("当前片段缺少可播放媒体");
+			return;
+		}
+		if (video.current) {
+			video.current.currentTime = sourceTimeForClip(clip, timeRef.current);
+			void video.current.play().then(
+				() => setPlaying(true),
+				() => setError("媒体播放失败，请检查素材或重试"),
+			);
+		}
+	};
 	useEffect(() => {
 		updateTime(seekTime);
 		setPlaying(false);
 		if (clip && video.current) video.current.currentTime = sourceTimeForClip(clip, seekTime);
-	}, [seekTime]);
+	}, [seekTime, seekNonce]);
 	useEffect(() => {
 		if (clip && video.current && video.current.readyState >= 1)
 			video.current.currentTime = sourceTimeForClip(clip, timeRef.current);
@@ -99,7 +126,21 @@ export function EpisodeNLEPlayer({ episode, seekTime = 0, onTimeChange }: Props)
 		return () => cancelAnimationFrame(handle);
 	}, [playing, clip?.id, clip?.videoUrl, edit.sourceIn, edit.speed, episode.duration]);
 	return (
-		<div className="nle-player">
+		<div
+			className="nle-player"
+			tabIndex={0}
+			aria-label="剪辑预览播放器"
+			onKeyDown={(event) => {
+				if (event.target !== event.currentTarget) return;
+				if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+					event.preventDefault();
+					stepFrames(event.key === "ArrowLeft" ? -1 : 1);
+				} else if (event.key === " ") {
+					event.preventDefault();
+					togglePlayback();
+				}
+			}}
+		>
 			{audioClips.map((item) => (
 				<EpisodeNLEAudio
 					key={`${item.id}:${item.audioUrl}`}
@@ -149,7 +190,7 @@ export function EpisodeNLEPlayer({ episode, seekTime = 0, onTimeChange }: Props)
 					</div>
 				) : (
 					<span className="text-xs text-muted-foreground">
-						{clip ? "当前片段暂无可预览媒体" : "无画面"}
+						{clip ? "当前片段暂无可预览媒体" : "预览播放器尚未准备好"}
 					</span>
 				)}
 				<div className="nle-player-captions" aria-live="off">
@@ -157,12 +198,16 @@ export function EpisodeNLEPlayer({ episode, seekTime = 0, onTimeChange }: Props)
 						<p key={item.id}>{item.content}</p>
 					))}
 				</div>
+				{error && (
+					<div className="nle-player-error" role="alert">
+						<strong>预览播放失败</strong>
+						<p>{error}</p>
+						<button type="button" className="nle-command" onClick={retry}>
+							重试
+						</button>
+					</div>
+				)}
 			</div>
-			{error && (
-				<p role="alert" className="p-2 text-xs text-error-foreground">
-					{error}
-				</p>
-			)}
 			<div className="nle-player-controls">
 				<button
 					type="button"
@@ -178,16 +223,27 @@ export function EpisodeNLEPlayer({ episode, seekTime = 0, onTimeChange }: Props)
 					className="nle-icon"
 					aria-label={playing ? "暂停时间轴" : "播放时间轴"}
 					title={playing ? "暂停" : "播放"}
-					onClick={() => {
-						if (clip && !clip.videoUrl) {
-							setError("当前片段缺少媒体");
-							return;
-						}
-						if (time >= episode.duration) seek(0);
-						setPlaying(!playing);
-					}}
+					onClick={togglePlayback}
 				>
 					{playing ? <Pause size={18} /> : <Play size={18} />}
+				</button>
+				<button
+					type="button"
+					className="nle-icon"
+					aria-label="上一帧"
+					title="上一帧（←）"
+					onClick={() => stepFrames(-1)}
+				>
+					<ChevronLeft size={16} />
+				</button>
+				<button
+					type="button"
+					className="nle-icon"
+					aria-label="下一帧"
+					title="下一帧（→）"
+					onClick={() => stepFrames(1)}
+				>
+					<ChevronRight size={16} />
 				</button>
 				<span className="font-mono text-xs">
 					{formatFrameTime(time)} / {formatFrameTime(episode.duration)}

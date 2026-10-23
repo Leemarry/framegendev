@@ -1,4 +1,4 @@
-import type { Episode, TimelineClip, TimelineClipEdit } from "./sample";
+import type { Episode, TimelineClip, TimelineClipEdit, TimelineTrackType } from "./sample";
 
 export const NLE_FPS = 30;
 export const frameTime = (seconds: number) => Math.round(seconds * NLE_FPS) / NLE_FPS;
@@ -124,6 +124,87 @@ export function removeNLEClip(episode: Episode, id: string): Episode {
 		clips: track.clips.filter((clip) => clip.id !== id),
 	}));
 	return { ...episode, editVersion: 1, tracks, duration: timelineDuration(tracks) };
+}
+
+/** 把片段一分为二；右半段沿用原 id 之外的新 id，并推进 sourceIn。 */
+export function splitNLEClip(
+	episode: Episode,
+	id: string,
+	atTime: number,
+	rightId: string,
+): { episode: Episode; leftId: string; rightId: string } {
+	const splitAt = frameTime(atTime);
+	let found = false;
+	const tracks = episode.tracks.map((track) => {
+		const index = track.clips.findIndex((clip) => clip.id === id);
+		if (index < 0) return track;
+		found = true;
+		const clip = track.clips[index];
+		if (splitAt <= clip.start + 1 / NLE_FPS - 1e-6 || splitAt >= clip.end - 1 / NLE_FPS + 1e-6)
+			throw new Error("分割点必须位于片段内部");
+		const left: TimelineClip = { ...clip, end: splitAt };
+		const baseEdit = { ...defaultClipEdit, ...clip.edit };
+		const right: TimelineClip = {
+			...clip,
+			id: rightId,
+			start: splitAt,
+			edit: {
+				...baseEdit,
+				sourceIn: baseEdit.sourceIn + (splitAt - clip.start) * baseEdit.speed,
+			},
+		};
+		validateClipEdit(left);
+		validateClipEdit(right);
+		const clips = [...track.clips];
+		clips.splice(index, 1, left, right);
+		return { ...track, clips };
+	});
+	if (!found) throw new Error("片段不存在");
+	return {
+		episode: { ...episode, editVersion: 1, tracks, duration: timelineDuration(tracks) },
+		leftId: id,
+		rightId,
+	};
+}
+
+/** 在阈值内吸附到最近的时间点（播放头、片段边界等）。 */
+export function snapTimelineTime(time: number, points: readonly number[], threshold = 0.15) {
+	const frame = frameTime(time);
+	let best = frame;
+	let bestDistance = threshold + 1;
+	for (const point of points) {
+		if (!Number.isFinite(point)) continue;
+		const candidate = frameTime(point);
+		const distance = Math.abs(candidate - frame);
+		if (distance <= threshold && distance < bestDistance) {
+			best = candidate;
+			bestDistance = distance;
+		}
+	}
+	return best;
+}
+
+/** 供时间轴吸附使用的边界集合：0、总时长、播放头与所有片段起止。 */
+export function timelineSnapPoints(episode: Episode, extra: readonly number[] = []) {
+	return [
+		...new Set(
+			[
+				0,
+				episode.duration,
+				...extra,
+				...episode.tracks.flatMap((track) => track.clips.flatMap((clip) => [clip.start, clip.end])),
+			].map(frameTime),
+		),
+	];
+}
+
+/** 取指定时间所在轨道类型的片段；时间正好落在尾部时取前一段。 */
+export function clipAtTime(episode: Episode, trackType: TimelineTrackType, time: number) {
+	const at = frameTime(time);
+	return episode.tracks
+		.filter((track) => track.type === trackType)
+		.flatMap((track) => track.clips)
+		.find((clip) => at >= clip.start && at < clip.end);
 }
 
 export function formatFrameTime(seconds: number) {

@@ -12,11 +12,16 @@ import {
 	Plus,
 	Download,
 	Trash2,
+	Camera,
+	Magnet,
+	Scissors,
 } from "lucide-react";
 import { useState } from "react";
+import type { MouseEvent as ReactMouseEvent } from "react";
 import type { Episode, TimelineClip } from "@/domains/episode/lib/sample";
 import { formatTimelineTime } from "@/domains/episode/lib/sample";
 import type { MediaAsset } from "@/domains/workspace/api/media";
+import { FrameCaptureDialog } from "@/shared/components/media/FrameCaptureDialog";
 import { EpisodeNLEInspector } from "./EpisodeNLEInspector";
 import { EpisodeNLEPlayer } from "./EpisodeNLEPlayer";
 import { EpisodeNLEExportDialog } from "./EpisodeNLEExportDialog";
@@ -27,12 +32,17 @@ import type {
 	ExportWorkspaceEpisodeJianyingDraftResponse,
 } from "@/domains/workspace/api/workspace";
 import {
+	clipAtTime,
 	defaultClipEdit,
 	frameTime,
 	replaceNLEClip,
 	formatFrameTime,
 	addNLEClip,
 	removeNLEClip,
+	snapTimelineTime,
+	splitNLEClip,
+	sourceTimeForClip,
+	timelineSnapPoints,
 } from "../lib/nle-editing";
 import "./episode-nle.css";
 
@@ -40,6 +50,7 @@ interface EpisodeNLEWorkbenchProps {
 	episode: Episode;
 	assets?: MediaAsset[];
 	assetsError?: boolean;
+	projectId?: string;
 	selectedClipId: string;
 	onSelectClip: (id: string) => void;
 	onClose: () => void;
@@ -58,6 +69,7 @@ export function EpisodeNLEWorkbench({
 	episode: initialEpisode,
 	assets,
 	assetsError,
+	projectId,
 	selectedClipId,
 	onSelectClip,
 	onClose,
@@ -74,6 +86,9 @@ export function EpisodeNLEWorkbench({
 	const episode = history.present;
 	const [selectedId, setSelectedId] = useState(selectedClipId);
 	const [playhead, setPlayhead] = useState(0);
+	const [snapEnabled, setSnapEnabled] = useState(true);
+	const [frameCaptureOpen, setFrameCaptureOpen] = useState(false);
+	const [seekRequest, setSeekRequest] = useState({ time: 0, nonce: 0 });
 	const [savedSnapshot, setSavedSnapshot] = useState(JSON.stringify(initialEpisode));
 	const [saving, setSaving] = useState(false);
 	const [saveError, setSaveError] = useState("");
@@ -125,11 +140,45 @@ export function EpisodeNLEWorkbench({
 	const selectedTrack = episode.tracks.find((track) =>
 		track.clips.some((clip) => clip.id === selectedId),
 	);
+	const seekTo = (value: number) => {
+		const next = frameTime(Math.max(0, Math.min(value, episode.duration)));
+		setPlayhead(next);
+		setSeekRequest((current) => ({ time: next, nonce: current.nonce + 1 }));
+	};
 	const select = (id: string) => {
 		setInspectedAsset(null);
 		setSelectedId(id);
 		onSelectClip(id);
+		const target = episode.tracks.flatMap((track) => track.clips).find((clip) => clip.id === id);
+		if (target) seekTo(target.start);
 	};
+	/** 时间轴点击定位；开启吸附时对齐到播放头或相邻片段边界。 */
+	const handleTimelineSeek = (event: ReactMouseEvent<HTMLDivElement>) => {
+		const rect = event.currentTarget.getBoundingClientRect();
+		if (rect.width <= 0) return;
+		const raw = ((event.clientX - rect.left) / rect.width) * episode.duration;
+		seekTo(
+			snapEnabled ? snapTimelineTime(raw, timelineSnapPoints(episode, [playhead])) : frameTime(raw),
+		);
+	};
+	const splitPoint = snapEnabled
+		? snapTimelineTime(playhead, timelineSnapPoints(episode))
+		: playhead;
+	const canSplit = Boolean(
+		selected &&
+		splitPoint > selected.start + 1 / 30 - 1e-6 &&
+		splitPoint < selected.end - 1 / 30 + 1e-6,
+	);
+	const splitSelected = () => {
+		if (!selected || !canSplit || saving) return;
+		const result = splitNLEClip(episode, selected.id, splitPoint, `clip-${crypto.randomUUID()}`);
+		change(result.episode);
+		select(result.rightId);
+	};
+	const captureClip =
+		clipAtTime(episode, "video", playhead) ??
+		(selectedTrack?.type === "video" ? selected : undefined);
+	const captureSeconds = captureClip ? sourceTimeForClip(captureClip, playhead) : 0;
 	const matchingClips = episode.tracks
 		.filter((track) => (bin === "字幕" ? track.type === "caption" : track.type === "video"))
 		.flatMap((track) => track.clips)
@@ -216,6 +265,39 @@ export function EpisodeNLEWorkbench({
 							}
 						>
 							<Redo2 size={17} />
+						</button>
+						<button
+							className="nle-command"
+							type="button"
+							aria-label="分割片段"
+							title="在播放头分割片段"
+							disabled={saving || !canSplit}
+							onClick={splitSelected}
+						>
+							<Scissors size={15} />
+							分割片段
+						</button>
+						<button
+							className="nle-command"
+							type="button"
+							aria-label="吸附"
+							title="吸附到播放头/相邻片段"
+							aria-pressed={snapEnabled}
+							onClick={() => setSnapEnabled((current) => !current)}
+						>
+							<Magnet size={15} />
+							吸附
+						</button>
+						<button
+							className="nle-command"
+							type="button"
+							aria-label="截帧"
+							title="截取当前视频画面"
+							disabled={saving || !captureClip?.videoUrl}
+							onClick={() => setFrameCaptureOpen(true)}
+						>
+							<Camera size={15} />
+							截帧
 						</button>
 						<button
 							className="nle-command ml-auto"
@@ -373,7 +455,8 @@ export function EpisodeNLEWorkbench({
 							{!inspectedAsset ? (
 								<EpisodeNLEPlayer
 									episode={episode}
-									seekTime={selected?.start ?? 0}
+									seekTime={seekRequest.time}
+									seekNonce={seekRequest.nonce}
 									onTimeChange={setPlayhead}
 								/>
 							) : (
@@ -517,7 +600,11 @@ export function EpisodeNLEWorkbench({
 						{episode.tracks.map((track) => (
 							<div className="nle-track" key={track.id}>
 								<span>{track.label}</span>
-								<div className="nle-track-clips">
+								<div
+									className="nle-track-clips"
+									onClick={handleTimelineSeek}
+									title="点击定位播放头"
+								>
 									{track.clips.map((clip) => (
 										<button
 											type="button"
@@ -525,7 +612,10 @@ export function EpisodeNLEWorkbench({
 											aria-label={`${track.label}：${clip.title}`}
 											aria-pressed={!inspectedAsset && selectedId === clip.id}
 											title={`${clip.title} ${(clip.end - clip.start).toFixed(2)}s`}
-											onClick={() => select(clip.id)}
+											onClick={(event) => {
+												event.stopPropagation();
+												select(clip.id);
+											}}
 											style={{
 												left: `${Math.min(99.5, (clip.start / Math.max(episode.duration, 1 / 30)) * 100)}%`,
 												width: `${Math.max(((Math.min(clip.end, episode.duration) - clip.start) / Math.max(episode.duration, 1 / 30)) * 100, 0.5)}%`,
@@ -558,6 +648,16 @@ export function EpisodeNLEWorkbench({
 							title={episode.title}
 							onExport={onExport}
 							onClose={() => setExportOpen(false)}
+						/>
+					)}
+					{captureClip?.videoUrl && (
+						<FrameCaptureDialog
+							open={frameCaptureOpen}
+							src={captureClip.videoUrl}
+							title={captureClip.title}
+							projectId={projectId}
+							initialTime={captureSeconds}
+							onClose={() => setFrameCaptureOpen(false)}
 						/>
 					)}
 					{inspectedAsset?.kind === "audio" && (

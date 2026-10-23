@@ -147,4 +147,41 @@ describe("EpisodeNLEWorkbench", () => {
 		expect(onClose).toHaveBeenCalledOnce();
 		expect(props.onSelectClip).not.toHaveBeenCalled();
 	});
+	it("splits at the playhead, toggles snapping and opens the frame capture dialog", () => {
+		const episode = {
+			...sampleEpisode,
+			tracks: sampleEpisode.tracks.map((track) =>
+				track.type === "video"
+					? {
+							...track,
+							clips: track.clips.map((clip, index) =>
+								index === 0 ? { ...clip, videoUrl: "/clip.mp4" } : clip,
+							),
+						}
+					: track,
+			),
+		};
+		render(
+			<EpisodeNLEWorkbench
+				episode={episode}
+				assets={[]}
+				selectedClipId="clip-cold-open"
+				onSelectClip={vi.fn()}
+				onClose={vi.fn()}
+			/>,
+		);
+		fireEvent.change(screen.getByLabelText("时间轴播放位置"), { target: { value: "4" } });
+		const split = screen.getByRole("button", { name: "分割片段" });
+		expect(split).not.toBeDisabled();
+		fireEvent.click(split);
+		expect(screen.getAllByRole("button", { name: "视频：冷开场" })).toHaveLength(2);
+		const snap = screen.getByRole("button", { name: "吸附" });
+		expect(snap).toHaveAttribute("aria-pressed", "true");
+		fireEvent.click(snap);
+		expect(snap).toHaveAttribute("aria-pressed", "false");
+		const capture = screen.getByRole("button", { name: "截帧" });
+		expect(capture).not.toBeDisabled();
+		fireEvent.click(capture);
+		expect(screen.getByRole("dialog", { name: "截帧" })).toBeTruthy();
+	});
 });

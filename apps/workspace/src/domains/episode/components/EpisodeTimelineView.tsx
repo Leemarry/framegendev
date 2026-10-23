@@ -735,6 +735,7 @@ export const EpisodeTimelineView: React.FC<EpisodeTimelineViewProps> = ({
 					episode={episode}
 					assets={mediaAssetsData?.assets}
 					assetsError={Boolean(mediaAssetsError)}
+					projectId={projectId ?? undefined}
 					selectedClipId={selectedClipId}
 					onSelectClip={handleTimelineClipSelect}
 					onClose={() => setNleOpen(false)}
