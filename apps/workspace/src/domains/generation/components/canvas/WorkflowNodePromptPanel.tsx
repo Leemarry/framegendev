@@ -1,5 +1,5 @@
-import { Maximize, SlidersHorizontal, X } from "lucide-react";
-import { useMemo } from "react";
+import { Maximize, SlidersHorizontal, WandSparkles, X } from "lucide-react";
+import { useMemo, useState } from "react";
 import useSWR from "swr";
 import {
 	type GenerationKind,
@@ -17,6 +17,7 @@ import {
 import { GenerationModelSelect, generationModelOptions } from "../GenerationModelSelect";
 import { PromptEditor } from "../PromptEditor";
 import { WorkflowGenerationSettings } from "./WorkflowGenerationSettings";
+import { WorkflowTextRewriteDialog } from "./WorkflowTextRewriteDialog";
 import { configWithModel, WorkflowNodeParamFields } from "./WorkflowNodeSettings";
 import { Button } from "@/shared/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/shared/components/ui/popover";
@@ -56,6 +57,7 @@ export function WorkflowNodePromptPanel({
 	onDisconnect,
 	onGenerate,
 	onExpandPrompt,
+	projectId,
 }: {
 	node: WorkflowNode;
 	kind: GenerationKind;
@@ -71,8 +73,10 @@ export function WorkflowNodePromptPanel({
 	onDisconnect: (edgeId: string) => void;
 	onGenerate: () => void;
 	onExpandPrompt: () => void;
+	projectId?: string | null;
 }) {
 	const catalog = useSWR(generationModelsKey, getGenerationModels);
+	const [rewriteOpen, setRewriteOpen] = useState(false);
 	const copy = generationKindCopyOf(kind);
 	const route = findWorkflowNodeRoute(catalog.data, kind, config.modelId);
 	const available = useMemo(
@@ -115,17 +119,32 @@ export function WorkflowNodePromptPanel({
 								placeholder={promptPlaceholderOf(kind)}
 								className={generationComposerPromptInputClassName}
 							/>
-							<Button
-								type="button"
-								variant="ghost"
-								size="sm"
-								aria-label="展开编辑提示词"
-								title="展开编辑提示词"
-								className="absolute right-0.5 top-0.5 size-7 p-0 text-muted-foreground hover:text-foreground"
-								onClick={onExpandPrompt}
-							>
-								<Maximize className="size-3.5" />
-							</Button>
+							<div className="absolute right-0.5 top-0.5 flex items-center gap-0.5">
+								{kind === "text" ? (
+									<Button
+										type="button"
+										variant="ghost"
+										size="sm"
+										aria-label="AI 改写"
+										title="AI 改写"
+										className="size-7 p-0 text-muted-foreground hover:text-foreground"
+										onClick={() => setRewriteOpen(true)}
+									>
+										<WandSparkles className="size-3.5" />
+									</Button>
+								) : null}
+								<Button
+									type="button"
+									variant="ghost"
+									size="sm"
+									aria-label="展开编辑提示词"
+									title="展开编辑提示词"
+									className="size-7 p-0 text-muted-foreground hover:text-foreground"
+									onClick={onExpandPrompt}
+								>
+									<Maximize className="size-3.5" />
+								</Button>
+							</div>
 						</div>
 					}
 					promptExtras={
@@ -192,6 +211,17 @@ export function WorkflowNodePromptPanel({
 					submitTone={kind}
 				/>
 			</form>
+			{kind === "text" ? (
+				<WorkflowTextRewriteDialog
+					open={rewriteOpen}
+					onOpenChange={setRewriteOpen}
+					value={prompt}
+					modelId={config.modelId}
+					projectId={projectId}
+					catalog={catalog.data}
+					onApply={onPromptChange}
+				/>
+			) : null}
 		</div>
 	);
 }

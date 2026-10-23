@@ -95,6 +95,30 @@ const CatalogHarness = ({ preferCodex }: { preferCodex: boolean }) => {
 	);
 };
 
+const CustomInstructionHarness = () => {
+	const optimizer = usePromptOptimize({
+		buildUserPrompt: (input) => `rewrite:${input.currentPrompt}`,
+		catalog: { families: [], models: [], providers: [], routes: [], versions: [] },
+		onOptimized: vi.fn(),
+		systemInstruction: "custom-system",
+	});
+	return (
+		<button
+			type="button"
+			disabled={!optimizer.canOptimize}
+			onClick={() =>
+				void optimizer.optimize({
+					currentPrompt: "a hero",
+					referenceName: "text",
+					referencePrompt: "",
+				})
+			}
+		>
+			Rewrite
+		</button>
+	);
+};
+
 describe("usePromptOptimize", () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
@@ -140,6 +164,22 @@ describe("usePromptOptimize", () => {
 		expect(mocks.streamGenerationText.mock.calls[0]?.[0]).toMatchObject({
 			routeId: "",
 			textExecutor: "codex",
+		});
+	});
+
+	it("sends custom rewrite instructions through the same streaming path", async () => {
+		render(
+			<SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+				<CustomInstructionHarness />
+			</SWRConfig>,
+		);
+
+		fireEvent.click(await screen.findByRole("button", { name: "Rewrite" }));
+
+		await waitFor(() => expect(mocks.streamGenerationText).toHaveBeenCalledTimes(1));
+		expect(mocks.streamGenerationText.mock.calls[0]?.[0]).toMatchObject({
+			prompt: "rewrite:a hero",
+			params: { system_instruction: "custom-system" },
 		});
 	});
 });

@@ -32,6 +32,7 @@ export interface PromptOptimizeModelOption {
 }
 
 export interface UsePromptOptimizeOptions {
+	buildUserPrompt?: (input: PromptOptimizeInput) => string;
 	catalog?: GenerationModelsResponse;
 	capabilityId?: string;
 	conversationId?: string | null;
@@ -42,6 +43,7 @@ export interface UsePromptOptimizeOptions {
 	projectId?: string | null;
 	preferCodex?: boolean;
 	route?: GenerationRoute | null;
+	systemInstruction?: string;
 }
 
 const promptOptimizeSystemInstruction = [
@@ -53,6 +55,7 @@ const promptOptimizeSystemInstruction = [
 ].join("\n");
 
 export const usePromptOptimize = ({
+	buildUserPrompt = buildPromptOptimizeUserPrompt,
 	capabilityId,
 	catalog,
 	conversationId,
@@ -62,6 +65,7 @@ export const usePromptOptimize = ({
 	preferCodex = false,
 	projectId,
 	route,
+	systemInstruction = promptOptimizeSystemInstruction,
 	onOptimized,
 }: UsePromptOptimizeOptions) => {
 	const [isOptimizing, setIsOptimizing] = useState(false);
@@ -111,7 +115,7 @@ export const usePromptOptimize = ({
 						provider: textRoute?.provider,
 						modelId: textRoute?.legacyModelId ?? "",
 						model: textRoute?.model ?? "",
-						prompt: opaqueReference ? input.currentPrompt : buildPromptOptimizeUserPrompt(input),
+						prompt: opaqueReference ? input.currentPrompt : buildUserPrompt(input),
 						promptOptimization: opaqueReference
 							? {
 									model: textRoute?.model ?? "",
@@ -123,7 +127,7 @@ export const usePromptOptimize = ({
 							: undefined,
 						sourceRefs: input.sourceRefs,
 						params: {
-							system_instruction: promptOptimizeSystemInstruction,
+							system_instruction: systemInstruction,
 						},
 						referenceUrls: [],
 						referenceAssetIds: [],
@@ -168,6 +172,7 @@ export const usePromptOptimize = ({
 			}
 		},
 		[
+			buildUserPrompt,
 			capabilityId,
 			conversationId,
 			conversationScopeId,
@@ -176,6 +181,7 @@ export const usePromptOptimize = ({
 			onSuccess,
 			projectId,
 			preferCodex,
+			systemInstruction,
 			textExecutor,
 			textRoute,
 		],

@@ -956,6 +956,7 @@ export function WorkflowNodeView({ data, selected }: NodeProps<CanvasNode>) {
 					onDisconnect={disconnect}
 					onGenerate={() => generate(node.id)}
 					onExpandPrompt={() => setPromptExpanded(true)}
+					projectId={projectId}
 				/>
 			)}
 			{directorOpen && (
