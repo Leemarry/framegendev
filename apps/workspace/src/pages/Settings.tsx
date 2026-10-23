@@ -88,8 +88,18 @@ export const Settings: React.FC = () => {
 	const location = useLocation();
 	const projectId = getRouteProjectId(location.search);
 	const activeTab = useSettingsNavigationStore((state) => state.activeTab);
+	const setActiveTab = useSettingsNavigationStore((state) => state.setActiveTab);
 	const normalizedTab = normalizeSettingsTab(activeTab);
 	const visibleTab = isSettingsTabValue(normalizedTab) ? normalizedTab : "appearance";
+
+	useEffect(() => {
+		const tab = new URLSearchParams(location.search).get("tab");
+		if (!tab) return;
+		const nextTab = normalizeSettingsTab(tab);
+		if (isSettingsTabValue(nextTab)) {
+			setActiveTab(nextTab);
+		}
+	}, [location.search, setActiveTab]);
 
 	if (projectId) return <ProjectSettings />;
 

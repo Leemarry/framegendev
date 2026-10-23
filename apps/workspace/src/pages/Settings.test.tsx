@@ -164,6 +164,18 @@ describe("Settings model access page", () => {
 		expect(screen.getByText("Profile 管理")).toBeInTheDocument();
 	});
 
+	it("opens browser settings from a tab deep link", async () => {
+		render(
+			<MemoryRouter initialEntries={["/settings?tab=browser"]}>
+				<SWRConfig value={{ provider: () => new Map() }}>
+					<Settings />
+				</SWRConfig>
+			</MemoryRouter>,
+		);
+		expect(await screen.findByRole("heading", { name: "浏览器设置" })).toBeInTheDocument();
+		expect(screen.getByLabelText("地址栏搜索使用")).toBeInTheDocument();
+	});
+
 	it("renders the four consolidated sections and no review placeholder", async () => {
 		renderSettings();
 
