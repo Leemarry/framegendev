@@ -55,6 +55,7 @@ import {
 } from "@/domains/documents/components/project-asset-preview.helpers";
 import {
 	deleteMediaAsset,
+	getAssetCatalogAnalysis,
 	getMediaAssetReferences,
 	getMediaAssets,
 	mediaAssetReferencesPath,
@@ -2156,6 +2157,18 @@ const AssetLibraryPreview: React.FC<{
 	const toast = useToast();
 	const [draftName, setDraftName] = useState<string | null>(null);
 	const [zoomed, setZoomed] = useState(false);
+	const analysisAsset = item?.mediaAsset ?? null;
+	const analysisKey = analysisAsset
+		? ["asset-analysis", analysisAsset.id, analysisAsset.updatedAt]
+		: null;
+	const {
+		data: analysis,
+		error: analysisError,
+		isLoading: analysisLoading,
+		mutate: retryAnalysis,
+	} = useSWR(analysisKey, () =>
+		getAssetCatalogAnalysis(analysisAsset?.id ?? "", analysisAsset?.projectId),
+	);
 	const source = item ? assetLibraryItemSource(item) : "";
 	const posterSource = item ? assetLibraryItemPosterSource(item) : "";
 	const tags = item ? assetLibraryResourceTags(item) : [];
@@ -2468,6 +2481,12 @@ const AssetLibraryPreview: React.FC<{
 					rating={item.mediaAsset.rating ?? 0}
 					favorite={item.mediaAsset.favorite ?? false}
 					colors={item.mediaAsset.colors}
+					analysis={analysis}
+					analysisError={
+						analysisError ? errorMessage(analysisError, "分析素材失败，请重试。") : undefined
+					}
+					analysisLoading={analysisLoading}
+					onRetryAnalysis={() => void retryAnalysis()}
 					sourceUrl={item.mediaAsset.sourceUrl}
 					modifiedAt={item.mediaAsset.updatedAt}
 					folderPath={item.mediaAsset.relativePath}

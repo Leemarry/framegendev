@@ -9,6 +9,7 @@ import {
 } from "@/domains/generation/api/generation";
 import { getProjects } from "@/domains/projects/api/projects";
 import {
+	getAssetCatalogAnalysis,
 	getMediaAssetReferences,
 	getMediaAssets,
 	type MediaAsset,
@@ -124,6 +125,7 @@ if (typeof HTMLElement !== "undefined") {
 
 vi.mock("@/domains/workspace/api/media", () => ({
 	deleteMediaAsset: vi.fn(),
+	getAssetCatalogAnalysis: vi.fn(),
 	getMediaAssetReferences: vi.fn(),
 	getMediaAssets: vi.fn(),
 	mediaAssetReferencesPath: (assetId?: string | null, projectId?: string | null) => {
@@ -211,6 +213,38 @@ describe("AssetLibraryButton", () => {
 		await screen.findByRole("dialog", { name: "全局素材库" });
 		if (dimensions) expect(await screen.findByText(dimensions)).toBeTruthy();
 		else expect(screen.queryByText(/^尺寸：/)).toBeNull();
+	});
+
+	it("shows the catalog analysis palette and technical details", async () => {
+		const asset = mediaAsset({
+			filename: "analysis.png",
+			id: "analysis-media",
+			colors: [],
+		});
+		vi.mocked(getMediaAssets).mockResolvedValue({ assets: [asset] });
+		vi.mocked(getAssetCatalogAnalysis).mockResolvedValue({
+			assetId: "analysis-media",
+			revision: asset.updatedAt,
+			status: "ready",
+			storageKind: "local",
+			kind: "image",
+			filename: "analysis.png",
+			mimeType: "image/png",
+			sizeBytes: 2048,
+			width: 480,
+			height: 640,
+			colors: ["#abcdef"],
+		});
+
+		renderAssetLibraryButton("/");
+		fireEvent.click(screen.getByRole("button", { name: "打开素材库" }));
+		await screen.findByRole("dialog", { name: "全局素材库" });
+		fireEvent.click(await screen.findByRole("button", { name: "预览 analysis.png" }));
+
+		expect(await screen.findByRole("button", { name: "复制颜色 #abcdef" })).toBeTruthy();
+		expect(await screen.findByText("480 × 640 px")).toBeTruthy();
+		expect(screen.getByText("image/png")).toBeTruthy();
+		expect(getAssetCatalogAnalysis).toHaveBeenCalledWith("analysis-media", undefined);
 	});
 
 	it("opens the global asset library outside a project", async () => {

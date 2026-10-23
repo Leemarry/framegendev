@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
-import type { MediaAssetMetadataUpdate } from "@/domains/workspace/api/media";
+import { formatBytes } from "@/domains/documents/components/project-asset-preview.helpers";
+import type { AssetCatalogAnalysis, MediaAssetMetadataUpdate } from "@/domains/workspace/api/media";
 import { Button } from "@/shared/components/ui/button";
 import { Input } from "@/shared/components/ui/input";
 
@@ -15,6 +16,10 @@ export function AssetLibraryMetadataEditor({
 	modifiedAt,
 	folderPath,
 	disabled = false,
+	analysis,
+	analysisError,
+	analysisLoading = false,
+	onRetryAnalysis,
 	onSave,
 }: MediaAssetMetadataUpdate & {
 	colors?: string[];
@@ -22,6 +27,10 @@ export function AssetLibraryMetadataEditor({
 	modifiedAt?: string;
 	folderPath?: string;
 	disabled?: boolean;
+	analysis?: AssetCatalogAnalysis;
+	analysisError?: string;
+	analysisLoading?: boolean;
+	onRetryAnalysis?: () => void;
 	onSave: (payload: MediaAssetMetadataUpdate) => Promise<void>;
 }) {
 	const id = useId();
@@ -83,6 +92,7 @@ export function AssetLibraryMetadataEditor({
 				.filter(Boolean),
 		),
 	];
+	const palette = analysis?.colors?.length ? analysis.colors : colors;
 
 	return (
 		<section
@@ -176,11 +186,11 @@ export function AssetLibraryMetadataEditor({
 				</Button>
 			) : null}
 			<div className="text-muted-foreground">{favorite ? "已收藏" : "未收藏"}</div>
-			{colors && colors.length > 0 ? (
+			{palette && palette.length > 0 ? (
 				<div>
 					<p className="mb-1">主色板</p>
 					<div className="flex flex-wrap gap-1">
-						{colors.map((color, idx) => (
+						{palette.map((color, idx) => (
 							<button
 								key={idx}
 								type="button"
@@ -192,6 +202,56 @@ export function AssetLibraryMetadataEditor({
 							/>
 						))}
 					</div>
+				</div>
+			) : null}
+			{analysisLoading ? (
+				<p role="status" className="text-muted-foreground">
+					正在分析素材
+				</p>
+			) : analysisError ? (
+				<div className="grid gap-1">
+					<p role="alert" className="text-error-foreground">
+						{analysisError}
+					</p>
+					{onRetryAnalysis ? (
+						<Button type="button" size="sm" variant="outline" onClick={onRetryAnalysis}>
+							重试分析
+						</Button>
+					) : null}
+				</div>
+			) : analysis ? (
+				<div className="text-muted-foreground">
+					<p className="mb-1">技术详情</p>
+					<dl className="grid gap-1">
+						<div className="flex justify-between gap-2">
+							<dt>格式</dt>
+							<dd>{analysis.mimeType || analysis.kind}</dd>
+						</div>
+						{analysis.width && analysis.height ? (
+							<div className="flex justify-between gap-2">
+								<dt>尺寸</dt>
+								<dd>
+									{analysis.width} × {analysis.height} px
+								</dd>
+							</div>
+						) : null}
+						{analysis.durationSeconds ? (
+							<div className="flex justify-between gap-2">
+								<dt>时长</dt>
+								<dd>{analysis.durationSeconds} 秒</dd>
+							</div>
+						) : null}
+						<div className="flex justify-between gap-2">
+							<dt>文件大小</dt>
+							<dd>{formatBytes(analysis.sizeBytes)}</dd>
+						</div>
+						{analysis.storageStatus === "missing" ? (
+							<div className="flex justify-between gap-2 text-error-foreground">
+								<dt>文件</dt>
+								<dd>缺失</dd>
+							</div>
+						) : null}
+					</dl>
 				</div>
 			) : null}
 			{sourceUrl ? (

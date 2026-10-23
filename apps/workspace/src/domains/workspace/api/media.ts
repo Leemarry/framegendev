@@ -129,6 +129,33 @@ const assetCatalogAssetPath = (id: string, projectId?: string | null, action?: s
 	return `/asset-catalog/assets/${encodeURIComponent(id)}${action ? `/${action}` : ""}${params.size ? `?${params}` : ""}`;
 };
 
+export interface AssetCatalogAnalysis {
+	assetId: string;
+	revision: string;
+	status: string;
+	storageKind: string;
+	kind: MediaAssetKind;
+	filename: string;
+	mimeType?: string;
+	sizeBytes: number;
+	width?: number;
+	height?: number;
+	durationSeconds?: number;
+	colors: string[];
+	metadataStatus?: string;
+	metadataError?: string;
+	metadataUpdatedAt?: string;
+	storageStatus?: string;
+	storageError?: string;
+}
+
+export const getAssetCatalogAnalysis = async (id: string, projectId?: string | null) => {
+	const response = await httpClient.get<AssetCatalogAnalysis>(
+		assetCatalogAssetPath(id, projectId, "analysis"),
+	);
+	return response.data;
+};
+
 const getAssetCatalogAsset = async (id: string, projectId?: string | null) => {
 	const response = await httpClient.get<MediaAsset>(assetCatalogAssetPath(id, projectId));
 	return response.data;
