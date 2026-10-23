@@ -183,6 +183,45 @@ describe("aggregate provider dialog", () => {
 		expect(screen.getAllByText("图片").length).toBeGreaterThan(0);
 	});
 
+	it("重新获取模型列表时保留已有勾选，新模型不自动勾选", async () => {
+		mocks.discover
+			.mockResolvedValueOnce({
+				models: [
+					{ id: "gpt-4o", name: "GPT-4o" },
+					{ id: "deepseek-v4-pro", name: "DeepSeek V4 Pro" },
+					{ id: "claude-opus-4-8", name: "Claude Opus 4.8" },
+				],
+			})
+			.mockResolvedValueOnce({
+				models: [
+					{ id: "gpt-4o", name: "GPT-4o" },
+					{ id: "deepseek-v4-pro", name: "DeepSeek V4 Pro" },
+					{ id: "claude-opus-4-8", name: "Claude Opus 4.8" },
+					{ id: "kimi-k2", name: "Kimi K2" },
+				],
+			});
+		render(<AggregateProviderDialog existing={[]} onClose={vi.fn()} onSaved={vi.fn()} />);
+		fireEvent.change(screen.getByLabelText("API Base URL"), {
+			target: { value: "https://relay.example.com/v1" },
+		});
+		fireEvent.click(screen.getByRole("button", { name: "获取模型列表" }));
+		await screen.findByText(/发现 3 个可用模型，已选 3 个/);
+
+		// 手工取消一个，模拟「我只想要这几个」。
+		fireEvent.click(screen.getByRole("checkbox", { name: /Claude Opus 4.8/ }));
+		expect(screen.getByText(/发现 3 个可用模型，已选 2 个/)).toBeInTheDocument();
+
+		fireEvent.click(screen.getByRole("button", { name: "重新获取模型列表" }));
+		expect(await screen.findByText(/发现 4 个可用模型，已选 2 个/)).toBeInTheDocument();
+		expect(
+			screen.getByText("已保留你之前的勾选，新出现的 1 个模型未自动勾选。"),
+		).toBeInTheDocument();
+		expect(screen.getByText("Kimi K2")).toBeInTheDocument();
+		expect(screen.getByRole("checkbox", { name: /Kimi K2/ })).not.toBeChecked();
+		expect(screen.getByRole("checkbox", { name: /Claude Opus 4.8/ })).not.toBeChecked();
+		expect(screen.getByRole("checkbox", { name: /GPT-4o/ })).toBeChecked();
+	});
+
 	it("保存时写入 mode: aggregate 与推断后的模型", async () => {
 		mocks.discover.mockResolvedValue({ models: [{ id: "gpt-4o", name: "GPT-4o" }] });
 		mocks.save.mockResolvedValue(aggregateProvider);
@@ -213,5 +252,62 @@ describe("aggregate provider dialog", () => {
 		fireEvent.click(screen.getByRole("button", { name: "保存" }));
 		expect(await screen.findByRole("alert")).toHaveTextContent("请先获取模型列表");
 		expect(mocks.save).not.toHaveBeenCalled();
+	});
+
+	it("搜索框按名称或 ID 过滤模型列表", async () => {
+		mocks.discover.mockResolvedValue({
+			models: [
+				{ id: "gpt-4o", name: "GPT-4o" },
+				{ id: "deepseek-v4-pro", name: "DeepSeek V4 Pro" },
+				{ id: "claude-opus-4-8", name: "Claude Opus 4.8" },
+			],
+		});
+		render(<AggregateProviderDialog existing={[]} onClose={vi.fn()} onSaved={vi.fn()} />);
+		fireEvent.change(screen.getByLabelText("API Base URL"), {
+			target: { value: "https://relay.example.com/v1" },
+		});
+		fireEvent.click(screen.getByRole("button", { name: "获取模型列表" }));
+		await screen.findByText(/发现 3 个可用模型/);
+
+		fireEvent.change(screen.getByLabelText("搜索模型"), { target: { value: "deepseek" } });
+		expect(screen.getByText("DeepSeek V4 Pro")).toBeInTheDocument();
+		expect(screen.queryByText("GPT-4o")).not.toBeInTheDocument();
+		expect(screen.getByRole("status")).toHaveTextContent("筛出 1 个模型（共 3 个）");
+
+		fireEvent.change(screen.getByLabelText("搜索模型"), { target: { value: "gpt-4o" } });
+		expect(screen.getByText("GPT-4o")).toBeInTheDocument();
+		expect(screen.queryByText("Claude Opus 4.8")).not.toBeInTheDocument();
+
+		fireEvent.change(screen.getByLabelText("搜索模型"), { target: { value: "不存在" } });
+		expect(screen.getByText("没有匹配的模型。")).toBeInTheDocument();
+	});
+
+	it("「已选」开关只显示勾选的模型，并保留取消勾选的能力", async () => {
+		mocks.discover.mockResolvedValue({
+			models: [
+				{ id: "gpt-4o", name: "GPT-4o" },
+				{ id: "deepseek-v4-pro", name: "DeepSeek V4 Pro" },
+				{ id: "claude-opus-4-8", name: "Claude Opus 4.8" },
+			],
+		});
+		render(<AggregateProviderDialog existing={[]} onClose={vi.fn()} onSaved={vi.fn()} />);
+		fireEvent.change(screen.getByLabelText("API Base URL"), {
+			target: { value: "https://relay.example.com/v1" },
+		});
+		fireEvent.click(screen.getByRole("button", { name: "获取模型列表" }));
+		await screen.findByText(/发现 3 个可用模型/);
+
+		fireEvent.click(screen.getByRole("button", { name: "已选 3" }));
+		expect(screen.getByRole("button", { name: "已选 3" })).toHaveAttribute("aria-pressed", "true");
+		expect(screen.getByText("Claude Opus 4.8")).toBeInTheDocument();
+
+		// 在「已选」视图里取消一个，它应当立刻从列表消失，计数同步减少。
+		fireEvent.click(screen.getByRole("checkbox", { name: /GPT-4o/ }));
+		expect(screen.queryByText("GPT-4o")).not.toBeInTheDocument();
+		expect(screen.getByRole("button", { name: "已选 2" })).toBeInTheDocument();
+
+		fireEvent.click(screen.getByRole("button", { name: "已选 2" }));
+		expect(screen.getByText("GPT-4o")).toBeInTheDocument();
+		expect(screen.getByRole("button", { name: "已选 2" })).toHaveAttribute("aria-pressed", "false");
 	});
 });

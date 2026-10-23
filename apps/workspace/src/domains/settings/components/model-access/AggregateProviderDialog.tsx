@@ -87,6 +87,9 @@ export function AggregateProviderDialog({
 	);
 	const [selected, setSelected] = useState<string[]>(target?.models.map((model) => model.id) ?? []);
 	const [skipped, setSkipped] = useState<string[]>([]);
+	const [refreshNotice, setRefreshNotice] = useState("");
+	const [query, setQuery] = useState("");
+	const [selectedOnly, setSelectedOnly] = useState(false);
 	const [busy, setBusy] = useState(false);
 	const [discovering, setDiscovering] = useState(false);
 	const [error, setError] = useState("");
@@ -99,6 +102,15 @@ export function AggregateProviderDialog({
 	const effectiveID = idTouched ? id : deriveProviderId(name, takenIDs);
 	const inference = inferAggregateModels(discovered, protocol);
 	const inferenceByID = new Map(inference.models.map((model) => [model.id, model]));
+
+	// 聚合站动辄上百个模型，勾选状态肉眼找不到，所以列表要能按名字过滤、也能只看已选。
+	const normalizedQuery = query.trim().toLowerCase();
+	const visibleModels = inference.models.filter((model) => {
+		if (selectedOnly && !selected.includes(model.id)) return false;
+		if (!normalizedQuery) return true;
+		return `${model.id} ${model.name}`.toLowerCase().includes(normalizedQuery);
+	});
+	const filtering = selectedOnly || normalizedQuery.length > 0;
 
 	const toggle = (modelID: string) =>
 		setSelected((current) =>
@@ -130,10 +142,26 @@ export function AggregateProviderDialog({
 				return;
 			}
 			const next = inferAggregateModels(result.models, protocol);
+			const nextIDs = next.models.map((model) => model.id);
+			const available = new Set(nextIDs);
+			// 已经有一份列表时，重新获取通常是想看看有没有新模型；这时候必须保留用户
+			// 已有的勾选，否则「再查一次」就等于把手工挑的模型全部重置成全选。
+			const knownIDs = new Set(discovered.map((model) => model.id));
+			const added = nextIDs.filter((modelID) => !knownIDs.has(modelID)).length;
 			setDiscovered(result.models);
 			setSkipped(next.skipped);
-			// 默认为全选：聚合站模型多，让用户取消比让用户逐个勾更快。
-			setSelected(next.models.map((model) => model.id));
+			if (!knownIDs.size) {
+				// 第一次拿到列表：默认全选，让用户取消比让用户逐个勾更快。
+				setSelected(nextIDs);
+				setRefreshNotice("");
+			} else {
+				setSelected((current) => current.filter((modelID) => available.has(modelID)));
+				setRefreshNotice(
+					added > 0
+						? `已保留你之前的勾选，新出现的 ${added} 个模型未自动勾选。`
+						: "已保留你之前的勾选。",
+				);
+			}
 		} catch (err) {
 			if (!controller.signal.aborted) setError(customProviderError(err));
 		} finally {
@@ -275,7 +303,7 @@ export function AggregateProviderDialog({
 							disabled={discovering || !baseURL.trim()}
 							onClick={() => void discover()}
 						>
-							{discovering ? "正在获取…" : "获取模型列表"}
+							{discovering ? "正在获取…" : discovered.length ? "重新获取模型列表" : "获取模型列表"}
 						</Button>
 					</div>
 					{discovered.length > 0 && (
@@ -289,22 +317,62 @@ export function AggregateProviderDialog({
 										type="button"
 										size="sm"
 										variant="ghost"
-										onClick={() => setSelected(inference.models.map((model) => model.id))}
+										onClick={() =>
+											setSelected((current) => [
+												...current,
+												...visibleModels
+													.map((model) => model.id)
+													.filter((modelID) => !current.includes(modelID)),
+											])
+										}
 									>
-										全选
+										{filtering ? "全选筛出的" : "全选"}
 									</Button>
 									<Button type="button" size="sm" variant="ghost" onClick={() => setSelected([])}>
 										清空
 									</Button>
 								</div>
 							</div>
+							<div className="flex flex-wrap items-center gap-2">
+								<Input
+									aria-label="搜索模型"
+									className="h-8 flex-1 text-sm"
+									placeholder="搜索模型名称或 ID"
+									value={query}
+									onChange={(event) => setQuery(event.target.value)}
+								/>
+								<Button
+									type="button"
+									size="sm"
+									variant={selectedOnly ? "secondary" : "outline"}
+									aria-pressed={selectedOnly}
+									onClick={() => setSelectedOnly((value) => !value)}
+								>
+									已选 {selected.length}
+								</Button>
+							</div>
 							{skipped.length > 0 && (
 								<p className="text-xs text-muted-foreground">
 									已跳过 {skipped.length} 个非生成模型（向量、语音、审核等）。
 								</p>
 							)}
+							{refreshNotice && <p className="text-xs text-muted-foreground">{refreshNotice}</p>}
+							{filtering && (
+								<p role="status" className="text-xs text-muted-foreground">
+									筛出 {visibleModels.length} 个模型（共 {inference.models.length} 个）
+								</p>
+							)}
 							<div className="max-h-64 space-y-1 overflow-y-auto">
-								{inference.models.map((model) => (
+								{visibleModels.length === 0 && (
+									<p className="px-1 py-2 text-sm text-muted-foreground">
+										{selectedOnly
+											? normalizedQuery
+												? "已选的模型里没有匹配项。"
+												: "还没有勾选任何模型。"
+											: "没有匹配的模型。"}
+									</p>
+								)}
+								{visibleModels.map((model) => (
 									<label
 										key={model.id}
 										className="flex items-center gap-2 rounded px-1 py-0.5 text-sm hover:bg-muted"
