@@ -53,6 +53,53 @@ func toAssetCatalogItem(asset media.MediaAsset) assetCatalogItem {
 	}
 }
 
+// assetCatalogAnalysis is the media-inspection payload used by the asset detail
+// panel. It deliberately mirrors the catalog item's revision and status so a
+// client can detect stale analysis without a second request.
+type assetCatalogAnalysis struct {
+	AssetID           string   `json:"assetId"`
+	Revision          string   `json:"revision"`
+	Status            string   `json:"status"`
+	StorageKind       string   `json:"storageKind"`
+	Kind              string   `json:"kind"`
+	Filename          string   `json:"filename"`
+	MIMEType          string   `json:"mimeType,omitempty"`
+	SizeBytes         int64    `json:"sizeBytes"`
+	Width             int      `json:"width,omitempty"`
+	Height            int      `json:"height,omitempty"`
+	DurationSeconds   float64  `json:"durationSeconds,omitempty"`
+	Colors            []string `json:"colors"`
+	MetadataStatus    string   `json:"metadataStatus,omitempty"`
+	MetadataError     string   `json:"metadataError,omitempty"`
+	MetadataUpdatedAt string   `json:"metadataUpdatedAt,omitempty"`
+	StorageStatus     string   `json:"storageStatus,omitempty"`
+	StorageError      string   `json:"storageError,omitempty"`
+}
+
+func toAssetCatalogAnalysis(asset media.MediaAsset) assetCatalogAnalysis {
+	item := toAssetCatalogItem(asset)
+	colors := append([]string{}, asset.Colors...)
+	return assetCatalogAnalysis{
+		AssetID:           item.ID,
+		Revision:          item.Revision,
+		Status:            item.Status,
+		StorageKind:       item.StorageKind,
+		Kind:              item.Kind,
+		Filename:          item.Filename,
+		MIMEType:          item.MIMEType,
+		SizeBytes:         item.SizeBytes,
+		Width:             item.Width,
+		Height:            item.Height,
+		DurationSeconds:   item.DurationSeconds,
+		Colors:            colors,
+		MetadataStatus:    item.MetadataStatus,
+		MetadataError:     item.MetadataError,
+		MetadataUpdatedAt: item.MetadataUpdatedAt,
+		StorageStatus:     item.StorageStatus,
+		StorageError:      item.StorageError,
+	}
+}
+
 type assetCatalogCursor struct {
 	UpdatedAt string `json:"updatedAt"`
 	ID        string `json:"id"`
@@ -174,6 +221,30 @@ func (handler MediaAssets) HandleGetAssetCatalogAsset(context *gin.Context) {
 		return
 	}
 	httpresponse.OK(context, toAssetCatalogItem(asset))
+}
+
+// HandleGetAssetCatalogAnalysis godoc
+// @Summary Get asset-catalog analysis
+// @Description Returns the extracted color palette and media technical details for one asset.
+// @Tags Asset Catalog
+// @Produce json
+// @Param assetId path string true "Asset ID"
+// @Param projectId query string false "Project ID"
+// @Success 200 {object} SwaggerEnvelope
+// @Failure 404 {object} SwaggerEnvelope
+// @Failure 500 {object} SwaggerEnvelope
+// @Router /api/v1/asset-catalog/assets/{assetId}/analysis [get]
+func (handler MediaAssets) HandleGetAssetCatalogAnalysis(context *gin.Context) {
+	asset, found, err := handler.service.GetCatalog(strings.TrimSpace(context.Param("assetId")), optionalProjectID(context))
+	if err != nil {
+		httpresponse.Fail(context, http.StatusInternalServerError, "internal error", err)
+		return
+	}
+	if !found {
+		httpresponse.Error(context, http.StatusNotFound, "media asset not found")
+		return
+	}
+	httpresponse.OK(context, toAssetCatalogAnalysis(asset))
 }
 
 // HandlePatchAssetCatalogAsset godoc
