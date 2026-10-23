@@ -1,6 +1,19 @@
-import { Check, Folder, FolderPlus, Loader2, MoveRight, PencilLine, Trash2, X } from "lucide-react";
+import {
+	Check,
+	Folder,
+	FolderPlus,
+	Loader2,
+	MoveRight,
+	PencilLine,
+	Sparkles,
+	Trash2,
+	X,
+} from "lucide-react";
 import { useState } from "react";
-import type { AssetLibraryFolder } from "@/domains/workspace/api/library-folders";
+import type {
+	AssetLibraryFolder,
+	AssetLibraryFolderRole,
+} from "@/domains/workspace/api/library-folders";
 import type { MediaAsset } from "@/domains/workspace/api/media";
 import { useAssetLibraryDrag } from "@/domains/workspace/components/AssetLibraryDragContext";
 import {
@@ -30,15 +43,18 @@ export interface AssetLibraryFolderControls {
 	loading: boolean;
 	error?: unknown;
 	onNavigate: (id: string) => void;
-	onCreate: () => void;
+	onCreate: (name?: string) => void;
 	onRename: (folder: AssetLibraryFolder) => void;
 	onDelete: (folder: AssetLibraryFolder) => void;
 	onReparent?: (folder: AssetLibraryFolder) => void;
 	onRefresh: () => Promise<unknown>;
+	/** 官方 folderRoles：新建时可直接套用的预设名称。 */
+	roles?: AssetLibraryFolderRole[];
 }
 
 export function AssetLibraryFolders({ controls }: { controls: AssetLibraryFolderControls }) {
 	const [menuOpen, setMenuOpen] = useState(false);
+	const [roleOpen, setRoleOpen] = useState(false);
 	const [dragOver, setDragOver] = useState<string | null>(null);
 	const drag = useAssetLibraryDrag();
 	const select = (id: string) => {
@@ -46,6 +62,7 @@ export function AssetLibraryFolders({ controls }: { controls: AssetLibraryFolder
 		setMenuOpen(false);
 	};
 	const current = controls.folders.find((folder) => folder.id === controls.folderId);
+	const rolePresets = controls.roles ?? [];
 	const folderRowClass = (folderId: string) =>
 		`asset-library-folder-row${dragOver === folderId ? " bg-primary/10 ring-1 ring-primary" : ""}`;
 	const dropProps = (folderId: string) =>
@@ -171,6 +188,42 @@ export function AssetLibraryFolders({ controls }: { controls: AssetLibraryFolder
 			>
 				<FolderPlus className="size-4" />
 			</Button>
+			{rolePresets.length ? (
+				<Popover open={roleOpen} onOpenChange={setRoleOpen}>
+					<PopoverTrigger asChild>
+						<Button
+							type="button"
+							variant="ghost"
+							size="icon"
+							disabled={controls.loading || Boolean(controls.error)}
+							aria-label="新建预设角色文件夹"
+							title="新建预设角色文件夹"
+						>
+							<Sparkles className="size-4" />
+						</Button>
+					</PopoverTrigger>
+					<PopoverContent align="end" className="w-44 p-1">
+						<p className="px-2 py-1 text-xs font-medium text-muted-foreground">预设角色</p>
+						<div className="grid max-h-72 gap-0.5 overflow-y-auto">
+							{rolePresets.map((role) => (
+								<Button
+									key={role.id}
+									type="button"
+									variant="ghost"
+									className="justify-start"
+									onClick={() => {
+										setMenuOpen(false);
+										setRoleOpen(false);
+										controls.onCreate(role.label);
+									}}
+								>
+									{role.label}
+								</Button>
+							))}
+						</div>
+					</PopoverContent>
+				</Popover>
+			) : null}
 		</div>
 	);
 	return (
@@ -204,16 +257,18 @@ export function AssetLibraryFolders({ controls }: { controls: AssetLibraryFolder
 
 export function AssetLibraryFolderNameDialog({
 	folder,
+	initialName,
 	parentName,
 	onSave,
 	onClose,
 }: {
 	folder?: AssetLibraryFolder;
+	initialName?: string;
 	parentName: string;
 	onSave: (name: string) => Promise<void>;
 	onClose: () => void;
 }) {
-	const [name, setName] = useState(folder?.name || "");
+	const [name, setName] = useState(folder?.name || initialName || "");
 	const [pending, setPending] = useState(false);
 	const [error, setError] = useState("");
 	const submit = async (event: React.FormEvent) => {

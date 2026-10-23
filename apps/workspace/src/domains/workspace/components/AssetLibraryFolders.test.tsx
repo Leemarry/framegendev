@@ -1,6 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
 import type { AssetLibraryFolder } from "@/domains/workspace/api/library-folders";
-import { folderDestinationOptions } from "./AssetLibraryFolders";
+import {
+	AssetLibraryFolderNameDialog,
+	AssetLibraryFolders,
+	folderDestinationOptions,
+} from "./AssetLibraryFolders";
 
 const folder = (id: string, name: string, parentId = ""): AssetLibraryFolder => ({
 	createdAt: "2026-06-01T09:00:00Z",
@@ -39,4 +44,43 @@ describe("folderDestinationOptions", () => {
 	it("returns no options when nothing matches", () => {
 		expect(folderDestinationOptions(folders, "不存在")).toEqual([]);
 	});
+});
+
+describe("AssetLibraryFolders role presets", () => {
+	it("opens a prefilled creation dialog from a preset role", () => {
+		const onCreate = vi.fn();
+		render(
+			<AssetLibraryFolders
+				controls={{
+					folders: [],
+					folderId: "",
+					loading: false,
+					onCreate,
+					onDelete: vi.fn(),
+					onNavigate: vi.fn(),
+					onRefresh: async () => undefined,
+					onRename: vi.fn(),
+					roles: [{ id: "characters", label: "角色" }],
+				}}
+			/>,
+		);
+
+		fireEvent.click(screen.getByRole("button", { name: "新建预设角色文件夹" }));
+		fireEvent.click(screen.getByRole("button", { name: "角色" }));
+
+		expect(onCreate).toHaveBeenCalledWith("角色");
+	});
+});
+
+it("prefills the folder name for a preset role", () => {
+	render(
+		<AssetLibraryFolderNameDialog
+			initialName="角色"
+			parentName="素材库根目录"
+			onSave={async () => undefined}
+			onClose={vi.fn()}
+		/>,
+	);
+
+	expect(screen.getByLabelText("文件夹名称")).toHaveValue("角色");
 });

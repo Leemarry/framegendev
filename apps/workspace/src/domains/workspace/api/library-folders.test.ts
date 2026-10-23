@@ -3,7 +3,9 @@ import httpClient from "@/shared/lib/http";
 import {
 	createLibraryFolder,
 	deleteLibraryFolder,
+	getLibraryFolderRoles,
 	getLibraryFolders,
+	libraryFolderRolesKey,
 	renameLibraryFolder,
 	reparentLibraryFolder,
 } from "./library-folders";
@@ -47,6 +49,14 @@ beforeEach(() => {
 it("uses encoded project/global folder routes and a creation-only parent", async () => {
 	await getLibraryFolders();
 	expect(httpClient.get).toHaveBeenCalledWith("/asset-library-folders");
+	vi.mocked(httpClient.get).mockResolvedValueOnce({
+		data: { folderRoles: [{ id: "characters", label: "角色" }] },
+		success: true,
+		code: 0,
+		message: "",
+	});
+	await getLibraryFolderRoles();
+	expect(httpClient.get).toHaveBeenLastCalledWith(libraryFolderRolesKey);
 	await createLibraryFolder("project/a", "人物", "parent");
 	expect(httpClient.post).toHaveBeenCalledWith("/projects/project%2Fa/asset-library-folders", {
 		name: "人物",

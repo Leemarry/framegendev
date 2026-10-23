@@ -9,6 +9,20 @@ export interface AssetLibraryFolder {
 	updatedAt: string;
 }
 
+export interface AssetLibraryFolderRole {
+	id: string;
+	label: string;
+}
+
+export const libraryFolderRolesKey = "/asset-library-folders/layout";
+
+export const getLibraryFolderRoles = async () => {
+	const response = await httpClient.get<{ folderRoles: AssetLibraryFolderRole[] }>(
+		libraryFolderRolesKey,
+	);
+	return response.data;
+};
+
 export const libraryFoldersKey = (projectId?: string | null) =>
 	projectId
 		? `/projects/${encodeURIComponent(projectId)}/asset-library-folders`

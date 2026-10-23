@@ -48,6 +48,38 @@ func (handler MediaAssets) HandleLibraryFolders(c *gin.Context) {
 	}{folders})
 }
 
+// HandleLibraryFolderLayout godoc
+// @Summary List preset roles for logical media folders
+// @Tags Media Assets
+// @Produce json
+// @Success 200 {object} SwaggerEnvelope
+// @Failure 404 {object} SwaggerEnvelope
+// @Failure 500 {object} SwaggerEnvelope
+// @Router /api/v1/asset-library-folders/layout [get]
+func (handler MediaAssets) HandleLibraryFolderLayout(c *gin.Context) {
+	roles, err := handler.service.LibraryFolderLayout(c.Request.Context(), optionalProjectID(c))
+	if err != nil {
+		libraryFolderFailure(c, err)
+		return
+	}
+	httpresponse.OK(c, struct {
+		FolderRoles []service.LibraryFolderRole `json:"folderRoles"`
+	}{roles})
+}
+
+// HandleProjectLibraryFolderLayout godoc
+// @Summary List preset roles for logical project media folders
+// @Tags Media Assets
+// @Produce json
+// @Param projectId path string true "Project ID"
+// @Success 200 {object} SwaggerEnvelope
+// @Failure 404 {object} SwaggerEnvelope
+// @Failure 500 {object} SwaggerEnvelope
+// @Router /api/v1/projects/{projectId}/asset-library-folders/layout [get]
+func (handler MediaAssets) HandleProjectLibraryFolderLayout(c *gin.Context) {
+	handler.HandleLibraryFolderLayout(c)
+}
+
 // HandleCreateLibraryFolder godoc
 // @Summary Create a logical media folder
 // @Tags Media Assets

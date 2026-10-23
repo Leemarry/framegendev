@@ -25,6 +25,34 @@ type LibraryFolderRequest struct {
 	ParentID string `json:"parentId"`
 }
 
+// LibraryFolderRole is one preset role offered when creating a logical folder.
+type LibraryFolderRole struct {
+	ID    string `json:"id"`
+	Label string `json:"label"`
+}
+
+var libraryFolderLayout = []LibraryFolderRole{
+	{ID: "inbox", Label: "待整理"},
+	{ID: "references", Label: "参考资料"},
+	{ID: "characters", Label: "角色"},
+	{ID: "scenes", Label: "场景"},
+	{ID: "props", Label: "道具"},
+	{ID: "storyboards", Label: "分镜"},
+	{ID: "audio", Label: "音频"},
+	{ID: "deliveries", Label: "交付"},
+	{ID: "character-references", Label: "人物参考"},
+	{ID: "scene-inspiration", Label: "场景灵感"},
+	{ID: "styling", Label: "服装造型"},
+	{ID: "compositions", Label: "镜头构图"},
+	{ID: "prompt-templates", Label: "提示词模板"},
+	{ID: "licenses", Label: "授权资料"},
+}
+
+// LibraryFolderRoles returns a copy of the preset role layout.
+func LibraryFolderRoles() []LibraryFolderRole {
+	return append([]LibraryFolderRole(nil), libraryFolderLayout...)
+}
+
 // ErrLibraryFolderCycle identifies a reparent move that would create a cycle
 // (target parent is the folder itself or any descendant).
 var ErrLibraryFolderCycle = errors.New("library folder reparent would create a cycle")
@@ -63,6 +91,18 @@ func (store *MediaAssets) ListLibraryFolders(ctx context.Context, projectID stri
 		return nil, libraryFolderError(err)
 	}
 	return store.repo.ListLibraryFolders(ctx, projectID)
+}
+
+// LibraryFolderLayout returns the preset role layout after validating the scope.
+func (store *MediaAssets) LibraryFolderLayout(ctx context.Context, projectID string) ([]LibraryFolderRole, error) {
+	if store.initErr != nil {
+		return nil, store.initErr
+	}
+	projectID = domain.CleanProjectID(projectID)
+	if err := store.repo.CheckLibraryScope(ctx, projectID); err != nil {
+		return nil, libraryFolderError(err)
+	}
+	return LibraryFolderRoles(), nil
 }
 
 // CreateLibraryFolder creates a folder under a parent owned by the same scope.

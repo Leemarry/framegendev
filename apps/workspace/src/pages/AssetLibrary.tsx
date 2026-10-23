@@ -9,7 +9,9 @@ import { getRouteProjectId } from "@/domains/workspace/lib/workbench-route";
 import {
 	createLibraryFolder,
 	deleteLibraryFolder,
+	getLibraryFolderRoles,
 	getLibraryFolders,
+	libraryFolderRolesKey,
 	libraryFoldersKey,
 	renameLibraryFolder,
 	reparentLibraryFolder,
@@ -54,6 +56,7 @@ export function AssetLibrary() {
 	};
 	const folderId = readLibraryRouteFilters(location.search).folderId;
 	const [editingFolder, setEditingFolder] = useState<AssetLibraryFolder | "create" | null>(null);
+	const [folderDraftName, setFolderDraftName] = useState("");
 	const [deletingFolder, setDeletingFolder] = useState<AssetLibraryFolder | null>(null);
 	const [movingFolder, setMovingFolder] = useState<AssetLibraryFolder | null>(null);
 	const {
@@ -62,6 +65,7 @@ export function AssetLibrary() {
 		isLoading: folderLoading,
 		mutate: mutateFolders,
 	} = useSWR(libraryFoldersKey(projectId), () => getLibraryFolders(projectId));
+	const { data: folderRoleData } = useSWR(libraryFolderRolesKey, getLibraryFolderRoles);
 	const folders = folderData?.folders ?? [];
 	const missingFolder = Boolean(
 		folderData && folderId && !folders.some((folder) => folder.id === folderId),
@@ -81,7 +85,11 @@ export function AssetLibrary() {
 		loading: folderLoading,
 		error: folderError || (missingFolder ? new Error("文件夹不存在") : undefined),
 		onNavigate: navigateFolder,
-		onCreate: () => setEditingFolder("create"),
+		onCreate: (name) => {
+			setFolderDraftName(name ?? "");
+			setEditingFolder("create");
+		},
+		roles: folderRoleData?.folderRoles ?? [],
 		onRename: setEditingFolder,
 		onDelete: setDeletingFolder,
 		onReparent: setMovingFolder,
@@ -185,6 +193,7 @@ export function AssetLibrary() {
 				<AssetLibraryFolderNameDialog
 					key={editingFolder === "create" ? `create:${folderId}` : editingFolder.id}
 					folder={editingFolder === "create" ? undefined : editingFolder}
+					initialName={editingFolder === "create" ? folderDraftName : undefined}
 					parentName={[
 						"素材库根目录",
 						...libraryFolderPath(
@@ -193,7 +202,10 @@ export function AssetLibrary() {
 						).map((folder) => folder.name),
 					].join(" / ")}
 					onSave={saveFolder}
-					onClose={() => setEditingFolder(null)}
+					onClose={() => {
+						setEditingFolder(null);
+						setFolderDraftName("");
+					}}
 				/>
 			) : null}
 			{deletingFolder ? (

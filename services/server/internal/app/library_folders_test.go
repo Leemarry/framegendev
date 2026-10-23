@@ -41,6 +41,25 @@ func TestLibraryFoldersAPI(t *testing.T) {
 	root := folderID(request(http.MethodPost, base+"/asset-library-folders", `{"name":"  角色  "}`, 200))
 	child := folderID(request(http.MethodPost, base+"/asset-library-folders", `{"name":"主角","parentId":"`+root+`"}`, 200))
 	global := folderID(request(http.MethodPost, "/api/v1/asset-library-folders", `{"name":"角色"}`, 200))
+	var layout struct {
+		Data struct {
+			FolderRoles []struct {
+				ID    string `json:"id"`
+				Label string `json:"label"`
+			} `json:"folderRoles"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal([]byte(request(http.MethodGet, base+"/asset-library-folders/layout", "", 200)), &layout); err != nil {
+		t.Fatalf("folder layout: %v", err)
+	}
+	if len(layout.Data.FolderRoles) != 14 || layout.Data.FolderRoles[2].ID != "characters" || layout.Data.FolderRoles[2].Label != "角色" {
+		t.Fatalf("folder layout roles: %+v", layout.Data.FolderRoles)
+	}
+	globalLayout := request(http.MethodGet, "/api/v1/asset-library-folders/layout", "", 200)
+	if !strings.Contains(globalLayout, `"prompt-templates"`) || !strings.Contains(globalLayout, `"授权资料"`) {
+		t.Fatalf("global folder layout: %s", globalLayout)
+	}
+	request(http.MethodGet, "/api/v1/projects/missing/asset-library-folders/layout", "", 404)
 	request(http.MethodPost, base+"/asset-library-folders", `{"name":"角色"}`, 400)
 	for _, name := range []string{"", ".", "..", "a/b", `a\b`, strings.Repeat("字", 81), "bad\nname"} {
 		payload, _ := json.Marshal(map[string]string{"name": name})

@@ -1397,7 +1397,7 @@ export const AssetLibraryWorkspace: React.FC<{
 							disabled={folderUnavailable}
 							aria-label="新建文件夹"
 							title="新建文件夹"
-							onClick={folderControls.onCreate}
+							onClick={() => folderControls.onCreate()}
 						>
 							<FolderPlus className="size-4" />
 						</Button>
@@ -1782,7 +1782,7 @@ export const AssetLibraryWorkspace: React.FC<{
 											type="button"
 											variant="outline"
 											disabled={folderUnavailable}
-											onClick={folderControls.onCreate}
+											onClick={() => folderControls.onCreate()}
 										>
 											<FolderPlus className="size-4" />
 											新建文件夹
