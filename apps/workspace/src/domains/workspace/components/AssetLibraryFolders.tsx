@@ -405,32 +405,14 @@ export function AssetLibraryFolderMoveDialog({
 					<AlertDialogDescription className="break-all">
 						将“{folder.name}”移动到同级或其他目录下。不能移动到它自己或它的子目录里。
 					</AlertDialogDescription>
-					<Select
-						value={destination || "__root__"}
-						onValueChange={(id) => setDestination(id === "__root__" ? "" : id)}
+					<FolderDestinationSelect
+						ariaLabel="选择目标目录"
 						disabled={pending}
-					>
-						<SelectTrigger aria-label="选择目标目录" className="w-full min-w-0">
-							<SelectValue />
-						</SelectTrigger>
-						<SelectContent className="max-w-[calc(100vw-2rem)]">
-							<SelectItem value="__root__">素材库根目录</SelectItem>
-							{libraryFolderOptions(folders)
-								.filter(({ folder: target }) => !forbidden.has(target.id))
-								.map(({ folder: target, path }) => (
-									<SelectItem
-										key={target.id}
-										value={target.id}
-										className="min-w-0"
-										title={path.map((entry) => entry.name).join(" / ")}
-									>
-										<span className="block max-w-[min(20rem,calc(100vw-4rem))] truncate">
-											{path.map((entry) => entry.name).join(" / ")}
-										</span>
-									</SelectItem>
-								))}
-						</SelectContent>
-					</Select>
+						excludedIds={forbidden}
+						folders={folders}
+						value={destination}
+						onChange={setDestination}
+					/>
 					{error ? (
 						<p role="alert" className="text-xs text-error-foreground">
 							{error}
@@ -480,37 +462,14 @@ export function AssetLibraryMove({
 	};
 	return (
 		<div className="grid shrink-0 gap-2">
-			<label className="text-xs text-muted-foreground" htmlFor="asset-folder-select">
-				移动到
-			</label>
-			<Select
-				value={destination || "__root__"}
-				onValueChange={(id) => setDestination(id === "__root__" ? "" : id)}
+			<span className="text-xs text-muted-foreground">移动到</span>
+			<FolderDestinationSelect
+				ariaLabel="移动到文件夹"
 				disabled={busy}
-			>
-				<SelectTrigger
-					id="asset-folder-select"
-					aria-label="移动到文件夹"
-					className="w-full min-w-0"
-				>
-					<SelectValue />
-				</SelectTrigger>
-				<SelectContent className="max-w-[calc(100vw-2rem)]">
-					<SelectItem value="__root__">素材库根目录</SelectItem>
-					{libraryFolderOptions(folders).map(({ folder, path }) => (
-						<SelectItem
-							key={folder.id}
-							value={folder.id}
-							className="min-w-0"
-							title={path.map((entry) => entry.name).join(" / ")}
-						>
-							<span className="block max-w-[min(20rem,calc(100vw-4rem))] truncate">
-								{path.map((entry) => entry.name).join(" / ")}
-							</span>
-						</SelectItem>
-					))}
-				</SelectContent>
-			</Select>
+				folders={folders}
+				value={destination}
+				onChange={setDestination}
+			/>
 			{changed ? (
 				<div className="flex gap-2">
 					<Button size="sm" disabled={busy} onClick={() => void move()}>
@@ -535,6 +494,81 @@ export function AssetLibraryMove({
 					{error}
 				</p>
 			) : null}
+		</div>
+	);
+}
+
+/** 按名称筛选移动目标；空关键字保留全部文件夹。 */
+export function folderDestinationOptions(
+	folders: AssetLibraryFolder[],
+	query: string,
+): ReturnType<typeof libraryFolderOptions> {
+	const keyword = query.trim().toLowerCase();
+	if (!keyword) return libraryFolderOptions(folders);
+	return libraryFolderOptions(folders).filter(({ path }) =>
+		path.some((entry) => entry.name.toLowerCase().includes(keyword)),
+	);
+}
+
+function FolderDestinationSelect({
+	ariaLabel,
+	disabled,
+	excludedIds,
+	folders,
+	onChange,
+	value,
+}: {
+	ariaLabel: string;
+	disabled: boolean;
+	excludedIds?: ReadonlySet<string>;
+	folders: AssetLibraryFolder[];
+	onChange: (value: string) => void;
+	value: string;
+}) {
+	const [query, setQuery] = useState("");
+	const allOptions = libraryFolderOptions(folders);
+	const options = folderDestinationOptions(folders, query).filter(
+		({ folder }) => !excludedIds?.has(folder.id),
+	);
+	const selected = allOptions.find(({ folder }) => folder.id === value);
+	const visibleOptions =
+		selected && !options.some(({ folder }) => folder.id === selected.folder.id)
+			? [selected, ...options]
+			: options;
+
+	return (
+		<div className="grid gap-1.5">
+			<Input
+				aria-label="搜索目标文件夹"
+				className="h-8 text-xs"
+				placeholder="搜索文件夹"
+				value={query}
+				onChange={(event) => setQuery(event.target.value)}
+			/>
+			<Select
+				value={value || "__root__"}
+				onValueChange={(id) => onChange(id === "__root__" ? "" : id)}
+				disabled={disabled}
+			>
+				<SelectTrigger aria-label={ariaLabel} className="w-full min-w-0">
+					<SelectValue />
+				</SelectTrigger>
+				<SelectContent className="max-w-[calc(100vw-2rem)]">
+					<SelectItem value="__root__">素材库根目录</SelectItem>
+					{visibleOptions.map(({ folder, path }) => (
+						<SelectItem
+							key={folder.id}
+							value={folder.id}
+							className="min-w-0"
+							title={path.map((entry) => entry.name).join(" / ")}
+						>
+							<span className="block max-w-[min(20rem,calc(100vw-4rem))] truncate">
+								{path.map((entry) => entry.name).join(" / ")}
+							</span>
+						</SelectItem>
+					))}
+				</SelectContent>
+			</Select>
 		</div>
 	);
 }
