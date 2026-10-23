@@ -70,6 +70,30 @@ describe("AssetLibraryFolders role presets", () => {
 
 		expect(onCreate).toHaveBeenCalledWith("角色");
 	});
+
+	it("starts a subfolder from a folder row", () => {
+		const onCreateSubfolder = vi.fn();
+		const target = folder("characters", "角色");
+		render(
+			<AssetLibraryFolders
+				controls={{
+					folders: [target],
+					folderId: "",
+					loading: false,
+					onCreate: vi.fn(),
+					onCreateSubfolder,
+					onDelete: vi.fn(),
+					onNavigate: vi.fn(),
+					onRefresh: async () => undefined,
+					onRename: vi.fn(),
+				}}
+			/>,
+		);
+
+		fireEvent.click(screen.getByRole("button", { name: "在 角色 下新建子文件夹" }));
+
+		expect(onCreateSubfolder).toHaveBeenCalledWith(target);
+	});
 });
 
 it("prefills the folder name for a preset role", () => {

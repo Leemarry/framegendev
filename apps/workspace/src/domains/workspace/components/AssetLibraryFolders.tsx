@@ -44,6 +44,7 @@ export interface AssetLibraryFolderControls {
 	error?: unknown;
 	onNavigate: (id: string) => void;
 	onCreate: (name?: string) => void;
+	onCreateSubfolder?: (folder: AssetLibraryFolder) => void;
 	onRename: (folder: AssetLibraryFolder) => void;
 	onDelete: (folder: AssetLibraryFolder) => void;
 	onReparent?: (folder: AssetLibraryFolder) => void;
@@ -119,6 +120,20 @@ export function AssetLibraryFolders({ controls }: { controls: AssetLibraryFolder
 						<Folder className="size-4 shrink-0" />
 						<span>{folder.name}</span>
 					</button>
+					{controls.onCreateSubfolder ? (
+						<Button
+							size="icon"
+							variant="ghost"
+							aria-label={`在 ${folder.name} 下新建子文件夹`}
+							title="新建子文件夹"
+							onClick={() => {
+								setMenuOpen(false);
+								controls.onCreateSubfolder?.(folder);
+							}}
+						>
+							<FolderPlus className="size-3.5" />
+						</Button>
+					) : null}
 					<Button
 						size="icon"
 						variant="ghost"

@@ -57,6 +57,7 @@ export function AssetLibrary() {
 	const folderId = readLibraryRouteFilters(location.search).folderId;
 	const [editingFolder, setEditingFolder] = useState<AssetLibraryFolder | "create" | null>(null);
 	const [folderDraftName, setFolderDraftName] = useState("");
+	const [folderCreateParentId, setFolderCreateParentId] = useState<string | null>(null);
 	const [deletingFolder, setDeletingFolder] = useState<AssetLibraryFolder | null>(null);
 	const [movingFolder, setMovingFolder] = useState<AssetLibraryFolder | null>(null);
 	const {
@@ -87,6 +88,12 @@ export function AssetLibrary() {
 		onNavigate: navigateFolder,
 		onCreate: (name) => {
 			setFolderDraftName(name ?? "");
+			setFolderCreateParentId(folderId);
+			setEditingFolder("create");
+		},
+		onCreateSubfolder: (folder) => {
+			setFolderDraftName("");
+			setFolderCreateParentId(folder.id);
 			setEditingFolder("create");
 		},
 		roles: folderRoleData?.folderRoles ?? [],
@@ -99,7 +106,7 @@ export function AssetLibrary() {
 		if (!editingFolder) return;
 		const saved =
 			editingFolder === "create"
-				? await createLibraryFolder(projectId, name, folderId)
+				? await createLibraryFolder(projectId, name, folderCreateParentId ?? folderId)
 				: await renameLibraryFolder(projectId, editingFolder.id, name);
 		await mutateFolders(
 			(data) => ({
@@ -191,20 +198,27 @@ export function AssetLibrary() {
 			</AssetLibraryDragProvider>
 			{editingFolder ? (
 				<AssetLibraryFolderNameDialog
-					key={editingFolder === "create" ? `create:${folderId}` : editingFolder.id}
+					key={
+						editingFolder === "create"
+							? `create:${folderCreateParentId ?? folderId}`
+							: editingFolder.id
+					}
 					folder={editingFolder === "create" ? undefined : editingFolder}
 					initialName={editingFolder === "create" ? folderDraftName : undefined}
 					parentName={[
 						"素材库根目录",
 						...libraryFolderPath(
 							folders,
-							editingFolder === "create" ? folderId : editingFolder.parentId,
+							editingFolder === "create"
+								? (folderCreateParentId ?? folderId)
+								: editingFolder.parentId,
 						).map((folder) => folder.name),
 					].join(" / ")}
 					onSave={saveFolder}
 					onClose={() => {
 						setEditingFolder(null);
 						setFolderDraftName("");
+						setFolderCreateParentId(null);
 					}}
 				/>
 			) : null}
