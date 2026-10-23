@@ -4,6 +4,7 @@ export interface DocumentSectionSummary {
 	blockId: string;
 	level: number;
 	title: string;
+	headingOccurrence?: number;
 }
 
 export interface MarkdownSectionIdentityLike {
@@ -27,11 +28,18 @@ export const documentSectionHeadingText = (line: string) => {
 	return match ? normalizeHeadingText(match[1] ?? "") : "";
 };
 
-export const listDocumentSections = (doc: MarkdownDocument): DocumentSectionSummary[] => {
+export const listDocumentSections = (doc: MarkdownDocument): DocumentSectionSummary[] =>
+	listDocumentSectionsFromContent(doc.content, doc.id);
+
+/** 从原始 Markdown 列出 H2 章节；历史版本没有完整文档对象时也复用同一套区块标识。 */
+export const listDocumentSectionsFromContent = (
+	content: string,
+	documentId: string,
+): DocumentSectionSummary[] => {
 	const occurrenceByHeading = new Map<string, number>();
 	const seenSectionIds = new Set<string>();
 	const sections: DocumentSectionSummary[] = [];
-	const lines = doc.content.split(/\r?\n/);
+	const lines = content.split(/\r?\n/);
 
 	for (let index = 0; index < lines.length; index += 1) {
 		const title = documentSectionHeadingText(lines[index]);
@@ -46,7 +54,7 @@ export const listDocumentSections = (doc: MarkdownDocument): DocumentSectionSumm
 		const blockId =
 			sectionId && !seenSectionIds.has(sectionId)
 				? sectionId
-				: createSectionBlockId(doc.id, level, occurrence, title);
+				: createSectionBlockId(documentId, level, occurrence, title);
 		if (sectionId && !seenSectionIds.has(sectionId)) {
 			seenSectionIds.add(sectionId);
 		}
@@ -55,6 +63,7 @@ export const listDocumentSections = (doc: MarkdownDocument): DocumentSectionSumm
 			blockId,
 			level,
 			title,
+			headingOccurrence: occurrence,
 		});
 	}
 

@@ -82,6 +82,39 @@ export const useMarkdownEditorImperativeHandle = ({
 
 	const hasPendingBlockDelta = useCallback(() => isStreamingRef.current, [isStreamingRef]);
 
+	const textMatches = useCallback(
+		(query: string) => {
+			const normalized = query.trim().toLowerCase();
+			if (!editor || !normalized) return [] as Array<{ from: number; to: number }>;
+			const matches: Array<{ from: number; to: number }> = [];
+			editor.state.doc.descendants((node, position) => {
+				if (!node.isText || !node.text) return;
+				const text = node.text.toLowerCase();
+				let index = text.indexOf(normalized);
+				while (index >= 0) {
+					matches.push({
+						from: position + index,
+						to: position + index + normalized.length,
+					});
+					index = text.indexOf(normalized, index + normalized.length);
+				}
+			});
+			return matches;
+		},
+		[editor],
+	);
+	const countTextMatches = useCallback((query: string) => textMatches(query).length, [textMatches]);
+	const selectTextMatch = useCallback(
+		(query: string, index: number) => {
+			const matches = textMatches(query);
+			if (!matches.length) return 0;
+			const target = matches[((index % matches.length) + matches.length) % matches.length];
+			editor?.chain().focus().setTextSelection(target).scrollIntoView().run();
+			return matches.length;
+		},
+		[editor, textMatches],
+	);
+
 	const setStructuredSelection = useCallback(
 		(selection: DocumentRangeSelection) => {
 			if (!editor) return false;
@@ -101,16 +134,20 @@ export const useMarkdownEditorImperativeHandle = ({
 		() => ({
 			documentId,
 			applyBlockDelta,
+			countTextMatches,
 			setSelection: setStructuredSelection,
+			selectTextMatch,
 			commitBlockDelta,
 			hasPendingBlockDelta,
 		}),
 		[
 			applyBlockDelta,
 			commitBlockDelta,
+			countTextMatches,
 			documentId,
 			hasPendingBlockDelta,
 			ref,
+			selectTextMatch,
 			setStructuredSelection,
 		],
 	);

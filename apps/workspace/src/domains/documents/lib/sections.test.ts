@@ -62,8 +62,13 @@ describe("document sections", () => {
 		);
 
 		expect(sections).toEqual([
-			{ blockId: "section_shot", level: 2, title: "镜头 01" },
-			{ blockId: createSectionBlockId("doc-1", 2, 1, "镜头 02"), level: 2, title: "镜头 02" },
+			{ blockId: "section_shot", level: 2, title: "镜头 01", headingOccurrence: 1 },
+			{
+				blockId: createSectionBlockId("doc-1", 2, 1, "镜头 02"),
+				level: 2,
+				title: "镜头 02",
+				headingOccurrence: 1,
+			},
 		]);
 	});
 

@@ -2,7 +2,7 @@ import { createDocumentGenerationSelection } from "./extensions/document-generat
 import { documentGenerationScope } from "@/domains/documents/stores/document-generation";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { History, Menu, MessageSquare, MessageSquareOff } from "lucide-react";
+import { BookOpen, History, Menu, MessageSquare, MessageSquareOff } from "lucide-react";
 import { useLocation } from "react-router-dom";
 import {
 	MarkdownHybridEditor,
@@ -17,6 +17,8 @@ import {
 	DocumentMention,
 } from "@/domains/documents/components/extensions/document-mention";
 import { DocumentHistoryPanel } from "@/domains/documents/components/DocumentHistoryPanel";
+import { DocumentSectionHistoryDialog } from "@/domains/documents/components/DocumentSectionHistoryDialog";
+import { DocumentFindBar } from "@/domains/documents/components/DocumentFindBar";
 import { SelectionBubble } from "@/domains/documents/components/SelectionBubble";
 import { createDOMTextAnchorResolver } from "@/domains/documents/components/text-anchor-dom";
 import type { InlineDecorationRange } from "@/domains/documents/components/tiptap/storage";
@@ -65,6 +67,11 @@ export const WritingEditor: React.FC<WritingEditorProps> = ({
 	const [selectionRange, setSelectionRange] = useState<InlineDecorationRange | null>(null);
 	const [commentOffsets, setCommentOffsets] = useState<Record<string, number>>({});
 	const [historyOpen, setHistoryOpen] = useState(false);
+	const [sectionHistoryOpen, setSectionHistoryOpen] = useState(false);
+	const [findOpen, setFindOpen] = useState(false);
+	const [findQuery, setFindQuery] = useState("");
+	const [findCount, setFindCount] = useState(0);
+	const [findPosition, setFindPosition] = useState(0);
 	const editorRef = useRef<MarkdownHybridEditorHandle>(null);
 	const setEditorHandle = useCallback((handle: MarkdownHybridEditorHandle | null) => {
 		editorRef.current = handle;
@@ -159,6 +166,50 @@ export const WritingEditor: React.FC<WritingEditorProps> = ({
 			document.removeEventListener("scroll", scheduleMeasure, true);
 		};
 	}, [measureCommentMarkers]);
+
+	useEffect(() => {
+		setFindOpen(false);
+		setFindQuery("");
+		setFindCount(0);
+		setFindPosition(0);
+	}, [activeDocumentId]);
+
+	useEffect(() => {
+		const onKeyDown = (event: KeyboardEvent) => {
+			if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "f") {
+				event.preventDefault();
+				setFindOpen(true);
+			} else if (event.key === "Escape" && findOpen) {
+				event.preventDefault();
+				closeFind();
+			}
+		};
+		window.addEventListener("keydown", onKeyDown, true);
+		return () => window.removeEventListener("keydown", onKeyDown, true);
+	}, [findOpen]);
+
+	const runFind = (value: string, index: number) => {
+		const total = editorRef.current?.selectTextMatch(value, index) ?? 0;
+		setFindCount(total);
+		setFindPosition(total ? ((index % total) + total) % total : 0);
+	};
+
+	const updateFindQuery = (value: string) => {
+		setFindQuery(value);
+		if (!value.trim()) {
+			setFindCount(0);
+			setFindPosition(0);
+			return;
+		}
+		runFind(value, 0);
+	};
+
+	const closeFind = () => {
+		setFindOpen(false);
+		setFindQuery("");
+		setFindCount(0);
+		setFindPosition(0);
+	};
 
 	const openCommentComposer = () => {
 		if (!activeDocument || !selectedText || !selectionCoords) return;
@@ -267,8 +318,35 @@ export const WritingEditor: React.FC<WritingEditorProps> = ({
 									>
 										<History />
 									</Button>
+									<Button
+										type="button"
+										variant="ghost"
+										size="icon"
+										aria-label="查看章节历史"
+										title="章节历史"
+										disabled={!projectId}
+										onClick={() => setSectionHistoryOpen(true)}
+									>
+										<BookOpen />
+									</Button>
 								</div>
 							</div>
+						) : null}
+
+						{findOpen ? (
+							<DocumentFindBar
+								count={findCount}
+								position={findPosition}
+								query={findQuery}
+								onClose={closeFind}
+								onNext={() => {
+									if (findCount) runFind(findQuery, findPosition + 1);
+								}}
+								onPrevious={() => {
+									if (findCount) runFind(findQuery, findPosition - 1);
+								}}
+								onQueryChange={updateFindQuery}
+							/>
 						) : null}
 
 						<input
@@ -345,6 +423,12 @@ export const WritingEditor: React.FC<WritingEditorProps> = ({
 			<DocumentHistoryPanel
 				open={historyOpen}
 				onOpenChange={setHistoryOpen}
+				projectId={projectId}
+				document={activeDocument}
+			/>
+			<DocumentSectionHistoryDialog
+				open={sectionHistoryOpen}
+				onOpenChange={setSectionHistoryOpen}
 				projectId={projectId}
 				document={activeDocument}
 			/>

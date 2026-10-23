@@ -35,7 +35,9 @@ export interface MarkdownHybridEditorHandle {
 		content: string,
 		options?: MarkdownBlockDeltaOptions,
 	) => boolean;
+	countTextMatches: (query: string) => number;
 	setSelection: (selection: DocumentRangeSelection) => boolean;
+	selectTextMatch: (query: string, index: number) => number;
 	commitBlockDelta: () => boolean;
 	hasPendingBlockDelta: () => boolean;
 }

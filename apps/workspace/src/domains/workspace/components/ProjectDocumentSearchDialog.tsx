@@ -80,19 +80,25 @@ export const ProjectDocumentSearchDialog: React.FC<ProjectDocumentSearchDialogPr
 	);
 	const remoteProjectKey = remoteProjectIds.join("|");
 	const {
-		data: remoteDocumentSets,
+		data: remoteData,
 		error,
 		isLoading,
-	} = useSWR<RemoteDocumentSet[]>(
+	} = useSWR<{ failed: number; sets: RemoteDocumentSet[] }>(
 		open && remoteProjectIds.length > 0 ? ["project-document-search", remoteProjectKey] : null,
-		async () =>
-			Promise.all(
+		async () => {
+			const results = await Promise.allSettled(
 				remoteProjectIds.map(async (projectId) => {
 					const payload = await getWorkspaceDocuments(projectId);
 					return { projectId, documents: payload.documents };
 				}),
-			),
+			);
+			return {
+				failed: results.filter((result) => result.status === "rejected").length,
+				sets: results.flatMap((result) => (result.status === "fulfilled" ? [result.value] : [])),
+			};
+		},
 	);
+	const remoteDocumentSets = remoteData?.sets ?? [];
 	const records = useMemo(() => {
 		const next: SearchRecord[] = [];
 		if (storeProjectId) {
@@ -221,9 +227,9 @@ export const ProjectDocumentSearchDialog: React.FC<ProjectDocumentSearchDialogPr
 				</div>
 
 				<div className="min-h-[var(--search-dialog-results-min-height)] overflow-y-auto p-2">
-					{error ? (
-						<div className="px-3 py-8 text-center text-sm text-error-foreground">
-							部分项目文档加载失败，请稍后再试。
+					{error || remoteData?.failed ? (
+						<div className="px-3 py-2 text-center text-xs text-warning-foreground">
+							部分项目文档加载失败，已展示其余项目的文档。
 						</div>
 					) : null}
 					{results.length > 0 ? (
