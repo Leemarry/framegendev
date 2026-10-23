@@ -144,6 +144,8 @@ export const DirectorStageShell = ({
 	const selectedIdRef = useRef<string | null>(selectedId);
 	selectedIdRef.current = selectedId;
 	const [view, setView] = useState<DirectorStageView>("director");
+	/** 导演相机朝向；坐标球跟着转，避免球和画面各转各的。 */
+	const [orientation, setOrientation] = useState({ azimuthDeg: 0, polarDeg: 90 });
 	const [aspectId, setAspectId] = useState(defaultAspectPresetId);
 	const [guides, setGuides] = useState(true);
 	/** 新增角色用哪种体型；上游是工具栏下拉，选完再点添加。 */
@@ -608,6 +610,7 @@ export const DirectorStageShell = ({
 					onTransformCommit={(objectId, transform) => {
 						commit(setObjectTransform(project, objectId, transform));
 					}}
+					onOrientationChange={setOrientation}
 					onModelError={markModelMissing}
 					panoramaUrl={project.panorama?.url ?? null}
 					onPanoramaError={() => setPanoramaError("全景图加载失败")}
@@ -615,9 +618,11 @@ export const DirectorStageShell = ({
 				/>
 				<DirectorStageFramingOverlay aspect={aspect} guides={guides} />
 
-				{/* 六向坐标切换：上游视口的轴向按钮组 */}
-				<div className="ds-axis-switcher-position">
+				{/* 三维坐标球：点面切六向视图，拖动绕场景转 */}
+				<div className="ds-axis-cube-position">
 					<DirectorAxisSwitcher
+						orientation={orientation}
+						onOrbit={(deltaXDeg, deltaYDeg) => viewportRef.current?.orbitBy(deltaXDeg, deltaYDeg)}
 						onSelect={(axis, sign) => viewportRef.current?.setAxisView(axis, sign)}
 					/>
 				</div>

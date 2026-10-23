@@ -25,4 +25,14 @@ describe("六向坐标切换", () => {
 		fireEvent.click(screen.getByRole("button", { name: "切换到 Z 正向视图" }));
 		expect(onSelect).toHaveBeenLastCalledWith("z", 1);
 	});
+
+	it("拖动坐标球按度数回传转向", () => {
+		const onOrbit = vi.fn();
+		render(<DirectorAxisSwitcher onSelect={vi.fn()} onOrbit={onOrbit} />);
+		const cube = screen.getByRole("group", { name: "坐标轴视角" });
+		fireEvent.pointerDown(cube, { pointerId: 1, clientX: 10, clientY: 10 });
+		fireEvent.pointerMove(cube, { pointerId: 1, clientX: 20, clientY: 14 });
+		expect(onOrbit).toHaveBeenCalledWith(9, 3.6);
+		fireEvent.pointerUp(cube, { pointerId: 1 });
+	});
 });

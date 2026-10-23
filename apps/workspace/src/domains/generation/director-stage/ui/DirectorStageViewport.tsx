@@ -58,6 +58,8 @@ export interface DirectorStageHandle {
 	capture: (frame?: DirectorCaptureFrame) => string | null;
 	/** 把导演视角切到某个轴向的正/反向视图（上游六向坐标切换）。 */
 	setAxisView: (axis: "x" | "y" | "z", sign: 1 | -1) => void;
+	/** 绕注视点转一小段（度）；供坐标球拖动使用，手感与 OrbitControls 一致。 */
+	orbitBy: (deltaXDeg: number, deltaYDeg: number) => void;
 	/**
 	 * 按截图预设连拍：`current` 一张，`four`/`twelve` 绕当前注视点转一圈。
 	 * 拍完会把相机恢复原位，所以连拍不会改变用户的观察角度。
@@ -95,6 +97,8 @@ export interface DirectorStageViewportProps {
 	onPanoramaError?: () => void;
 	/** 视口里拖坐标控件松手后的结果，写回项目数据。 */
 	onTransformCommit?: (objectId: string, transform: GizmoTransform) => void;
+	/** 导演视角朝向变化（度）；坐标球据此跟着转，不会和真实相机脱节。 */
+	onOrientationChange?: (orientation: { azimuthDeg: number; polarDeg: number }) => void;
 	className?: string;
 }
 
@@ -160,6 +164,7 @@ export const DirectorStageViewport = ({
 	loadAsset,
 	onModelError,
 	onTransformCommit,
+	onOrientationChange,
 	className,
 }: DirectorStageViewportProps) => {
 	const containerRef = useRef<HTMLDivElement | null>(null);
@@ -187,6 +192,26 @@ export const DirectorStageViewport = ({
 	onSelectRef.current = onSelect;
 	const onTransformCommitRef = useRef(onTransformCommit);
 	onTransformCommitRef.current = onTransformCommit;
+	const onOrientationChangeRef = useRef(onOrientationChange);
+	onOrientationChangeRef.current = onOrientationChange;
+	/**
+	 * 把当前相机朝向报给外面（坐标球用）。
+	 *
+	 * 方位角/俯仰角从相机相对注视点的球坐标算，所以拖视口、切轴、坐标球拖动
+	 * 三条路径报出来的角度是同一套定义，球体和画面不会对不上。
+	 */
+	const reportOrientation = useCallback(() => {
+		const stage = stageRef.current;
+		const controls = controlsRef.current;
+		const report = onOrientationChangeRef.current;
+		if (!stage || !controls || !report) return;
+		const offset = stage.directorCamera.position.clone().sub(controls.target);
+		const spherical = new THREE.Spherical().setFromVector3(offset);
+		report({
+			azimuthDeg: THREE.MathUtils.radToDeg(spherical.theta),
+			polarDeg: THREE.MathUtils.radToDeg(spherical.phi),
+		});
+	}, []);
 	const viewRef = useRef<DirectorStageView>(view);
 	const pointerStart = useRef<{ x: number; y: number } | null>(null);
 	const selectionRef = useRef<THREE.BoxHelper | null>(null);
@@ -338,6 +363,31 @@ export const DirectorStageViewport = ({
 				camera.lookAt(target);
 				controls.target.copy(target);
 				controls.update();
+				reportOrientation();
+				renderFrame();
+			},
+			orbitBy: (deltaXDeg, deltaYDeg) => {
+				const stage = stageRef.current;
+				const controls = controlsRef.current;
+				if (!stage || !controls) return;
+				const camera = stage.directorCamera;
+				// 用球坐标绕注视点转，和 OrbitControls 拖拽的手感一致：横向改方位角、纵向改俯仰角。
+				const offset = camera.position.clone().sub(controls.target);
+				const radius = offset.length() || defaultOrbitDistance;
+				const spherical = new THREE.Spherical().setFromVector3(offset);
+				spherical.theta -= (deltaXDeg * Math.PI) / 180;
+				spherical.phi = THREE.MathUtils.clamp(
+					spherical.phi - (deltaYDeg * Math.PI) / 180,
+					0.05,
+					Math.PI * 0.495,
+				);
+				camera.position.copy(
+					controls.target.clone().add(offset.setFromSpherical(spherical).setLength(radius)),
+				);
+				camera.up.set(0, 1, 0);
+				camera.lookAt(controls.target);
+				controls.update();
+				reportOrientation();
 				renderFrame();
 			},
 			recordVideo: async (options) => {
@@ -453,6 +503,9 @@ export const DirectorStageViewport = ({
 		};
 		controls.update();
 		controlsRef.current = controls;
+		// 用户自己拖视口时也要更新坐标球，否则球体和画面会各转各的。
+		controls.addEventListener("change", reportOrientation);
+		reportOrientation();
 
 		// 视口原生坐标控件：拖拽时关掉轨道相机，松手把结果写回数据。
 		const gizmo = createTransformGizmo({

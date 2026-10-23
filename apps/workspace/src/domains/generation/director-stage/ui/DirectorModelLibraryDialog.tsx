@@ -211,7 +211,12 @@ export const DirectorModelLibraryDialog = ({
 											onClick={() => onUseLibraryModel?.(model)}
 										>
 											<span className="ds-model-library-thumb" aria-hidden="true">
-												<Box size={24} strokeWidth={1.6} />
+												{/* 素材库模型按 URL 取字节，能取到就渲预览，取不到退回图标。 */}
+												<DirectorModelThumb
+													assetId={model.id}
+													fileName={model.fileName}
+													load={() => fetch(model.url).then((res) => res.arrayBuffer())}
+												/>
 											</span>
 											<span className="ds-model-library-name">{model.name}</span>
 										</button>
