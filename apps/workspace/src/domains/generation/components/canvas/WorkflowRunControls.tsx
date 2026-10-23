@@ -13,7 +13,8 @@ import {
 	type WorkflowStageRunStatus,
 } from "../../api/workflow-runs";
 import { workflowRunPlan } from "../../lib/workflow-run-plan";
-import type { WorkflowGraph } from "../../lib/workflow-schema-v4";
+import type { WorkflowGraph, WorkflowNode } from "../../lib/workflow-schema-v4";
+import { WorkflowRunStepConfig } from "./WorkflowRunStepConfig";
 
 const terminalStatuses: WorkflowRun["status"][] = ["completed", "failed", "cancelled"];
 
@@ -42,6 +43,7 @@ export function WorkflowRunControls({
 	generate,
 	focus,
 	onActiveChange,
+	onNodeConfigChange,
 	onSelectCandidate,
 	refreshInterval,
 }: {
@@ -51,6 +53,11 @@ export function WorkflowRunControls({
 	generate: (id: string) => Promise<unknown>;
 	focus: (id: string) => void;
 	onActiveChange: (active: boolean) => void;
+	/** Writes a step's model/params back to the canvas node before the run starts. */
+	onNodeConfigChange?: (
+		nodeId: string,
+		config: NonNullable<WorkflowNode["data"]["config"]>,
+	) => void;
 	/** Applies the server-accepted candidate to the node so the canvas matches the run. */
 	onSelectCandidate?: (
 		nodeId: string,
@@ -63,6 +70,7 @@ export function WorkflowRunControls({
 	const [error, setError] = useState("");
 	const [busy, setBusy] = useState(false);
 	const [historyOpen, setHistoryOpen] = useState(false);
+	const [configOpen, setConfigOpen] = useState(false);
 	const mounted = useRef(true);
 	const submitting = useRef<string | null>(null);
 	const callbacks = useRef({ generate, focus });
@@ -206,8 +214,18 @@ export function WorkflowRunControls({
 
 	return (
 		<div className="absolute left-4 top-4 z-20 w-80 max-w-[calc(100%-2rem)] rounded-lg border border-border bg-card/95 p-3 shadow-sm">
-			<div className="flex items-center justify-between gap-2">
-				<strong className="text-sm">工作流执行</strong>
+			<div className="flex flex-wrap items-center gap-1">
+				<strong className="mr-auto text-sm">工作流执行</strong>
+				{onNodeConfigChange && !active ? (
+					<Button
+						size="sm"
+						variant="ghost"
+						aria-expanded={configOpen}
+						onClick={() => setConfigOpen((value) => !value)}
+					>
+						配置步骤
+					</Button>
+				) : null}
 				<Button
 					size="sm"
 					variant="ghost"
@@ -229,6 +247,13 @@ export function WorkflowRunControls({
 					</Button>
 				)}
 			</div>
+			{configOpen && onNodeConfigChange ? (
+				<WorkflowRunStepConfig
+					graph={graph}
+					onConfigChange={onNodeConfigChange}
+					onFocus={(id) => callbacks.current.focus(id)}
+				/>
+			) : null}
 			{historyOpen && (
 				<div className="mt-2 max-h-40 space-y-1 overflow-auto rounded border border-border p-2 text-xs">
 					{runHistory?.runs.length ? (

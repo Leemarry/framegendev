@@ -1435,6 +1435,7 @@ function WorkflowCanvasEditorInner({ workflow, onUpdate }: WorkflowCanvasEditorP
 					graph={graphRef.current}
 					generate={generateNode}
 					onActiveChange={setGenerationLocked}
+					onNodeConfigChange={(id, config) => updateNodeData(id, { config })}
 					onSelectCandidate={(id, slot, outputs) => {
 						const node = graphRef.current.nodes.find((item) => item.id === id);
 						if (!node) return;
