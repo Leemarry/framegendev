@@ -1,6 +1,6 @@
 import httpClient from "@/shared/lib/http";
 
-export type MediaAssetKind = "image" | "video" | "audio" | "text";
+export type MediaAssetKind = "image" | "video" | "audio" | "text" | "model";
 
 export interface MediaAsset {
 	usage?: { selected: boolean; candidate: boolean; reference: boolean };

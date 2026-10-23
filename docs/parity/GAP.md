@@ -161,6 +161,7 @@
 | documents | 目录模式操作 | `directory.actions`：变更类型/新建子文件夹/重命名/删除/在文件管理器中展示；删除文件夹时子项上移；删除含 {{count}} 篇子文档需二次确认 | `lib/folder-actions.ts`、`lib/categories.ts`、侧栏目录模式 | 缺"变更类型"、删除文件夹"子项上移至上一级"提示文案 | S | 🟡 |
 | documents | @提及与章节生成 | `document-mention` / `mention-resolver` / `mention-section-*` chunk | `lib/mention-suggestion.ts`、`lib/mention-resolver.ts`、`MentionSectionCreateDialog`、`MentionSectionTargetDialog` 全部已有 | 无 | - | ✅ |
 | documents | 保存队列与冲突 | `window.saveConflict`、`window.saveFailed` | `DocumentStateSync`、`DocumentConflictNotice`、`stores/document-save-queue.ts`；冲突/恢复提示已移入正文顶部正常布局，不再与底部 Drami 重叠，浏览器 2040/960 宽核对；恢复读取显示实际 HTTP 错误与加载状态，超时保留原稿并允许重试；补齐恢复生命周期：安全载入后标记来源快照已处理；正文、元数据和既有评论已被保存的旧稿自动归档；可手动保留当前正文并归档旧稿，原副本保留，新修改仍提示；恢复/保存/仓储 60 条测试及 lint/format/build 通过；浏览器两窗口和再次刷新均无旧稿提示，证据 `.cache/parity/drami-dock-review/recovery-lifecycle-fixed.png` | 无 | - | ✅ |
+| documents | 文档自动化流水线（写→出图→分镜→出片） | 官方无对应功能，本项目扩展 | 技能 document-automation 四环节 + 服务端 internal/service/automation（pipeline/engine/http_executor）+ cmd/automation-run；前端 utomation-stages.ts / section-automation-run.ts 只由任务派生运行视图。实测链路（2026-10-23）：后端带 SUB2API_API_KEY 启动后，app 内 dsh agent 可正常读写文档；EP001 五份文档（剧本 9 场 / 角色 5 / 场景 4 / 道具 7 / 分镜 9 组）已产出并带完整 section 锚点，见 [交接](docs/dev/handoff-document-automation-skills.md) | ① 未设凭据时 agent 整轮失败（MISSING_CREDENTIAL），~/.dsh/.credentials.yaml 的 efs 对 headless 不生效；② 单轮输出约 1000 字即截断，需二次「续写」提示；③ 长轮次后 workspace 全接口死锁，只能重启后端；④ H3 变体层级仍被后端静默丢弃（levelDocumentResourceSections 只认 H2） | M | 🟡 |
 
 **已对齐**：正文/时间轴双视图、评论栏与资源栏开关、整篇历史与并排差异、@提及解析、章节生成引用、保存队列与冲突提示、批注正文/悬空分类、文档 6 类型。
 
@@ -303,7 +304,7 @@ Tab 从 URL `?tab=` 读取并经 `Hf` 归一化：`runtime` → `local-models`�
 | settings | 本地 ComfyUI | `ComfyUIRuntimePanel`：下载源码安装；模型目录与工作流目录可打开/重新扫描；工作流分视频/图片，状态有可用于 Drama/未发布/发布无效 | 占位 | 依赖 Runtime；先搭结构 | L | 🚧 |
 | settings | 云端 ComfyUI | `CloudComfyUIPanel`：实例连接增删/启用/测试、桥接器版本检测、已发布工作流列表；`/settings/generation/comfyui/connections`、`.../bridge/prepare` | 占位 | 前后端都要新建 | L | ❌ |
 | settings | MG 动画 | `HyperFramesRuntimePanel`：我的模板（新建/导入/预览/删除，Blank 与 Warm Grain）、官方技能安装与更新 | 占位 | 依赖 Runtime；先做结构 | L | 🚧 |
-| settings | 安装设置 | `RuntimeSourceSettingsPanel` + `RuntimeWorkspaceAvailability`：下载来源（国内镜像/官方源 + 官方源备用开关）、动态表单字段（上移/下移/添加地址）、恢复默认、未保存修改拦截；安装位置可自定义；`/settings/runtime/source-settings`（含 `/active-profile`、`/official-fallback`、`/reset`）、`/settings/runtime/workspace` | 占位 | 前后端都要新建 | L | ❌ |
+| settings | 安装设置 | `RuntimeSourceSettingsPanel` + `RuntimeWorkspaceAvailability`：下载来源（国内镜像/官方源 + 官方源备用开关）、动态表单字段（上移/下移/添加地址）、恢复默认、未保存修改拦截；安装位置可自定义；`/settings/runtime/source-settings`（含 `/active-profile`、`/official-fallback`、`/reset`）、`/settings/runtime/workspace` | `domains/settings/components/RuntimeInstallSettingsPanel.tsx` + `api/runtime-settings.ts`；后端 `service/runtimeinstall` 与 8 个 `/settings/runtime` 路由；安装位置可自定义，按运行活动锁定；schema v3 下载源可编辑、恢复默认、脏数据切换拦截（[说明](../dev/runtime-install-settings.md)） | 运行时项目框架/安装器尚未接入，安装位置锁暂无真实活动可验；未做浏览器手工验收 | M | 🟡 |
 | settings | 账户 | `AccountPanel`：账户概览（登录/退出）；会员与积分（当前版本、项目上限、可用积分、到期、刷新、充值）；`/account/session`、`/login`、`/links` | `AccountPanel.tsx` 结构已有，标🅿 | 结构已对齐，商业维持🅿 | S | 🅿 |
 | settings | 用量分析 | `AccountUsagePanel`（recharts）：积分统计、每日图表、按模型、任务明细分页、明细弹窗（计费方式/单价/RequestId）；`/account/usage?days=`、`/account/usage/tasks` | `domains/billing/components/BillingPanel.tsx`（本地 Token 表） | 布局改成官方图表 + 分页明细；积分数据🅿，本地数据可继续用 | M | 🟡 |
 | settings | 调试 | `DebugPanel`：单卡"Drama 调试中心" + "打开调试中心"，走 `/debug/center/browser-link` | `pages/Debug.tsx` 有多个 tab（智能体指令、技能包） | 改成单页 + 外链调试中心；智能体指令挪出侧栏 | S | 🟡 |
@@ -350,7 +351,7 @@ Tab 从 URL `?tab=` 读取并经 `Hf` 归一化：`runtime` → `local-models`�
 | newtools | 浏览器下载入库 | `/browser-downloads` GET、`/:id` PUT{projectId,target}、`/:id/import` POST、`/:id` DELETE；"文件将由 Drama 下载并直接进入所选素材库""全局素材库" | 无 | 后端 API + 导入素材库本地可做；下载事件来源依赖桌面壳 | M | 🟡 |
 | newtools | 浏览器设置 | `BrowserSettingsPanel-B-JYYFoe.js`：默认搜索引擎、添加/编辑自定义搜索引擎、Profile 管理（新建/删除/清除浏览数据） | `settings-navigation.ts` 的 `browser` 是"待开发"占位 | 搜索引擎配置本地可做；Profile 隔离依赖桌面壳 | S | 🟡 |
 | newtools | 运行时项目框架 | `RuntimeProjectPanel/Card/Operation`、`RuntimeWorkspaceAvailability`：`/settings/runtime/projects`、`/:id/install`(POST/DELETE)、`/:id/install/cancel`、`/:id/service`(POST/DELETE)、`/:id/workflows/prepare`、`/settings/runtime/workspace` GET/PUT；`runtime.project.toasts.*`；starting 状态每 1500ms 轮询 | 无 | 缺统一的"安装→启停→日志→卸载"框架与进度轮询（本地进程管理可在 Go 侧做） | L | ❌ |
-| newtools | 运行时下载源 | `RuntimeSourceSettingsPanel`：`/settings/runtime/source-settings` GET/PUT、`/active-profile`、`/official-fallback`、`/reset`；字段 python/uv/node/npm/git/mise/chromium/ffmpeg/process-compose，分组 comfyui/hyperframes/playwrightMcp/runtime | 无 | 配置页 + API 本地可做 | M | ❌ |
+| newtools | 运行时下载源 | `RuntimeSourceSettingsPanel`：`/settings/runtime/source-settings` GET/PUT、`/active-profile`、`/official-fallback`、`/reset`；字段 python/uv/node/npm/git/mise/chromium/ffmpeg/process-compose，分组 comfyui/hyperframes/playwrightMcp/runtime | 后端 `runtimeinstall` 已实现 source-settings GET/PUT、active-profile、official-fallback、reset 与 workspace GET/PUT/DELETE；前端安装设置页可编辑四组下载源（[说明](../dev/runtime-install-settings.md)） | 安装器尚未消费配置；默认镜像地址需按官方后端校准；未做真实下载验证 | M | 🟡 |
 | newtools | 本地 ComfyUI | `ComfyUIRuntimePanel-RcsOaJVS.js`（复用运行时项目） | `comfyui-local` 占位（TASK-120） | 依赖运行时框架；安装 Python/ComfyUI 是重活 | L | 🚧 |
 | newtools | ComfyUI 连接/云端 | `CloudComfyUIPanel`：`/settings/generation/comfyui/connections`（CRUD、`/:id/check`）、`/bridge/prepare`；"连接正常，但未安装工作流桥接器""已发布工作流""图片/视频工作流" | `comfyui-cloud` 占位 | 远程连接 + 读取工作流列表本地可做；云端实例 🅿 | M | 🟡 |
 | newtools | HyperFrames / MG 动画 | `HyperFramesRuntimePanel-vE_zHBs_.js`：`hyperframes.skills.*`、i18n"HyperFrames 视频生成""新建/导入 HyperFrames 模板""{{name}} · HyperFrames 预览" | `mg-animation` 占位 | 依赖运行时框架 + Node 环境，还有模板导入与预览窗口 | L | 🚧 |
@@ -376,6 +377,8 @@ Tab 从 URL `?tab=` 读取并经 `Hf` 归一化：`runtime` → `local-models`�
 - `/settings/runtime/workspace`、`/settings/runtime/source-settings`（含 `/active-profile`、`/official-fallback`、`/reset`）
 - `/settings/generation/comfyui/connections`（含 `/:id`、`/:id/check`）、`/settings/generation/comfyui/bridge/prepare`
 - `/debug/center/browser-link`
+
+**3D 导演台（自有实现，非官方复刻）**：画布 3D 导演台已按「全量重写」方案换成自有 React + three.js 模块 `src/domains/generation/director-stage/`，替代并已删除旧 `WorkflowDirector3D` 与 `workflow-director*`（含测试）。数据落 `config.params.directorStage`，旧 `params.director` 不再读写、原样保留。已完成：8 素体 / 20 姿势 / 关节调节、场景与变换、群众阵列、多机位与四·十二方位截图、模型导入（IndexedDB + FBX/OBJ）、多轨时间轴（30fps 吸附 + rAF 回放）、MP4 导出（1280×720@30 6Mbps）、点节点内容即全屏、截图/视频落素材建节点。未完成：空格播放快捷键、滚轮平移与 Ctrl+滚轮缩放、轨迹可视化、撤销、模型缺失跨设备继承；浏览器实测截图证据待补。清单与验收见 [计划](docs/dev/director-stage/PLAN.md)、[验收表](docs/dev/director-stage/ACCEPTANCE.md)。
 
 ---
 
@@ -428,3 +431,381 @@ Tab 从 URL `?tab=` 读取并经 `Hf` 归一化：`runtime` → `local-models`�
 6. 表格单元格有长度上限：现状与缺口各自不超过约 120 字。超了就把过程写成主题文档（`docs/parity/<主题>.md`），单元格里只留「已实现 A、B；缺 C，详见 [链接]」。不得把逐日开发记录追加到单元格里。
 7. 同一段过程只写一处。已在主题文档里写过的实测数据、截图路径、报错细节，本表不重复。
 8. AI 需要细节时先读本表对应模块行，再按链接打开主题文档的相应章节，不整目录通读。
+
+### 导演台 UI 复刻：按上游 CSS/DOM 重建骨架（2026-10-23）
+
+上游包 `web/public/director/assets/index-*.js|css` 里可提取真实设计规格（中文文案 302 条 + 布局尺寸），已整理成对照基准 `docs/dev/director-stage/UPSTREAM-UI.md`。
+
+按该基准重排后的骨架：顶栏 70px 三列（标题「3D导演台」/ 导演视角·机位视角分段开关 / 右侧状态）、视口铺满、**底部居中胶囊工具条**（bottom 40px、圆角 999px、blur）、**左侧 220px 覆盖式栏**、**右侧 300px 属性面板（随选中对象切换）**、**底部覆盖式时间轴**；视角开关只保留在顶栏一处。
+
+尚未对齐（按优先级）：左栏只放对象树+搜索（场景设置移入右侧「场景」面板）、角色面板拆「属性/姿势」两页签、预设网格 4×57px、字段高 40px、面板卡圆角 18px、机位面板「截图/列表」两页签、截图查看器大图/缩放/下载/清空、场景自身平移旋转缩放、天空颜色 HEX、六向轴向视角、时间轴拖高、模型库改为弹层且只支持 FBX。
+### 导演台：补齐「添加角色/群众/道具/机位」入口（2026-10-23）
+
+之前视口工具条只有画幅、构图线、截图、导出——**没有新增对象的入口**，等于上游的「添加角色 ▾（8 种素体）/ 添加群众 / 模型库 / 添加机位」整组缺失。现已按上游补齐：
+
+- `DirectorStageToolbar`：添加角色（点按用当前体型新增）+ 体型下拉（`选择角色体型`，8 种素体逐字对齐：男性/女性/宽厚/健壮/纤细/少年/儿童/二头身）、添加群众、添加道具 ▾（6 种几何体）、模型库（切到右侧「模型」面板）、添加机位。
+- 外壳持有「新增体型」状态，动作直接调 `state/project-operations` 的 `addCharacter`/`addCrowd`/`addGeometry`/`addCamera`，视图层不写业务逻辑。
+- 截图按钮文案对齐上游：`当前机位截图` / `四方位截图` / `十二方位截图`。
+- 测试：工具栏 8 条（含「下拉恰好 8 种素体」「选体型回传并收菜单」），导演台 27 文件 / 291 测试全绿。
+
+架构约束（不因赶 UI 而松）：新增对象只经由 `state/project-operations`；视图只发回调；体型来源仍是 `spec/body-types.ts` 单一事实源；主题仍只跟 chrome 走。
+### 导演台：左右栏结构对齐上游（2026-10-23）
+
+按 `UPSTREAM-UI.md` 的 CSS/DOM 事实改结构，不再自己排版：
+
+- **左栏（220px）= 场景对象树**：新增搜索框（`搜索场景内容`、`请输入搜索内容`）、按 **角色 / 道具 / 机位** 分组（`{title}分组`）、行内可见/锁定/删除，空场景与「未搜索到内容」各有提示。原来混在左栏的「添加对象」与场景参数已移出。
+- **右侧属性面板（300px）= 四个页签：场景 / 角色 / 模型 / 机位**，与上游一致；群众并入「角色」面板（上游就是角色面板内的群众分组），变换并入「角色」「模型」的属性区，不再单独占页签。面板仍随选中对象自动切换（角色→角色、道具→模型、机位→机位、点空白→场景）。
+- **场景面板**：补上场景自身**平移/旋转/缩放**（X/Y/Z 滑杆 + 整体缩放）、天空颜色**取色器 + HEX 双入口**，地面与网格、全景球参数保留。
+- 新增对象入口只剩工具条一处，避免与左栏重复。
+
+证据：`DirectorObjectTree.test.tsx`（6 条：分组、空提示、搜索过滤、选中、可见/锁定互不影响、删除清空选中）、`DirectorScenePanel.test.tsx`（4 条：场景变换、开关与滑杆、天空色双入口、限位夹取）。导演台 28 文件 / 293 测试全绿。
+### 导演台：全景图链路 + 工作流双向接线（2026-10-23）
+
+**入边（新）**：`lib/director-panorama.ts` 的 `directorPanoramasOf(graph, nodeId)` 只认 **输出声明的 `dataType === "IMAGE"`**（或连线自身标了 IMAGE），不写 `node.type ===`；连到导演台的图片即候选全景图，带 `edgeId`/`sourceNodeId`。`WorkflowNodeView` 把它传给导演台，`onRemovePanorama` 走 `disconnect(edgeId)` 删边——导演台里断开，画布上的线同步消失。
+
+**出边（新）**：`onAssets` 改为 `insertAssets(assets, workflowSpinoffPosition(...), { outputOf: node.id })`，截图与视频节点创建后自动从导演台连线过来，不再是散落素材。
+
+**全景图功能（对齐上游）**：`DirectorProject.panorama` 为**只增字段**（`{kind: workflow|local, url, fileName, projection, edgeId?, sourceNodeId?}`），解析失败只当没设置、不判整份文档损坏；`state/project-operations.ts` 新增 `setPanorama`；`ui/DirectorPanoramaPanel.tsx` 提供来源列表、连接状态（`未连接全景图` / `未选择全景图，可从下方来源里选一张`）、缩略图、使用/断开/删除、`导入全景图`（仅 JPG/PNG/WEBP，尺寸读不出显式报错）；视口新增 `panoramaUrl` 用 `TextureLoader` 真正贴图（`setPanoramaTexture` 此前无调用方），加载失败给 `role="alert"` 提示。
+
+证据：`lib/director-panorama.test.ts`（4 条：图片输出→候选、等距柱状投影、非图片/空值/连到别处不算、无连线为空）、`ui/DirectorPanoramaPanel.test.tsx`（7 条：未连接提示、未选择提示、使用写入、使用中态、删除只清当前图、断开删边并清图、格式不支持报错）。整域 118 文件 / 937 测试全绿，`oxlint 0/0`，`vite build` 通过。
+
+仍未做：③ 截图作为节点候选、视频作为本节点输出；④ 素材库 3D 模型复用；以及 `UPSTREAM-FEATURES.md` 里的面板内部页签、六向视角、截图查看器、时间轴拖高。
+### 导演台：角色/机位面板页签与截图查看器（2026-10-23）
+
+- **角色面板拆成「属性 / 姿势」两页**（上游同构）：属性页 = 变换 + 8 种素体 + 配色（预设色 + 取色器 + `角色颜色 HEX`）；姿势页 = 20 个姿势预设 + 25 条关节滑杆。
+- **统一缩放**：`DirectorTransformPanel` 增加 `统一缩放` 一条滑杆，一次写三轴（角色与道具共用，不写两份）。
+- **机位面板补变换**：`旋转 X/Y/Z` 逐轴写回，位置/旋转互不影响。
+- **截图查看器重做为上游形态**：`查看截图 {name}` 大图、`放大图片`/`缩小图片`（1×→1.5×→2×→3×）、`下载图片`、逐张 `发送到画布 {name}`、`删除截图 {name}`、`清空全部`；工具栏带 `相机截图查看器工具栏` 语义。发送改成把「留下的那些」交出去，删掉的不再落库。
+
+证据：`DirectorCharacterPanel.test.tsx`（10 条，含页签默认态、属性页无姿势滑杆、姿势页 25 滑杆、HEX 双入口、统一缩放写三轴）、`DirectorCameraPanel.test.tsx`（10 条，含旋转互不影响）、`DirectorCaptureViewer.test.tsx`（8 条，含缩放档位、单张发送后移除、清空收起、下载文件名）。整域 118 文件 / 948 测试全绿。
+
+仍缺：六向坐标切换、机位「截图/列表」页签与切换机位入口、模型库弹层、时间轴拖高、自动帧；工作流③④（截图变候选、视频变输出、素材库模型复用）。
+### 导演台 ⇄ 工作流：出边连线与双向候选（2026-10-23）
+
+**出边（②）**：导演台节点此前只有入端口，截图/视频落成节点后接不回去。现在 `workflow-node-capabilities.ts` 的 `director3D` 增补两个 source 端口：`capture`（IMAGE，截图）与 `video`（VIDEO，视频）。`insertAssets` 的 `connectFrom.handleId` 改成可省略，省略时按**素材数据类型**在能力表里挑端口（用既有 `handleSupportsType`，不另写判断）；老节点没存这个端口时就地按能力表补一条再连线——只增不改，不动已有字段。
+
+**双向（③）**：截图除了落成画布节点，同时并进导演台节点自己的 `candidates`（`{url, dataType:"IMAGE", assetId}`），导出视频写进本节点 `outputs.video`。下游引用导演台时直接拿到截图候选与视频输出，不必先去追那些派生节点。
+
+**模型面板（④ 的上游形态部分）**：`我的模型`标题 + 数量、`暂无任何模型`、空列表时显示「导入模型（.fbx / .obj）」、有素材时显示「重新导入模型（.fbx / .obj）」。
+
+证据：`workflow-node-capabilities.test.ts` 新增「导演台端口」两条断言（两个输出端口 id/类型、入端口仍是唯一多类型参考口）；整域 119 文件 / 951 测试全绿，`oxlint 0/0`，`tsc -b` 干净，`vite build` 2.33s。
+
+**未完**：④「画布素材库里的 3D 模型直接放进导演台」当前无法落地——`MediaAssetKind` 只有 `image | video | audio | text`，全仓（排除 director-stage）没有任何 `.glb/.fbx` 支持，画布侧还不存在 3D 模型资产类型。要真做需要先决定模型资产放在哪：扩 `MediaAssetKind` 加 `model`（动服务端 + 全画布筛选），还是让导演台自己维护一份项目级模型库。等用户定。
+### ④ 模型来源已定：扩素材库类型（2026-10-23，用户选定）
+
+用户选择「扩 `MediaAssetKind` 增加 `model`」，把 3D 模型做成素材库第一类公民，而不是塞进导演台私有库。落地要点（下一步）：
+
+- **服务端**：`internal/service/shared/asset_files.go` 已有 `AssetKindImage/Video/Audio/Text/Binary`，新增 `AssetKindModel = "model"`；`KindFromMIMEType` 补 `model/gltf-binary`、`model/gltf+json`、`model/obj` 等，并为 `.glb/.gltf/.fbx/.obj` 加扩展名兜底（这几类文件常见 `application/octet-stream`，只靠 MIME 会落到 `binary`）。`service/media/store.go` 的 `MediaKind*` 别名同步加一行。
+- **前端**：`domains/workspace/api/media.ts` 的 `MediaAssetKind` 加 `"model"`；上传白名单与画布素材库筛选各加一类。
+- **导演台**：`DirectorModelPanel` 增加「素材库模型」区，`放入场景` 时按 URL 取字节写进 `AssetBinaryStore`，再 `addModelAsset` + `addModelProp`（沿用现有导入路径，不新写一套）。
+
+约束不变：只增类型，不改既有 kind 语义；历史数据里的 `binary` 一律不动。
+### ④ 落地：素材库新增 model 类型，画布模型可直接进导演台（2026-10-23）
+
+**服务端**：`internal/service/shared/asset_files.go` 新增 `AssetKindModel = "model"`；`KindFromMIMEType` 认 `model/gltf-binary`、`model/gltf+json`、`model/obj`、`application/x-fbx`；新增 `KindFromFileName` 按扩展名兜底 `.glb/.gltf/.fbx/.obj/.stl/.ply`——这几类文件常报 `application/octet-stream`，只靠 MIME 会落成 `binary`。`service/media/store.go` 加 `MediaKindModel` 别名、`isSupportedMediaAssetKind` 放行 model，并用 `mediaKindOf(mimeType, fileName)`（文件名优先、MIME 兜底）替换三处裸 MIME 判断；扫描同理。
+
+**前端**：`MediaAssetKind` 与 `AssetLibraryKind` 各加 `"model"`；画布素材库、素材库按钮、素材面板的类型徽标与图标补 `模型` / `Box`；四处上传 accept 追加 `.glb,.gltf,.fbx,.obj`；`mediaAssetGenerationAsset` 对 model 返回 `null`（模型不是生成结果），并删掉因此不再被调用的 `mediaAssetSelectionKey`。
+
+**导演台**：`ModelFileKind` 加 `"glb"`，`modelFileKind` 认 `.glb`；`stage/model-loader.ts` 新增 `loadModelFromBufferAsync`（GLB 走 `GLTFLoader.parse` 的 Promise，FBX/OBJ 仍走同步实现），视口统一改用异步入口。`DirectorStageShell` 新增 `libraryModels` 与 `useLibraryModel`（按 URL 取字节 → 写 `AssetBinaryStore` → `addModelAsset` + `addModelProp`，与本机导入同一条落库路径，错误显式提示）；`DirectorModelPanel` 增加「素材库模型 / 放入场景 {name}」；`WorkflowDirectorStage` 用 SWR 拉 `kind: "model"` 的素材传给导演台。
+
+证据：`asset-store.test.ts`（`.glb` 识别为 `glb`、`.stl` 仍返回 null）、`DirectorModelPanel.test.tsx`（素材库模型可放入场景、空列表不显示该段）、`media` 与 `shared` 两个 Go 包测试全绿、`go build ./...` 通过。整域 119 文件 / 953 测试、`oxlint 0/0`、`vite build` 通过。
+
+至此 ①②③④ 四条工作流结合通路全部打通。
+### 导演台 UI 收尾项（2026-10-23）
+
+- **顶栏收起/展开**：`DirectorStageShell` 增加 `collapsed` 状态，顶栏右侧 `收起` / `展开` 按钮切换（`aria-pressed`），收起时左侧对象树、右侧属性面板、时间轴一起让位，只留视口与浮动工具条，对应上游 `收起` / `展开`。
+- **时间轴拖高**：底边加 `role="separator"` 的 `拖动调整时间轴高度` 把手，指针事件实现，高度夹在 120–420px。
+- **六向坐标切换**：`DirectorAxisSwitcher` 六个按钮（`切换到 X/Y/Z 正向|反向视图`），走视口句柄新增的 `setAxisView`，保持当前观察距离、顶/底视自动换 up 向量。
+- 角色面板「属性 / 姿势」页签、机位旋转 XYZ、截图查看器（大图/缩放/下载/单张发送/删除/清空）、模型面板「我的模型 / 暂无任何模型 / 重新导入模型」均已完成。
+
+验证：整域 30 文件 / 315 测试，全仓 344 文件 / 2509 测试，`oxlint 0/0`，`tsc -b` 干净，`vite build` 2.38s，`go build ./...` 与 `internal/service/{media,shared}` 测试通过。
+
+**余下（按上游清单 1/4/5/7 项）**：视口原生 gizmo（`3D视口原生坐标控件`）、机位面板「截图 / 列表」页签与 `暂无摄像机截图` 空态、模型面板的模型库弹层/统一缩放/颜色 HEX/球形半径、时间轴`自动帧`。这些都需要先确认上游行为再动手，不臆造。
+### 道具颜色接管 `setPropColor`（2026-10-23）
+
+`state/project-operations.ts` 里的 `setPropColor` 之前没有任何调用方，属于死代码。新增 `ui/DirectorPropHuePanel.tsx` 在**模型页**（选中道具时）给出 `道具颜色` 取色器 + `道具颜色 HEX` 输入，两个入口写同一个值；只有基础几何体道具出现这一段——导入的模型自带材质，改颜色看不到效果，所以这里直接不渲染，避免给出无效控件。
+
+证据：`DirectorPropHuePanel.test.tsx` 两条（取色器与 HEX 写入同一颜色；导入模型时不渲染）。整域 120 文件 / 955 测试，`oxlint 0/0`，`vite build` 2.40s。
+### 机位截图页签 / 模型库弹层 / 时间轴自动帧（2026-10-23）
+
+三处按 `UPSTREAM-UI.md` 补齐：
+
+- **机位面板「截图 / 列表」页签**（上游 `摄像机右侧属性面板` 的两页）：`DirectorCameraPanel` 加 `role="tablist"`，`列表` 页放原有属性，`截图` 页列 `相机截图列表`，空态 `暂无摄像机截图`，带 `清空全部`（无截图时禁用）。截图来自 `DirectorStageShell` 新增的 `captures` 会话态——与 `pendingShots` 分开：预览可以删掉某张，`截图` 页要留住拍下来的那些。
+- **模型库弹层**：上游 `模型库` 是 `div.model-library-panel[role=dialog][aria-label="模型库"]`，不是右侧页签。工具条 `模型库` 改为打开 `DirectorModelLibraryDialog`，弹层内容直接复用 `DirectorModelPanel`（我的模型、`暂无任何模型`、`本地导入`、`导入模型`、素材库模型），只有框和 `关闭模型库` 是新的，避免两套列表行为跑偏。条目删除文案对齐为 `删除模型 {name}`。
+- **时间轴 `自动帧`**：状态层新增纯函数 `autoKeyframe(previous, next, targetId, time)`——只比较 `animatedProperties` 覆盖的属性，值真变了才 `upsertKeyframe`，因此撤销/重做和无关提交不会塞重复帧；`commit` 在开关打开且有选中对象时把它串在写回之前；UI 是时间轴上的 `role="switch" aria-label="自动帧"`。
+
+证据：`DirectorCameraPanel.test.tsx`（13 条，含页签默认值、空态、清空回调）、`DirectorModelLibraryDialog.test.tsx`（3 条）、`timeline-operations.test.ts` 新增「自动帧」2 条（改过的属性补帧、没改不补；值没变不写帧）。整域 121 文件 / 963 测试，`oxlint 0/0`，`tsc -b` 干净，`vite build` 2.35s。
+
+余下仍是：视口原生 gizmo（`视口原生坐标控件`）、`球形半径`。
+### 视口原生坐标控件（2026-10-23）
+
+上游 `视口原生坐标控件` 就是 three.js 的 TransformControls。新增 `stage/transform-gizmo.ts`：
+
+- `createTransformGizmo({ camera, domElement, onCommit, onDraggingChange, onChange })` 负责挂载/卸载（`attach(root | null)`）、`setVisible`（截图/录像时隐藏）、`dispose`；r169 起 gizmo 本体不再直接挂场景，改用 `controls.getHelper()` 交给视口。
+- `gizmoTransformOf(root)` 把 three 的弧度换算成项目数据的角度制，一次换算收口在一处，视图层不再各算一遍。
+- 拖拽期间 `dragging-changed` 关掉轨道相机（否则拖手柄会同时转视角），选中变化时的重挂载会跳过拖拽中（否则手柄会跳回原点）。
+- 三处出图路径（单张截图、连拍、录像）都在渲染前 `setVisible(false)`、`finally` 里恢复，gizmo 不会出现在成片里。
+- 写回走既有的 `setObjectTransform`，因此和面板滑杆走同一条数据路径，撤销栈也一致。
+
+证据：`stage/transform-gizmo.test.ts` 覆盖弧度→角度换算；整域 122 文件 / 964 测试，`oxlint 0/0`，`tsc -b` 干净，`vite build` 2.38s。
+
+至此 `UPSTREAM-FEATURES.md` 缺口汇总里只剩 `球形半径`（语义待确认，不臆造）。
+
+### 素材库模型与全景来源失效（2026-10-23）
+
+- **素材库 3D 模型可放进导演台（目标 ④）**：素材库新增 `model` 资产类型（服务端 `MediaKindModel` + 扩展名判定 `KindFromFileName`，前端 `MediaAssetKind` 增 `"model"`，素材库角标/图标/文案「模型」），上传接受 `.glb/.gltf/.fbx/.obj`。导演台模型面板列出「素材库模型」，点「放入场景」按 URL 取字节写入素材存储再摆进场景（与「导入本机模型」同一条落库路径，不复制文件）。顺带补上 `.glb` 渲染：`loadModelFromBufferAsync` 走 `GLTFLoader.parse`，同步 `loadModelFromBuffer` 仍只管 fbx/obj。
+- **全景图来源失效自动清理（目标 ①）**：`lib/director-panorama.ts` 新增 `panoramaSourceMissing(panorama, panoramas)`——工作流来源在全景候选里找不到同 `edgeId` 的入边即失效，本机导入不受影响。`DirectorStageShell` 用 `useEffect` 在失效时 `onChange(setPanorama(project, null))`，至此「画布侧删边 / 上游换图」与「导演台内点断开」两条路都收干净。
+- **截图候选与视频输出（目标 ③）** 的业务判断收进 `lib/director-output.ts` 的 `directorOutputPatch`，画布视图只负责调用，符合「视图层不写业务」。
+- **出边自动连线（目标 ②）** 的端口挑选与补端口收进 `lib/workflow-canvas-editing.ts` 的 `connectInsertedNode`，`insertAssets` 只留一行调用，并补了 4 条单测（截图走 `capture`、视频走 `video`、旧节点补端口、来源缺失不抛错）。
+
+证据：`lib/director-panorama.test.ts`（8，含失效判定 4 条）、`lib/director-output.test.ts`（4）、`DirectorModelPanel.test.tsx`（8）、`MediaGenerationWorkspace` 类型回归；全仓 348 文件 / 2528 测试通过，`oxlint 0/0`，`tsc -b` 干净，`vite build` 2.34s，`go build ./...` 与 `internal/service/{media,shared}` 测试通过。实现细节与事故教训见 [导演台验收记录](../dev/director-stage/ACCEPTANCE.md)。
+### 角色模型与右侧面板结构（2026-10-23）
+
+- **角色模型换成上游 UE4 人偶 GLB（本轮修复）**：上游角色是 `models/ue-mannequin-retopology.glb` 网格 + Biped 骨骼，我们的胶囊拼装是自造路径。现按上游落地：模型与许可入库 `apps/workspace/public/director/models/`，`spec/rig-bones.ts` 收口骨骼名/体型缩放/身高/角度上限/位移单位换算，`stage/ue-mannequin.ts` 负责克隆与装配（`snapshotRig`/`applyRigPose`/`alignToGround`），胶囊路径保留为后备并按上游几何重写（补接缝环、五官、手指、脚趾帽，肩髋改全宽）。顺带修掉「角色重建后名字牌永久消失」的存量 bug（`root.clear()` 连标签一起摘）。
+- **右侧属性面板结构对齐上游（本轮修复）**：删掉自己加的全局四页签，改为**面板跟着选中对象切换** + 面板自带标题，页签由面板内部维护（角色属性/姿势、摄像机截图/列表）；左右侧栏改成上游悬浮圆角卡片（18px + 阴影 + 半透明），顶栏动作按钮 36×36 / 圆角 10px。
+- **仍欠**：时间轴与侧栏折叠联动（上游独立开关）；截图查看器缺大图/缩放/下载/删除/清空；角色面板与上游逐项比对（滑杆分组、预设网格尺寸）留待下一轮。
+
+证据：`spec/rig-bones.test.ts`（16）、`stage/ue-mannequin.test.ts`（9）、`rig/mannequin.test.ts` 与 `rig/skeleton.test.ts` 断言更新；生成域 125 文件 / 1001 测试通过，`oxlint 0/0`，`tsc -b` 干净，`vite build` 2.61s 且产物内含模型与许可。实现细节见 [导演台验收记录](../dev/director-stage/ACCEPTANCE.md)。
+
+### 导演台 UI 差异清单与补齐（2026-10-23）
+
+取证：抽上游导演台整包 `index-C2rINwrZ.js` 的全部中文界面文案（去重 304 条）逐条比对实现，
+已覆盖 194、疑似缺 110；对疑似缺的再读上游 DOM 结构判定性质。**结论：110 条里真缺的只有 5 项
+（3 项结构 + 2 项行为差异）**，其余为文案/aria 写法差异或早已实现。完整清单见
+[上游 UI 基准](../dev/director-stage/UPSTREAM-UI.md)。
+
+- **已补（真缺结构）**：视口画幅遮罩（画幅框外压暗，`.ds-aspect-overlay`；**2026-10-23 更正**：先前记的「用 `box-shadow` 大扩散替代上游 `mask-composite`+blur、没有模糊层」已过期——现在按上游做法补齐了 `mask-composite: exclude` 挖洞 + `backdrop-filter: blur(22px)`，洞的位置由组件实测画幅框偏移写入 veil 的 padding，只有不支持遮罩相减的浏览器才退回 `box-shadow`）；时间轴列表列头「场景轨道」；模型库顶部「模型分类」页签（`role=tablist` + 「我的模型」）；对象树里的**群众成员预览**（`<ul aria-label="<名> 成员预览">`，成员带选中）；时间轴与侧栏折叠**解耦**（上游时间轴常驻）。
+- **已对齐（文案/aria）**：变换滑杆按对象类型加前缀（角色位置 X / 模型位置 X / 机位位置 X、机位旋转 Y、角色统一缩放、模型统一缩放）；构图线 → 九宫格辅助线；道具颜色 → 模型颜色 / 模型颜色 HEX；行数/列数 → 群众行数/群众列数；视野 → 视野角度 (FOV)；总时长 → 时间轴时长；播放头 → 时间轴播放头；导出视频 → 导出视频到画布 / 正在导出… N%；关键帧 aria → 「X 秒关键帧」；独立滑杆补「滑杆」后缀（场景缩放滑杆 / 地面高度滑杆 / 地面透明度滑杆 / 全景球半径滑杆 / 全景球水平旋转滑杆 / 统一缩放滑杆 / 机位 FOV 滑杆，三轴滑杆不加）。
+- **已补（可见结构）**：注视目标从「两个按钮 + 二级下拉」合并成上游的单个 `select`（aria「注视目标模式」，选项「手动坐标」+ 各对象），只有手动模式才显示三轴注视点滑杆。
+- **更正旧结论**：第 566 行「截图查看器缺大图/缩放/下载/删除/清空」**不成立**——`DirectorCaptureViewer` 早已有放大/缩小/下载/删除/清空全部/发送到画布；「全景球半径」「全景球水平旋转」也早已在场景面板实现（`scene.panoramaRadius` / `scene.panoramaYaw`）。
+- **仍欠（旧结论，已被下表取代）**：模型库列表结构已在 2026-10-23 补齐，见本节末尾「模型库浮层重做」。
+
+证据：导演台 35 文件 / 352 测试通过（新增群众成员预览 1 条），全量生成域 125 文件 / 1002 测试通过，`oxlint 0/0`，`tsc -b` 干净，`vite build` 2.26s（CSS 295.19KB / gzip 47.49KB）。
+
+#### 更正：导演台外面多套了一层弹窗外壳（2026-10-23）
+
+上一批结论说「UI 差异只剩文案」，**不成立**。漏看的是渲染入口：`WorkflowDirectorStage` 用
+`GenerationModalShell` 打开导演台，而那个共享外壳统一带标题栏和圆角卡片，于是用户看到两个标题
+（弹窗「3D 导演台」+ 导演台顶栏「3D导演台」）、两个关闭按钮、`rounded-lg + border + shadow-2xl`
+卡片坐在半透明遮罩上，高度还是 `h-[92vh]`，与「点击就直接全屏」的要求冲突。
+
+已修：`GenerationModalShell` 加 `bare` 选项（整屏 100vw/100dvh、无标题栏、无圆角边框阴影，
+`title` 降级为 sr-only 读屏标题），导演台改用 `bare`；退出入口移到导演台顶栏操作区
+（新增 `DirectorStageShell.onExit`，上传/导出中不显示）。其他弹窗不传 `bare`，行为不变。
+细节见 [导演台验收](../dev/director-stage/ACCEPTANCE.md)。
+
+#### 模型库浮层重做（2026-10-23）
+
+原实现是居中的 420px 卡片，里面嵌 `DirectorModelPanel` 的列表行，与上游结构完全不同。
+上游实测结构（`index-BNxBGVsU.css` + `index-C2rINwrZ.js`）：
+
+- 浮层 `.model-library-panel`：500×360、radius 12、`panel/0.9` + `blur(32px)`、z-index 35
+- 标题栏 41px（标题「模型库」+ 28×28 关闭按钮，aria「关闭模型库」）
+- 页签 40px（`我的模型`，`is-active` 下 28×3 accent 下划线）
+- 内容二选一：
+  - 有模型 → `.model-library-grid[role=list][aria-label="模型列表"]`，`repeat(6,66px)` + gap 10/20 + padding 20；
+    卡片 66px（66×66 缩略图 radius 12 + 名字省略号），点击 aria「添加模型 X」= 加进场景并关浮层，
+    悬浮/聚焦时右上角出现 20×20 圆形删除按钮（aria「删除模型 X」），网格最后一张是「本地导入」卡
+  - 没模型 → `.model-library-empty-state[role=status][aria-label="暂无任何模型"]`：24×24 图标 +「暂无任何模型」+「本地导入」按钮（88×30 r8）
+
+已按此重写 `DirectorModelLibraryDialog`，并保留我们自己的两点差异（都是必要功能，不是走样）：
+「素材库模型」作为第二个页签（画布 3D 素材联动要用，上游没有这个概念）；
+缺失素材在缩略图右下角加红点（`missingAssetIds`，上游没有这个提示）。
+`DirectorModelPanel` 仍留在右侧属性面板用，未删除。
+
+**仍欠**：上游卡片有真缩略图（`model-library-thumb-image`，`thumbUrl` 有值时才渲染 `<img>`），
+我们的 FBX/OBJ 没有缩略图来源，现在统一走 24px 立方体图标占位。要真缩略图得先有模型预览渲染管线。
+
+验证：`oxlint 0/0`、`tsc -b` 干净、`DirectorModelLibraryDialog.test.tsx` 8 项通过、
+全量生成域 125 文件 / **1007** 测试通过、`vite build` 2.35s。
+
+#### 两个功能缺陷：添加角色看不见 + 导演台卡（2026-10-23）
+
+用户实测反馈「导演台特别卡，添加角色也没有在上面展示」。两个独立根因：
+
+1. **新对象一律落在原点**：`addCharacter` / `addGeometry` 的默认位置是 `[0,0,0]`，而默认场景的
+   主角本来就在原点——对象确实加进 `project.objects` 了，对象树也会多一行，但它和主角**完全重合**，
+   视口里看不出任何变化，观感就是「点了没用」。`scene-builder` 的 `createView` 是一直有把新对象
+   `world.add` 进场景的，所以问题不在渲染侧。
+   修法：`state/project-operations.ts` 新增 `nextFreePosition(project)`——从原点沿 +X 每 1.5m 试位，
+   中心距小于 0.6m 视为占用；`addCharacter`、`addGeometry`、`addModelProp` 统一走它（原来是各自
+   写 `count * 1.5`）。显式传了 `position` 的调用方不受影响。
+   群众锚点**没动**：`crowd.ts` 的「锚点 + 网格偏移」是既有约定，有 4 条测试守着，不在这次收口范围内。
+
+2. **渲染循环每帧无条件重绘**：`DirectorStageViewport` 的 rAF 循环里不管有没有变化都
+   `renderFrame()`，等于空转 60fps；再叠加 `preserveDrawingBuffer: true`（使浏览器无法丢弃后台缓冲）、
+   `antialias`、`PCFSoftShadowMap`、`pixelRatio` 上限 2 和整屏 100vw×100dvh 画布，导演台必然发烫卡顿。
+   修法：改成**按需重绘**——`needsRender` 标志位，只有数据同步、尺寸变化、选中变化、轨道相机真的动了
+   （`controls` 的 `change` 事件，含阻尼）才出一帧；播放动画仍由 `animationTime` 变化的 effect 驱动。
+   `preserveDrawingBuffer` 改 `false`：截图和录制都是「渲染完立刻取」（同一帧内 `toDataURL` /
+   `captureStream(0)` + `requestFrame`），不需要常驻绘制缓冲。
+
+新增 `project-operations.test.ts` 4 条落位测试（新角色不重合、连续加多个互不重合、几何体避开、
+显式位置不被覆盖）。验证：`oxlint 0/0`、`tsc -b` 干净、全量生成域 125 文件 / **1011** 测试通过、
+`vite build` 2.33s。
+
+#### 交接：导演台 UI 收口转给能看界面的接手方（2026-10-23）
+
+上一手**看不到屏幕、无法读图、没有浏览器自动化**，只能靠上游 CSS 实测值 + DOM 结构 + 单元测试
+推断界面，已经在「UI 还是不对」上返工多轮（漏看共享弹窗外壳的标题栏、误判截图查看器与全景球
+参数缺失）。剩余工作基本都要「跑起来看」才能收口，故整理交接文档：
+[导演台 UI 复刻交接](../dev/handoff-director-stage-ui.md)。
+
+文档内含：用户六条需求与验收状态、上游参考位置与提取方法、代码地图与分层铁律、已完成清单、
+P0/P1/P2 待办（逐块肉眼校准清单、模型库缩略图、遮罩模糊层、道具/模型命名、左右镜像、未实测交互）、
+验证命令、协作规则与踩坑（含「禁止用 PowerShell 改 UTF-8 源码」）。
+
+#### 播放性能拆分 + 画幅遮罩补模糊（2026-10-23）
+
+接着上一批把两个「不需要看界面也能确认」的问题修掉：
+
+1. **播放时每帧全量 sync 场景**：`DirectorStageViewport` 原来一个 effect 同时依赖
+   `project` 和 `animationTime`，于是播放时每帧都跑一次 `stage.sync(project)`——遍历全部对象、
+   换材质、刷名字牌，每秒 60 遍。现在拆成两个 effect：`sync` 只依赖 `project`；
+   播放头变化只做「采样覆盖」（`applyAnimation` + 出帧），不动场景结构。顺序靠同一组件内
+   effects 的声明顺序保证（先同步底稿，再覆盖显示）。
+   另外上一批已把 rAF 循环改成按需重绘，两处合起来是「卡」的主要来源。
+2. **画幅遮罩补齐上游的模糊层**（更正旧取舍）：`DirectorStageFramingOverlay` 现在量出画幅框
+   相对视口的偏移，写成 `.ds-aspect-veil` 的 padding，用
+   `mask-clip: content-box, border-box` + `mask-composite: exclude`（`-webkit-` 前缀为
+   `mask-clip` + `-webkit-mask-composite: xor`）把画幅那一块挖空，遮罩层本身做
+   `backdrop-filter: blur(22px)` + 压暗——与上游观感一致。
+   不支持的浏览器由 `@supports not (...)` 退回原来的 `box-shadow: 0 0 0 100vmax` 压暗，
+   不会出现「整个视口被盖住」；`getBoundingClientRect` 量不到尺寸时**不挂 veil**，同样退回。
+3. 测试：`DirectorStageFramingOverlay.test.tsx` 从 5 条加到 7 条——补「按实测偏移挖洞」
+   （stub `getBoundingClientRect`，断言 veil 四边 padding）与「量不出尺寸不挂遮罩」；
+   断言从「按位置取第一个子元素」改成按 `.ds-aspect-frame` 类名定位，不再依赖 DOM 顺序。
+
+验证：`oxlint 0/0`、`tsc -b` 干净、全量生成域 125 文件 / **1013** 测试通过、`vite build` 3.16s。
+
+仍未做（都需要看界面，见交接文档 P0/P1）：逐面板肉眼校准、模型库卡片真缩略图
+（需模型预览渲染管线）、「道具/模型」命名统一（待定词）、左右镜像（需用户确认）。
+
+### 导演台左栏视觉校准（2026-10-23）
+
+| 功能点 | 上游证据 | 我们现状 | 缺口 | 工作量 | 状态 |
+| --- | --- | --- | --- | --- | --- |
+| 导演台对象树 | 上游实屏：搜索/对象图标、45px 行高、可见性和锁定图标 | 已据实屏与用户附件修改图标、行高和单一滚动容器，保留删除能力及主题令牌 | 内置浏览器控制工具不可用，修改后外观与主题切换待实测；其余逐块差异见 [对照清单 F 节](../dev/director-stage/UPSTREAM-UI.md#f-实屏复核差异2026-10-23本次先记录后修改) | S | 🟡 |
+
+### 导演台实屏校准续作结论（2026-10-23）
+
+下表更新前述「修改后待实测」状态；逐批证据、误判更正与验证详情只保留在 [上游 UI 对照清单 F 节](../dev/director-stage/UPSTREAM-UI.md#f-实屏复核差异2026-10-23本次先记录后修改)。
+
+| 功能点 | 上游证据 | 我们现状 | 缺口 | 工作量 | 状态 |
+| --- | --- | --- | --- | --- | --- |
+| 双侧栏与属性控件 | 同尺寸实屏：220/300 侧栏、45px 行、并排 XYZ、滑杆配数字输入、下划线页签 | 搜索/对象图标、滚动、场景/角色/机位/模型属性已校准；名称可编辑，明暗主题通过实测 | 额外工作流入口保留 | S | ✅ |
+| 视口生命周期与对象显示 | 实屏角色、名字与变换控件可见 | 修复 UI 操作重建 WebGL 导致对象消失、异步角色重绘、重合机位辅助模型遮挡；取消额外自阴影条纹 | 大群众性能压力验证未做 | S | ✅ |
+| 工具条、时间轴与画幅 | 实屏独立开关、38px 工具行、对象轨道、可拖高度、画幅为可用视口留边 | 三种变换模式、比例菜单、独立时间轴、轨道布局与拖拽已验证；16:9/9:16 与窗口缩放通过 | 六方向轴控件外观仍不同于上游三维坐标球 | S | 🟡 |
+| 模型库与截图查看器 | 工具条上方 10px 的 500×360 模型库；单图居中、右上查看工具 | 模型库跟随时间轴高度；截图层级与居中查看已修复，保留批量选择/发送确认 | 模型缩略图仍需独立预览管线 | M | 🟡 |
+| 当前视角与机位出图 | 上游区分当前视角/当前机位，输出跟随画幅且不含编辑网格 | 已接不同入口；单图/四方位/十二方位真实 WebGL 出图通过，比例正确，编辑辅助物排除，异常后恢复 | 视频录制后的真实播放验证未完成 | S | 🟡 |
+| 群众分组交互 | 上游独立群众分组、组级选择、整组变换及添加前参数弹层 | 仍为成员选择与阵列参数编辑，颜色显示已确认正常 | 组选择与整组变换、添加流程需要独立收口；不能以改文案代替 | M | 🟡 |
+
+### 截图导出到画布看不到 + 渲染空转（2026-10-23，Claude）
+
+用户反馈「截屏导出到画布，但没有在画布上展示」「导演台特别卡」，本轮定位并修复三处：
+
+| 功能点 | 根因 | 修法 | 状态 |
+| --- | --- | --- | --- |
+| 截图导出后画布看不到 | `insertAssets` 里 `if (asset.kind === "text") continue;` 之后直接拼 `` `${asset.kind}Node` ``：`model` 这类素材会拼出不存在的节点类型，`dataType` 还会落到 `AUDIO`，节点建出来画不出来；且整条链路**静默丢弃**，调用方仍弹「已生成 N 张截图节点」的成功提示 | 按白名单映射 image/video/audio → `imageNode`/`videoNode`/`audioNode`；落不下去就 `toast.error` 明说不支持的类型；`insertAssets` 返回新节点 id | ✅ |
+| 导出的节点在视野外 | 新节点落在源节点右侧，全屏导演台浮层盖着画布，关掉浮层看到的还是原位置 | `insertAssets` 新增 `focus` 选项，落位后 `setCenter` 到新节点（不用 `fitView(nodes)`：此刻节点还没进 React Flow 内部表，按 id 找会落空）；导演台这条入口传 `focus: true` | ✅ |
+| 「截图」端口取不到值 | 能力表声明了 `capture`(IMAGE) / `video`(VIDEO) 两个输出，但 `directorOutputPatch` 只写 `outputs.video`，`capture` 一直是空的——下游连上了也拿不到图 | `directorOutputPatch` 同时写 `outputs.capture`（取最新一张），`video` 行为不变 | ✅ |
+| 导演台静止时仍在满帧唤醒 | rAF 循环改成按需重绘后，仍每帧醒来判标志位 | 静止即**完全停帧**：`frame` 不挂 rAF，只有 `invalidate`、阻尼未收敛（`controls.update()` 返回真）、标签页重新可见三种情况才排程 | ✅ |
+
+避免误判的两处核实（结论：不是缺陷）：
+- `graphRef.current` 在 `scheduleSave` 里**同步**更新，所以 `insertAssets` 之后的 `update(node.id, patch)` 读到的是含新节点的图，不存在旧快照覆盖；
+- 截图查看器传参与外壳 `onCapture` 链路完整，`pendingShots` → `onSave` → `onCapture` 逐段对齐。
+
+验证：`oxlint 0/0`、`tsc -b` 干净、生成域 127 文件 / **1023** 测试通过、`vite build` 2.61s。
+仍未实测：真实浏览器里「发送到画布」后节点是否可点、图片是否加载（需要看界面）；素材类型到底是什么值，只有在出现红色错误提示时才能确认。
+
+### 复刻完成度核对 + 补两处真缺口（2026-10-23，DeepSeek，用户提供实屏截图后）
+
+用户给了导演台实屏（对象树 / 右侧属性面板 / 底栏工具 / 时间轴轨道），确认**视觉层已符合预期**，问题集中在功能侧。核对方法：把上游 `index-C2rINwrZ.js` 里的 300 条中文界面文案与 `director-stage/` + `components/canvas/` 全部 `.ts/.tsx/.css` 做差集，再逐条回代码确认。
+
+先排除一批**假缺口**（文案比对命中「缺失」但功能其实有）：
+
+| 看起来缺 | 判定 | 依据 |
+| --- | --- | --- |
+| 角色/模型/机位 位置・旋转・缩放 的 Y、Z | 假缺口 | 轴名是运行时拼的：`DirectorAxisInput.tsx` 里 `` label={`${ariaLabel} ${axis}`} ``，源码只有 `X` 字面量，`Y`/`Z` 自然搜不到 |
+| 六方向轴视图 | 已有 | `DirectorAxisSwitcher.tsx`，`setAxisView(axis, sign)` 接视口 |
+| 姿势编辑 | 已有 | 角色面板「属性 / 姿势」双页签 + `poseControlGroups`/`posePresets`；上游那句「暂不支持姿势编辑」是它自己的降级提示 |
+| 自动关键帧 | 已有 | `DirectorStageShell.tsx` 播放头相关分支 |
+| 全景图（含缩略图卡片、球形半径） | 已有 | `DirectorPanoramaPanel.tsx` + 场景面板「全景球」 |
+| 「视频导出尚未准备好」 | 不是功能 | 上游导出器里 `DB()` 抛的内部错误文案 |
+
+本批补的两处真缺口：
+
+| 功能点 | 上游证据 | 我们原来 | 现在 | 状态 |
+| --- | --- | --- | --- | --- |
+| 模型文件缺失后重新导入 | `local-model-missing-section`：标题「重新导入模型文件」+「模型文件只保存在原导入设备，重新导入后继承之前模型数据」+「重新导入模型」按钮 + 隐藏 input | 卡角只有一个小红点（`title="模型文件缺失"`），用户看到红点却没法把文件补回去 | 模型库「我的模型」页新增缺失区：说明文字 + 逐条「重新导入模型」；`replaceModelAssetFile` 复用原素材 id 只换文件名，场景里已摆好的对象不重摆；`reimportModel` 先写字节、成功后撤掉缺失标记，与 `importModel` 同样「先存文件后登记」的顺序 | ✅ |
+| 添加群众阵列的前置参数弹层 | 工具条子菜单「群众 (3x3)」→ 对话框「添加群众阵列」，行列与间距定好才落场景 | 工具条按钮直接按默认值落一队人，想改还得再加一次进面板调 | 新增 `DirectorCrowdAddDialog`（默认 3×3、间距 1.2m，与 `addCrowd` 默认一致），摘要实时显示「群众（3x3） · 共 9 人」，Enter 之外可 Esc 关；参数提交后仍走 `addCrowd` 一处生成 | ✅ |
+
+顺带修掉：模型库文件选择框 `accept` 只写了 `.fbx,.obj`，而 `modelFileKind` 支持 `.glb`，选 `.glb` 会被系统对话框滤掉 —— 两处 input 都改成 `.glb,.fbx,.obj`。
+
+仍缺（真缺口，按优先级）：
+
+| 功能点 | 现状 | 缺口 | 工作量 |
+| --- | --- | --- | --- |
+| 六方向轴控件外观 | 功能有，外观是我们自己的 | 上游是三维坐标球（可拖的 orientation cube），不是三组箭头按钮 | S |
+| 视频导出到画布后持续闪动 | 已定位并修（离屏录制，见下节） | 需真机录一段确认逐帧有内容 | S |
+
+不复制项（有意为之）：上游顶栏「打开 GitHub」按钮指向它自己的仓库（`tigerowo/infinite-canvas`），我们这个项目复制过来没有意义，不补。
+
+验证：`oxlint 0/0`、`tsc -b` 干净、生成域 **128 文件 / 1032 测试**通过（新增 13 条：模型库重新导入 3 条、`replaceModelAssetFile` 2 条、群众添加弹层 4 条、其余为既有用例回归）、`vite build` 2.46s，导演台分块 117.67 kB / gzip 35.13 kB。
+
+### 视频导出后闪动：根因是自研的性能优化，已改成离屏录制（2026-10-23）
+
+现象：导出视频到画布后播放一直闪动。
+
+根因（自己引入的回归，不是上游行为差异）：
+
+| 环节 | 问题 |
+| --- | --- |
+| 抓帧 | 为降开销把可见渲染器设成 `preserveDrawingBuffer: false`。WebGL 在合成后会**清空绘制缓冲**，而 `canvas.captureStream(0)` 的 `requestFrame()` 抓的是**抓取时刻**的缓冲内容 —— 晚一步就是空帧，录出来自然一闪一闪。 |
+| 观感 | 原实现为了固定输出尺寸，把**可见画布**临时 `setSize(1280, 720)` 录完再改回来。导出全程用户看到的是被拉伸重画的画面，本身就在闪。 |
+
+修法（`DirectorStageViewport.recordVideo`）：录制改用**离屏画布 + 独立渲染器**，自己开 `preserveDrawingBuffer: true`，机位相机 `clone()` 一份按导出比例投影，主画布尺寸与内容全程不动；录完 `exportRenderer.dispose()` 释放上下文（浏览器有并发 WebGL 上下文上限），再 `stage.sync(project)` + `renderFrame()` 回到数据当前值。
+
+这样两个层面一起解决：**导出的文件不再有空帧**，**导出过程中可见画面也不再被拉伸重画**。
+
+验证：`oxlint 0/0`、`tsc -b` 干净、`director-stage` 域 38 文件 / 381 测试通过、`vite build` 2.37s。
+待实测：真实浏览器里录一段确认逐帧都有内容（离屏上下文与主上下文共享贴图，需要真机跑一次看内存与首帧）。
+
+### 补齐三处：导入状态、模型缩略图、群众整组（2026-10-23）
+
+| 功能点 | 上游依据 | 实现 | 状态 |
+| --- | --- | --- | --- |
+| 模型导入进度/状态 | `asset-import-item`、`asset-import-status` 列表 | Shell 维护 `ModelImportEntry[]`（`importing`/`done`/`error` + 失败原因）；模型库顶部渲染状态列表；成功后 2.5s 自动消失，失败常驻便于对账；文件选择改 `multiple`，逐个走同一条导入链路 | ✅ |
+| 模型库真实缩略图 | 上游卡片是真预览图 | 新增 `stage/model-thumbnail.ts`：复用 `model-loader` 的归一化结果（1.8m、贴地、居中），共享一个离屏渲染器，256×256 透明底 PNG，按 `assetId:fileName` 会话缓存，渲染完 `disposeObject3D` 释放；`ui/DirectorModelThumb.tsx` 无 WebGL / 文件缺失时退回 `Box` 图标 | ✅ |
+| 群众整组变换 | 上游群众是可选中、可整组平移的组 | 群众面板新增「整组位置」XYZ，改 `crowd.position` 后走 `resizeCrowd` 整组重排（不逐个改成员，避免位置与成员数不同步） | ✅ |
+
+缩略图的三点工程约束（写下来避免以后踩）：共享单例渲染器（WebGL 上下文有并发上限）、`preserveDrawingBuffer: true`（否则 `toDataURL` 拿到空图）、失败一律降级不抛错。
+
+验证：`oxlint 0/0`、`tsc -b` 干净、生成域 **129 文件 / 1037 测试**通过（新增 5 条：导入状态 1、多文件 1、缩略图降级 2、整组平移 1）、`vite build` 2.97s。
+待真机确认：缩略图在真实 WebGL 下的成像角度与模型库导入多条记录时的滚动表现。
+
+### 打包 exe 的兼容性核查（2026-10-23，用户要打包桌面版）
+
+结论先行：**IndexedDB 在打包后的 exe 里可用，不需要换存储方案。** 依据是 `electron/src/main.ts` 生产环境走 `app://localhost/index.html`（真 origin，非 `file://` 不透明源），`electron/src/renderer-protocol.ts` 已有 `protocol.handle` 映射到 dist。
+
+查证后**不是问题**的两项（省得以后重复排查）：
+
+| 曾怀疑 | 结论 |
+| --- | --- |
+| `ueMannequinUrl = "/director/models/..."` 写死绝对路径，`base: "./"` 下会 404 | `resolveRendererAssetPath` 会 `pathname.replace(/^\/+/, "")` 按 dist 根解析，**app:// 下正常加载** |
+| 视频导出依赖 MP4 编码 | Electron 默认 ffmpeg 带 H.264，可录；只有把 `libffmpeg` 换成 chromium 精简版才会失效（打包配置坑，代码已有明确报错） |
+
+修掉的三处（都不动持久化结构）：
+
+| 问题 | 修法 |
+| --- | --- |
+| `createAssetStore()` 只判断 `typeof indexedDB`，IDB **存在但 `open()` 失败**时每次读写都抛错 → 导入功能整体不可用 | `createAssetStore` 改成第一次失败就**整体切内存**（不能一半 IDB 一半内存，否则刚写的读不出来），`get` 降级后先读内存再回查 IDB；新增 `assetStorageNotice()` 把原因传出去，导入成功记录里显示「本次会话仍可导入，重启后会丢失」 |
+| 全仓没有 `navigator.storage.persist()`，Chromium 磁盘紧张时会清理 best-effort 存储 → 用户模型无故消失 | 新增 `requestPersistentStorage()`，导演台挂载时请求一次（已授权不重复问，失败静默） |
+| 主视口 `new THREE.WebGLRenderer()` 失败（远程桌面/虚拟机/禁用硬件加速）直接白屏 | 构造包 try/catch，失败渲染「当前设备不支持 WebGL…请开启系统硬件加速」提示（`.ds-graphics-error`），不再白屏 |
+
+还需知道的两个前提（不是 bug）：
+
+- **origin 会变**：开发 `http://localhost:5273` vs 打包 `app://localhost`，两者的 IndexedDB / localStorage **完全隔离**，开发期导入的模型不会出现在打包版。发版无影响，但**不要改 `rendererHost`**，一改等于存量用户数据失联。
+- **未打包调试**（`electron .` 且无 `rendererUrl`）走 `loadFile`，是 `file://` 不透明源，IDB 不可用 → 现在会退到内存并在导入记录里标明「重启后会丢失」。
+
+验证：`oxlint 0/0`、`tsc -b` 干净、生成域 **129 文件 / 1039 测试**通过（新增 2 条降级用例：无 `indexedDB`、`indexedDB` 存在但 `open` 失败）、`vite build` 2.77s。

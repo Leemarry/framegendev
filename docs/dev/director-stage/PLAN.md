@@ -1,6 +1,6 @@
 # 3D 导演台移植计划（AiInfiniteCanvas → FrameGenDev）
 
-**状态**：S0 进行中 ｜ **最后更新**：2026-10-22
+**状态**：S0 完成；S1 角色系统（数据结构+程序化人偶+角色面板）；S2 场景（数据层、场景构建、视口、场景/变换面板、取景框与构图线、外壳组装）；S3 群众阵列（数据层+变更操作+群众面板）；S4 机位与多方位截图（机位面板、机位替身一致性、连拍数学、四/十二方位连拍、截图查看器）；S5 模型导入（IndexedDB 素材库、FBX/OBJ 解析与归一化、模型面板）；S6 多轨时间轴（关键帧数据层、30fps 吸附、采样、时间轴面板、rAF 回放与显示覆盖、撤销重做、运动轨迹、空格播放、滚轮平移与 Ctrl+滚轮缩放）；S7 MP4 导出（MediaRecorder 1280×720@30 6Mbps）；S8 宿主接线（点节点内容即全屏、截图/视频落素材建节点）完成；S9 旧引擎（`WorkflowDirector3D`、`workflow-director*` 及其测试）已一次性删除｜ **最后更新**：2026-10-23
 
 ## 1. 目标与用户决定（不可回退的前提）
 
@@ -86,3 +86,42 @@ apps/workspace/src/domains/generation/director-stage/
 - 3D 内容色不跟随 token（决定 #2）。
 - Electron 构建下 `file://` 的 IndexedDB 可能不可用 → 模型导入在桌面版需单独验证。
 - 上游产物内的第三方外链（`github.com/tigerowo/infinite-canvas`）不进入我们的 UI。
+
+---
+
+## 9. 交付说明与人工验证（2026-10-23）
+
+代码落位：
+
+| 层 | 目录 | 说明 |
+| --- | --- | --- |
+| 规格 | `director-stage/spec/` | 数值唯一事实源：素体/姿势/场景/画幅/连拍/视频参数 |
+| 模型 | `director-stage/model/` | 持久化结构与解析（`parseDirectorStage` 失败不覆盖原数据）、群众、素材二进制存储 |
+| 骨架 | `director-stage/rig/` | 程序化人偶与关节 |
+| 舞台 | `director-stage/stage/` | three 场景构建、模型加载、视频导出（全部无状态） |
+| 状态 | `director-stage/state/` | 唯一变更入口：项目操作、时间轴、历史栈 |
+| 界面 | `director-stage/ui/` | 外壳、工具栏、六个面板、时间轴、截图查看器（只翻译点击） |
+| 宿主 | `components/canvas/WorkflowDirectorStage.tsx` | 读写 `config.params.directorStage`，截图/视频上传建节点 |
+
+质量门（在 `apps/workspace` 下）：
+
+```powershell
+pnpm exec oxfmt --check src/domains/generation
+pnpm exec oxlint src/domains/generation
+pnpm exec tsc -b --pretty false
+pnpm exec vitest run src/domains/generation
+pnpm exec vite build
+```
+
+人工验证路径（浏览器实测证据待补，截图放 `.cache/parity/director-stage/`）：
+
+1. `pnpm dev`（前端 5273）+ 后端 8090，打开 `http://localhost:5273`，进项目画布。
+2. 画布新建「3D 导演台」节点，点节点内容区 → 应直接全屏打开；工具栏「打开导演台」同样可用。
+3. 场景页加角色/道具，角色页调姿势与关节，群众页加阵列，机位页加机位并设注视对象。
+4. 工具栏点「四方位截图」→ 预览四张 → 「保存为图片节点」→ 画布应出现对应图片节点。
+5. 模型页导入 `.obj`/`.fbx` → 场景出现归一化后的模型；刷新页面后模型仍在（IndexedDB）。
+6. 时间轴页记录两个位置关键帧 → 播放 → 视口应动起来且轨迹线可见；Ctrl+Z 可撤销。
+7. 工具栏「导出视频」→ 进度到 100% → 画布出现视频节点。
+8. 切亮色/暗色主题 → 面板、按钮、边框、文字随主题变，3D 场景颜色不变（属于用户数据）。
+
+已知未完成（不在本轮范围或需环境）：浏览器实拍截图对比、模型缺失跨设备继承的端到端验证、跨设备的 IndexedDB 迁移策略。

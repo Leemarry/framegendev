@@ -39,8 +39,6 @@ export const documentGenerationPreflight = (
 					createSectionGenerationPrompt(resource.markdown).replace(/\r/g, "")
 			)
 				error = "资源与当前正文不一致，请刷新文档后重试";
-			else if (/^###\s+/m.test(resource.markdown))
-				error = "此实体包含变体，请使用单项生成；变体批量尚未开放";
 			else if (
 				!createSectionGenerationPrompt(resource.markdown)
 					.replace(/<!--[^]*?-->/g, "")

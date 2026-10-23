@@ -3,7 +3,7 @@ import type { DocumentCategory, MarkdownDocument } from "@/domains/documents/sto
 import type { MediaAsset } from "@/domains/workspace/api/media";
 import type { AgentResourceType } from "@/domains/workspace/lib/workbench-route";
 
-export type AssetLibraryKind = "image" | "video" | "audio" | "text" | "binary";
+export type AssetLibraryKind = "image" | "video" | "audio" | "text" | "model" | "binary";
 export type AssetLibrarySource = "media" | "selected";
 export type AssetLibraryResourceType = AgentResourceType | "screenplay" | "reference";
 export type AssetLibraryKindFilter = "all" | AssetLibraryKind;

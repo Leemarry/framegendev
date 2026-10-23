@@ -30,6 +30,7 @@ import {
 	RefreshCw,
 	SlidersHorizontal,
 	Sparkles,
+	Box,
 } from "lucide-react";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -997,7 +998,7 @@ export const AssetLibraryWorkspace: React.FC<{
 			ref={mediaUploadRef}
 			type="file"
 			aria-label="上传素材"
-			accept="image/*,video/*,audio/*,text/*,.txt,.md,.json"
+			accept="image/*,video/*,audio/*,text/*,.txt,.md,.json,.glb,.gltf,.fbx,.obj"
 			className="sr-only"
 			multiple
 			disabled={importing || folderUnavailable}
@@ -2616,6 +2617,7 @@ const kindBadgeClassNames: Record<AssetLibraryKind, string> = {
 	audio: "border-rose-200 bg-rose-50/95 text-rose-800 shadow-rose-900/5",
 	binary: "border-zinc-200 bg-zinc-50/95 text-zinc-700 shadow-zinc-900/5",
 	image: "border-cyan-200 bg-cyan-50/95 text-cyan-800 shadow-cyan-900/5",
+	model: "border-teal-200 bg-teal-50/95 text-teal-800 shadow-teal-900/5",
 	text: "border-slate-200 bg-slate-50/95 text-slate-700 shadow-slate-900/5",
 	video: "border-violet-200 bg-violet-50/95 text-violet-800 shadow-violet-900/5",
 };
@@ -2627,6 +2629,7 @@ const iconForKind = (kind: AssetLibraryKind) => {
 	if (kind === "video") return Film;
 	if (kind === "audio") return AudioLines;
 	if (kind === "text") return FileText;
+	if (kind === "model") return Box;
 	return File;
 };
 
@@ -2637,9 +2640,9 @@ const resourceTypeLabel = (type: AssetLibraryResourceType) => {
 };
 
 // 四种媒体种类的叫法取自 lib/generation-kind-copy.ts 的 assetLabel；
-// `binary` 是素材库独有的兜底种类（无预览的文件），不在生成种类里，留在本地处理。
+// `binary`（无预览的文件）与 `model`（3D 模型）是素材库独有的种类，不在生成种类里，留在本地处理。
 const kindLabel = (kind: AssetLibraryKind) =>
-	kind === "binary" ? "文件" : generationKindCopyOf(kind).assetLabel;
+	kind === "binary" ? "文件" : kind === "model" ? "模型" : generationKindCopyOf(kind).assetLabel;
 
 const sourceTypeLabel = (source: AssetLibrarySource) => {
 	if (source === "selected") return "已选资源";

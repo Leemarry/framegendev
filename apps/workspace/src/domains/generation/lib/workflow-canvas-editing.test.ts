@@ -9,9 +9,15 @@ import {
 	workflowOutputPositions,
 	workflowSelectionTree,
 	connectionToNewNode,
+	connectInsertedNode,
 	arrangeWorkflowSelection,
 } from "./workflow-canvas-editing";
-import { emptyWorkflowGraphV4, getDefaultHandles, type WorkflowGraph } from "./workflow-schema-v4";
+import {
+	emptyWorkflowGraphV4,
+	getDefaultHandles,
+	type WorkflowGraph,
+	type WorkflowNode,
+} from "./workflow-schema-v4";
 
 const graph: WorkflowGraph = {
 	...emptyWorkflowGraphV4(),
@@ -155,6 +161,72 @@ describe("canvas editing", () => {
 		});
 		expect(new Set(cyclic.nodes.map((node) => `${node.position.x}:${node.position.y}`)).size).toBe(
 			3,
+		);
+	});
+});
+
+describe("导入素材接回来源端口", () => {
+	/** 导演台这类节点声明了多个输出，只能靠素材类型挑端口。 */
+	const director = (handles = getDefaultHandles("director3D")): WorkflowNode => ({
+		id: "stage",
+		type: "director3D",
+		position: { x: 0, y: 0 },
+		data: { label: "导演台", handles, config: {} },
+	});
+	const asset = (id: string, type: "imageNode" | "videoNode"): WorkflowNode => ({
+		id,
+		type,
+		position: { x: 320, y: 0 },
+		data: { label: id, handles: getDefaultHandles(type), config: {} },
+	});
+	const withDirector = (node: WorkflowNode): WorkflowGraph => ({
+		...emptyWorkflowGraphV4(),
+		nodes: [node],
+	});
+
+	it("截图节点接回导演台的截图端口", () => {
+		const shot = asset("shot", "imageNode");
+		const next = connectInsertedNode(withDirector(director()), {
+			fromNodeId: "stage",
+			target: shot,
+		});
+		expect(next.edges).toHaveLength(1);
+		expect(next.edges[0]).toMatchObject({
+			source: "stage",
+			sourceHandle: "capture",
+			target: "shot",
+			targetHandle: "in",
+			dataType: "IMAGE",
+		});
+	});
+
+	it("视频节点接回导演台的视频端口", () => {
+		const clip = asset("clip", "videoNode");
+		const next = connectInsertedNode(withDirector(director()), {
+			fromNodeId: "stage",
+			target: clip,
+		});
+		expect(next.edges[0]).toMatchObject({ sourceHandle: "video", dataType: "VIDEO" });
+	});
+
+	it("旧节点没存这个输出端口时按能力表补一条再连", () => {
+		const legacy = director(getDefaultHandles("director3D").filter((item) => item.id !== "video"));
+		const clip = asset("clip", "videoNode");
+		const next = connectInsertedNode(withDirector(legacy), {
+			fromNodeId: "stage",
+			target: clip,
+		});
+		const source = next.nodes.find((node) => node.id === "stage");
+		expect(source?.data.handles.map((item) => item.id)).toContain("video");
+		expect(next.edges).toHaveLength(1);
+		// 入参不被就地改写。
+		expect(legacy.data.handles.map((item) => item.id)).not.toContain("video");
+	});
+
+	it("来源节点不存在时原样返回，不抛错", () => {
+		const graph = withDirector(asset("shot", "imageNode"));
+		expect(connectInsertedNode(graph, { fromNodeId: "missing", target: graph.nodes[0] })).toBe(
+			graph,
 		);
 	});
 });

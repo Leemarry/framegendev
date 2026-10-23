@@ -199,6 +199,9 @@ func scanLibraryMediaFiles(store *MediaAssets, projectID string, root string) ([
 
 		mimeType := shared.DetectFileMIMEType(path)
 		kind := shared.KindFromMIMEType(mimeType)
+		if modelKind, ok := shared.KindFromFileName(path); ok {
+			kind = modelKind
+		}
 		if !isSupportedMediaAssetKind(kind) {
 			return nil
 		}

@@ -1,0 +1,1999 @@
+/**
+ * 导演台局部样式 —— 逐条对齐上游 `index-BNxBGVsU.css`。
+ *
+ * 为什么要单独一份样式表：上游的观感不是靠 Tailwind 零散类拼出来的，而是
+ * 「栏目骨架 + 面板内统一元素样式」两层规则。用几十个工具类去模拟，间距、
+ * 字号、圆角会各自漂移，改一个面板要动十几处，还必然对不上。
+ *
+ * 颜色一律走本项目的设计令牌（`--card` / `--border` / `--primary` …），
+ * 所以切换主题时这里跟着变；只有尺寸、圆角、间距照抄上游实测值。
+ *
+ * 作用域：全部挂在 `.director-stage` 下，不污染工作台其它区域。
+ */
+
+.director-stage {
+	/* 上游的 `--panel-rgb` / `--field-rgb` 等映射到本项目令牌。 */
+	--ds-panel: var(--card);
+	--ds-field: var(--muted);
+	--ds-text: var(--foreground);
+	--ds-text-muted: var(--muted-foreground);
+	/* 上游 `--text-dim-rgb` 比次级文字更淡。 */
+	--ds-text-dim: color-mix(in srgb, var(--muted-foreground) 62%, transparent);
+	--ds-border: var(--border);
+	--ds-accent: var(--primary);
+	--ds-shadow-panel: 0 18px 48px color-mix(in srgb, var(--foreground) 12%, transparent);
+	/* 画幅遮罩的压暗色：上游写死深色 `#0a0c1238`，这里跟随主题表面色，切主题仍然协调。 */
+	--ds-backdrop: var(--background);
+
+	--ds-left-width: 220px;
+	--ds-left-content-width: 180px;
+	--ds-right-width: 300px;
+	--ds-right-content-width: 260px;
+	/* 兜底值；真实高度由外壳按 `timelineLimits.default`（上游 260）内联写入。 */
+	--ds-timeline-height: 260px;
+	--ds-toolbar-bottom: 40px;
+	--ds-toolbar-height: 46px;
+
+	position: relative;
+	display: grid;
+	grid-template-rows: auto minmax(0, 1fr);
+	height: 100%;
+	min-height: 0;
+	overflow: hidden;
+	background: var(--background);
+	color: var(--ds-text);
+	font-family:
+		"PingFang SC",
+		Inter,
+		system-ui,
+		-apple-system,
+		"Segoe UI",
+		sans-serif;
+}
+
+/* ============================================================
+   顶栏 —— `.top-bar`
+   ============================================================ */
+.ds-top-bar {
+	display: grid;
+	grid-template-columns: var(--ds-left-width) minmax(0, 1fr) var(--ds-right-width);
+	align-items: center;
+	min-height: 70px;
+	padding: 0 20px;
+	border: 1px solid color-mix(in srgb, var(--ds-border) 24%, transparent);
+	background: var(--ds-panel);
+}
+
+.ds-top-bar-title {
+	margin: 0;
+	font-size: 16px;
+	font-weight: 600;
+	line-height: 22px;
+}
+
+.ds-top-bar-left,
+.ds-top-bar-center,
+.ds-top-bar-actions {
+	display: flex;
+	align-items: center;
+	min-width: 0;
+}
+
+.ds-top-bar-center {
+	justify-content: center;
+}
+
+.ds-top-bar-actions {
+	justify-content: flex-end;
+	gap: 10px;
+}
+
+/* 视图切换 —— `.mode-toggle`：212×44，按钮 100×36 */
+.ds-mode-toggle {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	width: 212px;
+	height: 44px;
+	padding: 4px;
+	border: 1px solid color-mix(in srgb, var(--ds-border) 42%, transparent);
+	border-radius: 12px;
+	background: transparent;
+}
+
+.ds-mode-toggle button {
+	width: 100px;
+	height: 36px;
+	border: 1px solid transparent;
+	border-radius: 8px;
+	padding: 0;
+	font-size: 14px;
+	font-weight: 500;
+	line-height: 20px;
+	color: color-mix(in srgb, var(--ds-text) 30%, transparent);
+	background: transparent;
+	transition:
+		color 0.18s ease,
+		background-color 0.18s ease,
+		border-color 0.18s ease;
+}
+
+.ds-mode-toggle button:hover {
+	color: var(--ds-text-muted);
+}
+
+.ds-mode-toggle button[aria-pressed="true"] {
+	border-color: color-mix(in srgb, var(--ds-accent) 28%, transparent);
+	color: var(--ds-accent);
+	background: color-mix(in srgb, var(--ds-accent) 12%, transparent);
+}
+
+/* 顶栏方形图标按钮 —— `.top-bar-action-button`：36×36 / 圆角 10 */
+.ds-top-bar-button {
+	display: grid;
+	place-items: center;
+	width: 36px;
+	height: 36px;
+	border: 1px solid color-mix(in srgb, var(--ds-border) 42%, transparent);
+	border-radius: 10px;
+	color: var(--ds-text-muted);
+	background: color-mix(in srgb, var(--ds-field) 55%, transparent);
+	transition:
+		border-color 0.18s ease,
+		background-color 0.18s ease,
+		color 0.18s ease;
+}
+
+.ds-top-bar-button:hover {
+	border-color: color-mix(in srgb, var(--ds-border) 72%, transparent);
+	background: color-mix(in srgb, var(--ds-field) 82%, transparent);
+	color: var(--ds-text);
+}
+
+/* ============================================================
+   视口区与会话根 —— `.director-shell-fullbleed`
+   ============================================================ */
+.ds-viewport-area {
+	position: relative;
+	min-height: 0;
+	overflow: hidden;
+	background: var(--ds-field);
+}
+
+/* ============================================================
+   左右侧栏 —— `.left-sidebar` / `.right-sidebar`
+   上游是**贴边不透明列**（不是悬浮卡片），只有 24% 的 1px 描边。
+   ============================================================ */
+.ds-sidebar {
+	position: absolute;
+	top: 0;
+	bottom: 0;
+	z-index: 25;
+	display: flex;
+	flex-direction: column;
+	min-height: 0;
+	background: var(--ds-panel);
+}
+
+.ds-sidebar-left {
+	left: 0;
+	width: var(--ds-left-width);
+	border-right: 1px solid color-mix(in srgb, var(--ds-border) 24%, transparent);
+}
+
+.ds-sidebar-right {
+	right: 0;
+	width: var(--ds-right-width);
+	overflow-x: hidden;
+	border-left: 1px solid color-mix(in srgb, var(--ds-border) 24%, transparent);
+}
+
+/* 时间轴打开时侧栏让位（上游 `--director-timeline-height`）。 */
+.director-stage.is-timeline-open .ds-sidebar {
+	bottom: var(--ds-timeline-height);
+}
+
+/* ============================================================
+   右侧属性面板 —— `.right-inspector`
+   平铺、`padding:20px`、无圆角无阴影。
+   ============================================================ */
+.ds-inspector {
+	position: relative;
+	display: flex;
+	flex-direction: column;
+	height: 100%;
+	min-height: 0;
+	padding: 20px 0 0;
+	gap: 0;
+	background: var(--ds-panel);
+}
+
+.ds-inspector-header {
+	display: flex;
+	align-items: center;
+	min-height: 22px;
+	flex-shrink: 0;
+	padding: 0 20px;
+}
+
+.ds-inspector-title {
+	margin: 0;
+	font-size: 16px;
+	font-weight: 600;
+	line-height: 22px;
+	color: var(--ds-text);
+}
+
+/* 面板页签 —— `.right-inspector-tabs`：整宽 40px 高，激活态 28×3 下划线 */
+.ds-inspector-tabs {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	align-self: stretch;
+	width: calc(100% + 40px);
+	height: 40px;
+	margin: 0 -20px 25px;
+	padding: 0;
+	border-bottom: 1px solid color-mix(in srgb, var(--ds-border) 24%, transparent);
+	background: transparent;
+}
+
+.ds-inspector-content .ds-inspector-tabs button {
+	position: relative;
+	display: grid;
+	place-items: center;
+	width: 100%;
+	height: 40px;
+	border: 0;
+	border-radius: 0;
+	padding: 0;
+	color: var(--ds-text-dim);
+	background: transparent;
+	font-size: 12px;
+	font-weight: 600;
+	line-height: 17px;
+	white-space: nowrap;
+}
+
+.ds-inspector-content .ds-inspector-tabs button:hover {
+	color: var(--ds-text);
+	background: transparent;
+}
+
+.ds-inspector-content .ds-inspector-tabs button[aria-pressed="true"] {
+	color: var(--ds-accent);
+	background: transparent;
+}
+
+.ds-inspector-tabs button[aria-pressed="true"]::after {
+	position: absolute;
+	left: 50%;
+	bottom: 0;
+	width: 28px;
+	height: 3px;
+	background: var(--ds-accent);
+	content: "";
+	transform: translateX(-50%);
+}
+
+/* 内容区 —— `.right-inspector-content`：260px 宽、gap 20、顶部 25px */
+.ds-inspector-content {
+	width: 100%;
+	max-width: 100%;
+	margin-top: 10px;
+	padding: 0 20px 20px;
+	min-height: 0;
+	/* 唯一滚动区包含页签，保留完整侧栏宽度；负边距仅占用本层 padding。 */
+	overflow-y: auto;
+	overflow-x: hidden;
+	scrollbar-width: thin;
+}
+
+.ds-inspector-content:not(:has(.ds-inspector-tabs)) {
+	margin-top: 25px;
+}
+
+.ds-inspector-content.is-no-tabs {
+	margin-top: 20px;
+}
+
+/* 面板内的分区标题 —— `.panel-card h3 / h4` */
+.ds-inspector-content h4,
+.ds-panel h4 {
+	margin: 0;
+	font-size: 13px;
+	font-weight: 600;
+	color: var(--ds-text-muted);
+}
+
+.ds-inspector-content h3,
+.ds-panel h3 {
+	margin: 0;
+	font-size: 14px;
+	font-weight: 600;
+	line-height: 20px;
+	color: var(--ds-text);
+}
+
+/* ============================================================
+   面板内的统一元素样式 —— 对齐 `.panel-card` 的级联规则
+   上游是「面板里所有 input/select/textarea 长这样」，
+   这样每个面板不必各自写一遍，也不会互相漂移。
+   ============================================================ */
+.ds-inspector-content
+	:where(input:not([type="range"]):not([type="checkbox"]):not([type="color"]), select, textarea),
+.ds-panel
+	:where(input:not([type="range"]):not([type="checkbox"]):not([type="color"]), select, textarea) {
+	width: 100%;
+	min-width: 0;
+	min-height: 45px;
+	padding: 10px 12px;
+	border: 1px solid color-mix(in srgb, var(--ds-border) 45%, transparent);
+	border-radius: 12px;
+	background: color-mix(in srgb, var(--ds-field) 92%, transparent);
+	color: var(--ds-text);
+	font-size: 12px;
+	transition:
+		border-color 0.18s ease,
+		background-color 0.18s ease,
+		box-shadow 0.18s ease;
+}
+
+.ds-inspector-content input[type="number"],
+.ds-panel input[type="number"] {
+	min-height: 40px;
+}
+
+.ds-inspector-content input::placeholder,
+.ds-panel input::placeholder {
+	color: var(--ds-text-dim);
+}
+
+.ds-inspector-content input:focus,
+.ds-inspector-content select:focus,
+.ds-panel input:focus,
+.ds-panel select:focus {
+	outline: none;
+	border-color: color-mix(in srgb, var(--ds-accent) 72%, transparent);
+	box-shadow: 0 0 0 1px color-mix(in srgb, var(--ds-accent) 45%, transparent);
+}
+
+/* 面板内的按钮 —— `.panel-card button`：圆角 12、描边、surface 底 */
+.ds-inspector-content button,
+.ds-panel button {
+	border: 1px solid color-mix(in srgb, var(--ds-border) 42%, transparent);
+	border-radius: 12px;
+	padding: 10px 12px;
+	color: var(--ds-text);
+	background: color-mix(in srgb, var(--ds-field) 55%, transparent);
+	transition:
+		border-color 0.18s ease,
+		background-color 0.18s ease,
+		color 0.18s ease,
+		transform 0.18s ease;
+}
+
+.ds-inspector-content button:hover,
+.ds-panel button:hover {
+	border-color: color-mix(in srgb, var(--ds-accent) 35%, transparent);
+	background: color-mix(in srgb, var(--ds-field) 88%, transparent);
+}
+
+.ds-inspector-content button:active,
+.ds-panel button:active {
+	transform: translateY(1px);
+}
+
+/* 滑杆 —— `.inspector-range`：轨道 6px、滑块 14px 主色 */
+.ds-inspector-content input[type="range"],
+.ds-panel input[type="range"] {
+	width: 100%;
+	height: 16px;
+	appearance: none;
+	background: transparent;
+}
+
+.ds-inspector-content input[type="range"]::-webkit-slider-runnable-track,
+.ds-panel input[type="range"]::-webkit-slider-runnable-track {
+	height: 6px;
+	border-radius: 20px;
+	background: color-mix(in srgb, var(--ds-border) 72%, transparent);
+}
+
+.ds-inspector-content input[type="range"]::-webkit-slider-thumb,
+.ds-panel input[type="range"]::-webkit-slider-thumb {
+	width: 14px;
+	height: 14px;
+	margin-top: -4px;
+	appearance: none;
+	border: 0;
+	border-radius: 999px;
+	background: var(--ds-accent);
+}
+
+.ds-inspector-content input[type="range"]::-moz-range-track,
+.ds-panel input[type="range"]::-moz-range-track {
+	height: 6px;
+	border: 0;
+	border-radius: 20px;
+	background: color-mix(in srgb, var(--ds-border) 72%, transparent);
+}
+
+.ds-inspector-content input[type="range"]::-moz-range-thumb,
+.ds-panel input[type="range"]::-moz-range-thumb {
+	width: 14px;
+	height: 14px;
+	border: 0;
+	border-radius: 999px;
+	background: var(--ds-accent);
+}
+
+/* 面板里的标签：标题与数值一行，控件下一行（上游 `label { display:grid; gap:8px }`） */
+.ds-inspector-content label,
+.ds-panel label {
+	display: grid;
+	gap: 8px;
+	margin: 0;
+	color: var(--ds-text-muted);
+	font-size: 13px;
+	line-height: 1.5;
+}
+
+.ds-inspector-content label > span,
+.ds-panel label > span {
+	min-width: 0;
+}
+
+/* 开关统一使用上游的16px方框，颜色跟随主题令牌。 */
+.ds-toggle-row {
+	display: flex;
+	align-items: center;
+	justify-content: flex-start;
+	gap: 8px;
+	font-size: 12px;
+	line-height: 17px;
+	color: var(--ds-text-muted);
+}
+
+.ds-inspector-content .ds-toggle-row button {
+	display: grid;
+	place-items: center;
+	width: 16px;
+	height: 16px;
+	flex: 0 0 16px;
+	border: 1px solid var(--ds-border);
+	border-radius: 4px;
+	padding: 0;
+	background: var(--ds-field);
+}
+
+.ds-inspector-content .ds-toggle-row button[aria-checked="true"] {
+	border-color: var(--ds-accent);
+	background: var(--ds-accent);
+	color: var(--primary-foreground);
+}
+
+.ds-scene-switches {
+	display: grid;
+	grid-template-columns: repeat(3, minmax(0, 1fr));
+	gap: 16px 8px;
+}
+
+.ds-range-group,
+.ds-axis-group,
+.ds-color-group {
+	display: grid;
+	gap: 8px;
+	min-width: 0;
+	font-size: 12px;
+	color: var(--ds-text-muted);
+}
+
+.ds-range-row {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) 80px;
+	align-items: center;
+	gap: 10px;
+}
+
+.ds-axis-row {
+	display: grid;
+	grid-template-columns: repeat(3, minmax(0, 1fr));
+	gap: 10px;
+}
+
+.ds-axis-field {
+	display: flex;
+	min-width: 0;
+	background: var(--ds-field);
+	border-radius: 8px;
+}
+
+.ds-inspector-content .ds-axis-field button {
+	flex: 0 0 23px;
+	border: 0;
+	padding: 0;
+	background: transparent;
+	color: var(--ds-text-muted);
+	cursor: ew-resize;
+	touch-action: none;
+}
+
+.ds-inspector-content .ds-range-row input[type="number"],
+.ds-inspector-content .ds-axis-field input[type="number"] {
+	height: 34px;
+	min-height: 34px;
+	padding: 0 5px;
+	border-radius: 8px;
+	text-align: center;
+	font-variant-numeric: tabular-nums;
+	appearance: textfield;
+}
+
+.ds-inspector-content input[type="number"]::-webkit-inner-spin-button,
+.ds-inspector-content input[type="number"]::-webkit-outer-spin-button {
+	appearance: none;
+	margin: 0;
+}
+
+.ds-color-row {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+}
+
+.ds-color-row input[type="color"] {
+	flex: 0 0 40px;
+	height: 34px;
+}
+
+/* 预设网格 —— `.preset-grid`：4 列 × 57px，按钮 57×34 */
+.ds-preset-grid {
+	display: grid;
+	grid-template-columns: repeat(4, minmax(0, 1fr));
+	column-gap: 10px;
+	row-gap: 8px;
+}
+
+.ds-preset-grid button {
+	width: 100%;
+	height: 34px;
+	padding: 0;
+	border-radius: 8px;
+	font-size: 12px;
+}
+
+.ds-preset-grid button.is-active,
+.ds-preset-grid button[aria-pressed="true"] {
+	border-color: color-mix(in srgb, var(--ds-accent) 28%, transparent);
+	color: var(--ds-accent);
+	background: color-mix(in srgb, var(--ds-accent) 12%, transparent);
+}
+
+/* ============================================================
+   左侧对象树 —— `.object-tree-panel`
+   ============================================================ */
+.ds-object-tree {
+	display: flex;
+	flex-direction: column;
+	height: 100%;
+	min-height: 0;
+	gap: 25px;
+	padding: 20px;
+	background: var(--ds-panel);
+}
+
+.ds-object-search {
+	position: relative;
+	flex: 0 0 auto;
+}
+
+.ds-object-search > svg {
+	position: absolute;
+	left: 14px;
+	top: 12px;
+	width: 16px;
+	height: 16px;
+	color: var(--ds-text-dim);
+	pointer-events: none;
+}
+
+.ds-object-search input {
+	width: var(--ds-left-content-width);
+	height: 40px;
+	min-height: 0;
+	border: 0;
+	border-radius: 8px;
+	padding: 0 12px 0 38px;
+	background: var(--ds-field);
+	color: var(--ds-text);
+	font-size: 12px;
+	font-weight: 600;
+	line-height: 17px;
+}
+
+.ds-object-search input::placeholder {
+	color: var(--ds-text-dim);
+}
+
+.ds-object-search input:focus {
+	outline: none;
+	box-shadow: 0 0 0 1px color-mix(in srgb, var(--ds-accent) 45%, transparent);
+}
+
+.ds-object-scroll {
+	flex: 1 1 auto;
+	min-height: 0;
+	margin: 0 -20px;
+	overflow-x: hidden;
+	overflow-y: auto;
+	scrollbar-width: thin;
+	scrollbar-color: var(--ds-border) transparent;
+}
+
+.ds-object-groups {
+	display: grid;
+	gap: 20px;
+	min-width: 0;
+}
+
+.ds-object-group {
+	display: grid;
+	gap: 4px;
+	min-width: 0;
+}
+
+.ds-object-group h3 {
+	margin: 0 20px;
+	color: var(--ds-text-dim);
+	font-size: 12px;
+	font-weight: 600;
+	line-height: 17px;
+}
+
+.ds-object-list {
+	display: grid;
+	gap: 0;
+	min-width: 0;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.ds-object-row {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) repeat(3, 24px);
+	gap: 4px;
+	align-items: center;
+	min-height: 45px;
+	padding: 0 20px;
+}
+
+.ds-object-list > li,
+.ds-object-crowd-preview > li {
+	min-width: 0;
+}
+
+.ds-object-row:hover,
+.ds-object-row[data-selected="true"] {
+	background: var(--ds-field);
+}
+
+.ds-object-select,
+.ds-object-action {
+	display: flex;
+	align-items: center;
+	min-width: 0;
+	border: 0;
+	padding: 0;
+	background: transparent;
+}
+
+.ds-object-select {
+	gap: 10px;
+	min-height: 32px;
+	color: var(--ds-text);
+	font-size: 12px;
+	font-weight: 600;
+	line-height: 17px;
+	text-align: left;
+}
+
+.ds-object-select > svg {
+	flex: 0 0 16px;
+	width: 16px;
+	height: 16px;
+}
+
+.ds-object-select > span {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.ds-object-action {
+	justify-content: center;
+	width: 24px;
+	height: 28px;
+	color: var(--ds-text-dim);
+}
+
+.ds-object-action > svg {
+	width: 15px;
+	height: 15px;
+}
+
+.ds-object-action:hover,
+.ds-object-action:focus-visible {
+	color: var(--ds-text);
+}
+
+.ds-object-delete:hover,
+.ds-object-delete:focus-visible {
+	color: var(--destructive);
+}
+
+.ds-object-row button:focus-visible,
+.ds-object-crowd-preview button:focus-visible {
+	outline: 1px solid var(--ds-accent);
+	outline-offset: 1px;
+}
+
+/* ============================================================
+   视口工具条 —— `.viewport-toolbar`：底部居中胶囊、36×36 圆钮
+   ============================================================ */
+.ds-viewport-toolbar {
+	position: absolute;
+	left: 50%;
+	bottom: var(--ds-toolbar-bottom);
+	z-index: 10;
+	display: flex;
+	flex-wrap: nowrap;
+	align-items: center;
+	justify-content: center;
+	gap: 4px;
+	width: max-content;
+	max-width: calc(100% - 32px);
+	padding: 4px;
+	border: 1px solid color-mix(in srgb, var(--ds-border) 35%, transparent);
+	border-radius: 999px;
+	background: color-mix(in srgb, var(--ds-panel) 78%, transparent);
+	box-shadow: var(--ds-shadow-panel);
+	backdrop-filter: blur(32px);
+	transform: translateX(-50%);
+}
+
+.director-stage.is-timeline-open {
+	--ds-toolbar-bottom: calc(var(--ds-timeline-height) + 20px);
+}
+
+.ds-viewport-toolbar button {
+	position: relative;
+	display: grid;
+	place-items: center;
+	flex: 0 0 auto;
+	width: 36px;
+	height: 36px;
+	border: 0;
+	border-radius: 999px;
+	padding: 0;
+	color: var(--ds-text-muted);
+	background: transparent;
+}
+
+.ds-viewport-toolbar button:hover {
+	color: var(--ds-text);
+	background: color-mix(in srgb, var(--ds-text) 8%, transparent);
+}
+
+/* ============================================================
+   取景层 —— `.viewport-aspect-overlay` / `-frame-shell` / `-mask`
+   上游遮罩用 mask-composite 挖洞 + backdrop blur(22px)，我们按同一套做法补全：
+   洞的位置由组件量出画幅框偏移、写成 veil 的 padding（content-box 即那个洞）。
+   ============================================================ */
+.ds-aspect-overlay {
+	position: absolute;
+	inset: 0;
+	z-index: 1;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	pointer-events: none;
+}
+
+.ds-aspect-fit {
+	position: absolute;
+	top: 40px;
+	left: calc(var(--ds-left-width) + 40px);
+	right: calc(var(--ds-right-width) + 40px);
+	bottom: calc(var(--ds-toolbar-bottom) + var(--ds-toolbar-height) + 40px);
+}
+
+.is-sidebars-collapsed .ds-aspect-fit {
+	left: 40px;
+	right: 40px;
+}
+
+/* 遮罩：铺满视口做模糊+压暗，用两层遮罩相减把画幅挖空（content-box 那个洞就是画幅）。
+   padding 由组件按画幅框实测偏移写入，所以洞的位置永远跟框一致。 */
+.ds-aspect-veil {
+	position: absolute;
+	inset: 0;
+	background: color-mix(in srgb, var(--ds-backdrop) 42%, transparent);
+	backdrop-filter: blur(22px);
+	-webkit-backdrop-filter: blur(22px);
+	mask-image: linear-gradient(#000, #000), linear-gradient(#000, #000);
+	-webkit-mask-image: linear-gradient(#000, #000), linear-gradient(#000, #000);
+	mask-clip: content-box, border-box;
+	-webkit-mask-clip: content-box, border-box;
+	mask-composite: exclude;
+	-webkit-mask-composite: xor;
+}
+
+.ds-aspect-frame {
+	position: absolute;
+	border: 1px solid color-mix(in srgb, var(--ds-text) 20%, transparent);
+	border-radius: 22px;
+	box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ds-text) 4%, transparent);
+}
+
+/* 不支持遮罩相减的浏览器：veil 不生效，退回「框外大扩散压暗」。 */
+@supports not ((mask-composite: exclude) or (-webkit-mask-composite: xor)) {
+	.ds-aspect-frame {
+		box-shadow:
+			inset 0 0 0 1px color-mix(in srgb, var(--ds-text) 4%, transparent),
+			0 0 0 100vmax color-mix(in srgb, var(--ds-backdrop) 55%, transparent);
+	}
+}
+
+.ds-aspect-guide {
+	position: absolute;
+	border-style: dashed;
+	border-color: color-mix(in srgb, var(--ds-text) 22%, transparent);
+}
+
+.ds-aspect-guide-v {
+	top: 0;
+	bottom: 0;
+	border-width: 0 0 0 1px;
+}
+
+.ds-aspect-guide-h {
+	left: 0;
+	right: 0;
+	border-width: 1px 0 0;
+}
+
+/* 时间轴列表列头 —— `.timeline-list-heading` */
+.ds-timeline-heading {
+	border-bottom: 1px solid color-mix(in srgb, var(--ds-border) 30%, transparent);
+	padding: 0 2px 6px;
+	color: var(--ds-text-muted);
+	font-size: 11px;
+	font-weight: 600;
+	letter-spacing: 0.04em;
+}
+
+/* 模型库分类页签 —— `.model-library-tabs` / `.model-library-tab` */
+.ds-model-library-tabs {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	align-items: end;
+	height: 40px;
+	border-bottom: 1px solid color-mix(in srgb, var(--ds-border) 24%, transparent);
+}
+
+.ds-model-library-tab {
+	position: relative;
+	height: 40px;
+	border: 0;
+	padding: 0;
+	color: var(--ds-text-dim);
+	background: transparent;
+	font-size: 12px;
+	font-weight: 600;
+	line-height: 17px;
+}
+
+.ds-model-library-tab:hover,
+.ds-model-library-tab.is-active {
+	color: var(--ds-accent);
+}
+
+.ds-model-library-tab.is-active::after {
+	content: "";
+	position: absolute;
+	left: 50%;
+	bottom: 0;
+	width: 28px;
+	height: 3px;
+	border-radius: 0;
+	background: var(--ds-accent);
+	transform: translate(-50%);
+}
+
+/* 上游只有「我的模型」一列；我们多一类「素材库模型」，页签按数量分列。 */
+.ds-model-library-tabs[data-count="2"] {
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+/* 群众成员预览 —— 上游 `.object-crowd-preview-list`，缩进挂在群众行下面 */
+.ds-object-crowd-preview {
+	display: grid;
+	gap: 2px;
+	margin: 0 0 4px;
+	min-width: 0;
+	padding: 0 20px 0 40px;
+	list-style: none;
+}
+
+.ds-object-crowd-preview button {
+	display: block;
+	width: 100%;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	border: 0;
+	border-radius: 6px;
+	padding: 3px 8px;
+	color: var(--ds-text-dim);
+	background: transparent;
+	font-size: 11px;
+	line-height: 16px;
+	text-align: left;
+}
+
+.ds-object-crowd-preview button:hover,
+.ds-object-crowd-preview button[aria-pressed="true"] {
+	color: var(--ds-text);
+	background: color-mix(in srgb, var(--ds-text) 6%, transparent);
+}
+
+.ds-viewport-toolbar button[aria-pressed="true"],
+.ds-viewport-toolbar button.is-active {
+	color: var(--ds-accent);
+	background: color-mix(in srgb, var(--ds-accent) 16%, transparent);
+	box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ds-accent) 28%, transparent);
+}
+
+/* 画幅这类文字按钮：不受上面 36×36 圆形约束。 */
+.ds-viewport-toolbar button.ds-toolbar-text {
+	display: block;
+	width: auto;
+	height: auto;
+	border-radius: 999px;
+	padding: 6px 9px;
+}
+
+/* 悬停/聚焦时浮出的中文标签 —— `.viewport-toolbar-label` */
+.ds-toolbar-label {
+	position: absolute;
+	left: 50%;
+	bottom: calc(100% + 10px);
+	z-index: 20;
+	width: max-content;
+	max-width: 160px;
+	padding: 8px 14px;
+	border: 1px solid color-mix(in srgb, var(--ds-border) 35%, transparent);
+	border-radius: 999px;
+	color: var(--ds-text);
+	font-size: 12px;
+	line-height: 17px;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	background: color-mix(in srgb, var(--ds-panel) 96%, transparent);
+	box-shadow: var(--ds-shadow-panel);
+	opacity: 0;
+	visibility: hidden;
+	pointer-events: none;
+	transform: translate(-50%, 6px);
+	transition:
+		opacity 0.16s ease,
+		visibility 0.16s ease,
+		transform 0.16s ease;
+}
+
+.ds-viewport-toolbar button:hover .ds-toolbar-label,
+.ds-viewport-toolbar button:focus-visible .ds-toolbar-label {
+	opacity: 1;
+	visibility: visible;
+	transform: translate(-50%, 0);
+}
+
+/* 工具条下拉 —— `.viewport-toolbar-menu` */
+.ds-toolbar-menu {
+	position: absolute;
+	bottom: calc(100% + 8px);
+	left: 50%;
+	z-index: 30;
+	display: grid;
+	min-width: 116px;
+	padding: 4px;
+	border: 1px solid color-mix(in srgb, var(--ds-border) 35%, transparent);
+	border-radius: 12px;
+	background: color-mix(in srgb, var(--ds-panel) 96%, transparent);
+	box-shadow: var(--ds-shadow-panel);
+	transform: translateX(-50%);
+}
+
+.ds-viewport-toolbar .ds-toolbar-menu button {
+	display: block;
+	width: 100%;
+	height: auto;
+	border: 0;
+	border-radius: 8px;
+	padding: 7px 12px;
+	color: var(--ds-text-muted);
+	background: transparent;
+	font-size: 12px;
+	line-height: 17px;
+	text-align: left;
+	white-space: nowrap;
+}
+
+.ds-viewport-toolbar .ds-toolbar-menu button:hover,
+.ds-viewport-toolbar .ds-toolbar-menu button:focus-visible {
+	color: var(--ds-text);
+	background: color-mix(in srgb, var(--ds-text) 5%, transparent);
+}
+
+.ds-viewport-toolbar .ds-toolbar-menu button.is-selected {
+	color: var(--ds-accent);
+	background: transparent;
+}
+
+/* ============================================================
+   时间轴 —— `.timeline-panel`
+   ============================================================ */
+.ds-timeline {
+	position: absolute;
+	inset: auto 0 0;
+	z-index: 40;
+	display: flex;
+	flex-direction: column;
+	height: var(--ds-timeline-height);
+	min-width: 0;
+	color: var(--ds-text);
+	background: var(--ds-panel);
+	border-top: 1px solid color-mix(in srgb, var(--ds-border) 42%, transparent);
+	box-shadow: 0 -14px 40px color-mix(in srgb, var(--foreground) 16%, transparent);
+	overscroll-behavior: contain;
+	user-select: none;
+}
+
+/* 拖高手柄 —— `.timeline-resize-handle`：压在顶边之上 4px，9px 命中区 */
+.ds-timeline-resize {
+	position: absolute;
+	z-index: 2;
+	top: -4px;
+	right: 0;
+	left: 0;
+	height: 9px;
+	cursor: ns-resize;
+	touch-action: none;
+	background: transparent;
+	border: 0;
+}
+
+.ds-timeline-resize::after {
+	position: absolute;
+	top: 4px;
+	right: 0;
+	left: 0;
+	height: 1px;
+	background: transparent;
+	content: "";
+	transition: background-color 0.14s ease;
+}
+
+.ds-timeline-resize:hover::after,
+.ds-timeline-resize:active::after {
+	background: color-mix(in srgb, var(--ds-accent) 58%, transparent);
+}
+
+/* 时间轴工具条 —— `.timeline-toolbar`：38px 高 */
+.ds-timeline-toolbar {
+	flex: 0 0 38px;
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	padding: 0 10px;
+	border-bottom: 1px solid color-mix(in srgb, var(--ds-border) 30%, transparent);
+}
+
+.ds-timeline-layout {
+	display: flex;
+	flex-direction: column;
+	height: 100%;
+	min-height: 0;
+	--ds-track-label-width: 250px;
+}
+.ds-timeline-toolbar button,
+.ds-timeline-object-label button,
+.ds-timeline-property button {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	flex-shrink: 0;
+	width: 28px;
+	height: 28px;
+	border-radius: 5px;
+	color: var(--ds-text-muted);
+	background: transparent;
+}
+.ds-timeline-toolbar button:hover,
+.ds-timeline-object-label button:hover,
+.ds-timeline-property button:hover {
+	background: var(--ds-field);
+	color: var(--ds-text);
+}
+.ds-timeline-toolbar button[aria-checked="true"] {
+	color: var(--ds-accent);
+	background: color-mix(in srgb, var(--ds-accent) 12%, transparent);
+}
+.ds-timeline button:disabled {
+	opacity: 0.35;
+}
+.ds-timeline-time-fields {
+	display: flex;
+	align-items: center;
+	height: 28px;
+	background: var(--ds-field);
+	border-radius: 5px;
+	font-size: 11px;
+}
+.ds-timeline-time-fields input {
+	width: 50px;
+	height: 28px;
+	min-width: 0;
+	padding: 0 4px;
+	text-align: center;
+	background: transparent;
+	border: 0;
+	color: var(--ds-text);
+	font-variant-numeric: tabular-nums;
+	appearance: textfield;
+}
+.ds-timeline-time-fields input:first-child {
+	color: var(--ds-accent);
+}
+.ds-timeline-time-fields input::-webkit-inner-spin-button {
+	appearance: none;
+}
+.ds-timeline-time-fields span {
+	padding: 0 10px;
+	color: var(--ds-text-muted);
+}
+.ds-timeline-fps {
+	margin-left: auto;
+	color: var(--ds-text-muted);
+	font-size: 11px;
+}
+.ds-timeline-toolbar .ds-timeline-export {
+	width: auto;
+	padding: 0 10px;
+	margin-left: 10px;
+	background: var(--ds-accent);
+	color: var(--primary-foreground);
+	font-size: 11px;
+}
+.ds-timeline-scroll {
+	position: relative;
+	flex: 1;
+	min-height: 0;
+	overflow: auto;
+}
+.ds-timeline-ruler-row,
+.ds-timeline-object-row,
+.ds-timeline-track-row {
+	display: grid;
+	grid-template-columns: var(--ds-track-label-width) minmax(0, 1fr);
+}
+.ds-timeline-ruler-row {
+	position: sticky;
+	top: 0;
+	height: 32px;
+	z-index: 3;
+	background: var(--ds-panel);
+	border-bottom: 1px solid var(--ds-border);
+}
+.ds-timeline-heading {
+	display: flex;
+	align-items: center;
+	margin: 0;
+	padding: 0 14px;
+	font-size: 11px;
+	color: var(--ds-text-muted);
+	border-right: 1px solid var(--ds-border);
+}
+.ds-timeline-ruler {
+	position: relative;
+	margin-right: 8px;
+	font-size: 10px;
+	color: var(--ds-text-muted);
+	background-image: repeating-linear-gradient(to right, var(--ds-border) 0 1px, transparent 1px 1%);
+	background-size: 100% 5px;
+	background-repeat: no-repeat;
+	background-position: bottom;
+}
+.ds-timeline-ruler span {
+	position: absolute;
+	top: 4px;
+	transform: translateX(-50%);
+}
+.ds-timeline-ruler span:first-child {
+	transform: none;
+}
+.ds-timeline-ruler span:nth-child(11) {
+	transform: translateX(-100%);
+}
+.ds-timeline-ruler input {
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+	margin: 0;
+	opacity: 0;
+	cursor: ew-resize;
+}
+.ds-timeline-object-row,
+.ds-timeline-track-row {
+	height: 28px;
+	border-bottom: 1px solid color-mix(in srgb, var(--ds-border) 40%, transparent);
+}
+.ds-timeline-object-row.is-selected {
+	background: color-mix(in srgb, var(--ds-accent) 12%, transparent);
+}
+.ds-timeline-object-label {
+	display: flex;
+	align-items: center;
+	min-width: 0;
+	padding-left: 6px;
+	border-right: 1px solid var(--ds-border);
+}
+.ds-timeline-object-label button:last-child {
+	flex: 1;
+	justify-content: flex-start;
+	gap: 8px;
+	min-width: 0;
+	font-size: 11px;
+}
+.ds-timeline-object-label span {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.ds-timeline-property {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	min-width: 0;
+	padding-left: 42px;
+	border-right: 1px solid var(--ds-border);
+	font-size: 11px;
+}
+.ds-timeline-property button {
+	width: 24px;
+	height: 24px;
+}
+.ds-timeline-key-count {
+	margin-left: auto;
+	color: var(--ds-text-muted);
+}
+.ds-timeline-lane {
+	position: relative;
+	margin-right: 8px;
+	overflow: hidden;
+}
+.ds-timeline-keyframe {
+	position: absolute;
+	top: 9px;
+	width: 9px;
+	height: 9px;
+	transform: translateX(-50%) rotate(45deg);
+	background: var(--ds-accent);
+	border: 1px solid var(--ds-text);
+}
+.ds-timeline-playhead-layer {
+	position: absolute;
+	top: 32px;
+	bottom: 0;
+	left: var(--ds-track-label-width);
+	right: 8px;
+	pointer-events: none;
+	z-index: 2;
+}
+.ds-timeline-playhead {
+	position: absolute;
+	top: 0;
+	bottom: 0;
+	width: 3px;
+	background: var(--ds-text);
+	transform: translateX(-50%);
+}
+.ds-timeline-hint {
+	margin: 12px 14px;
+	font-size: 11px;
+	color: var(--ds-text-muted);
+}
+.ds-axis-switcher-position {
+	position: absolute;
+	top: 20px;
+	right: calc(var(--ds-right-width) + 20px);
+	z-index: 10;
+}
+.is-sidebars-collapsed .ds-axis-switcher-position {
+	right: 20px;
+}
+.ds-axis-switcher {
+	position: relative;
+	width: 68px;
+	height: 68px;
+}
+.ds-axis-switcher button {
+	position: absolute;
+	width: 19px;
+	height: 19px;
+	padding: 0;
+	display: grid;
+	place-items: center;
+	border-radius: 50%;
+	font-size: 10px;
+	border: 1px solid var(--ds-border);
+	background: var(--ds-panel);
+	color: var(--ds-accent);
+}
+.ds-axis-switcher button[data-axis="x"] {
+	color: var(--destructive);
+}
+.ds-axis-switcher button[data-axis="y"] {
+	color: var(--success-foreground);
+}
+.ds-axis-switcher button:hover {
+	background: var(--ds-field);
+}
+.ds-axis-switcher button[data-direction="x1"] {
+	left: 49px;
+	top: 25px;
+}
+.ds-axis-switcher button[data-direction="x-1"] {
+	left: 0;
+	top: 25px;
+}
+.ds-axis-switcher button[data-direction="y1"] {
+	left: 25px;
+	top: 0;
+}
+.ds-axis-switcher button[data-direction="y-1"] {
+	left: 25px;
+	top: 49px;
+}
+.ds-axis-switcher button[data-direction="z1"] {
+	left: 25px;
+	top: 25px;
+}
+.ds-axis-switcher button[data-direction="z-1"] {
+	left: 4px;
+	top: 48px;
+}
+
+/* ============================================================
+   弹层（模型库 / 截图查看器）—— `.panel-card` 卡片观感
+   ============================================================ */
+.ds-dialog {
+	border: 1px solid color-mix(in srgb, var(--ds-border) 42%, transparent);
+	border-radius: 18px;
+	background: color-mix(in srgb, var(--ds-panel) 96%, transparent);
+	box-shadow: var(--ds-shadow-panel);
+}
+
+/* ============================================================
+   模型库浮层 —— `.model-library-panel` 及其卡片
+   尺寸全部照抄上游 CSS 实测值：500×360、标题栏 41、页签 40、
+   网格 repeat(6,66px) + gap 10/20 + padding 20。
+   ============================================================ */
+/*
+ * 添加群众阵列：从工具条往上弹，位置与模型库浮层同一套定位变量，
+ * 这样时间轴一拉高它会跟着往上让，不会盖住轨道。
+ */
+.ds-crowd-add-panel {
+	position: absolute;
+	left: 50%;
+	z-index: 46;
+	bottom: calc(var(--ds-toolbar-bottom) + var(--ds-toolbar-height) + 10px);
+	display: flex;
+	flex-direction: column;
+	width: 260px;
+	border: 1px solid color-mix(in srgb, var(--ds-border) 35%, transparent);
+	border-radius: 12px;
+	color: var(--ds-text);
+	background: color-mix(in srgb, var(--ds-panel) 96%, transparent);
+	box-shadow: var(--ds-shadow-panel);
+	transform: translateX(-50%);
+}
+
+.ds-crowd-add-header {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	height: 36px;
+	padding: 0 8px 0 12px;
+	border-bottom: 1px solid color-mix(in srgb, var(--ds-border) 30%, transparent);
+}
+
+.ds-crowd-add-title {
+	margin: 0;
+	font-size: 12px;
+	font-weight: 600;
+}
+
+.ds-crowd-add-close {
+	display: grid;
+	place-items: center;
+	width: 24px;
+	height: 24px;
+	border: 0;
+	border-radius: 6px;
+	color: var(--ds-text-dim);
+	background: transparent;
+	cursor: pointer;
+}
+
+.ds-crowd-add-close:hover,
+.ds-crowd-add-close:focus-visible {
+	color: var(--ds-text);
+	background: color-mix(in srgb, var(--ds-text) 10%, transparent);
+}
+
+.ds-crowd-add-body {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	padding: 12px;
+}
+
+.ds-crowd-add-footer {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	padding: 8px 12px 12px;
+}
+
+.ds-crowd-add-summary {
+	font-size: 11px;
+	color: var(--ds-text-dim);
+}
+
+.ds-crowd-add-confirm {
+	padding: 4px 12px;
+	border: 0;
+	border-radius: 6px;
+	font-size: 12px;
+	font-weight: 500;
+	color: var(--ds-field);
+	background: var(--primary);
+	cursor: pointer;
+}
+
+.ds-crowd-add-confirm:hover,
+.ds-crowd-add-confirm:focus-visible {
+	background: color-mix(in srgb, var(--primary) 85%, var(--ds-text));
+}
+
+.ds-model-library-anchor {
+	position: absolute;
+	left: 50%;
+	bottom: calc(var(--ds-toolbar-bottom) + var(--ds-toolbar-height) + 10px);
+	z-index: 45;
+	transform: translateX(-50%);
+}
+
+.ds-model-library-panel {
+	position: relative;
+	display: flex;
+	flex-direction: column;
+	width: min(500px, calc(100vw - 40px));
+	height: 360px;
+	max-height: calc(100dvh - var(--ds-toolbar-bottom) - var(--ds-toolbar-height) - 90px);
+	border: 1px solid color-mix(in srgb, var(--ds-border) 35%, transparent);
+	border-radius: 12px;
+	color: var(--ds-text);
+	background: color-mix(in srgb, var(--ds-panel) 90%, transparent);
+	box-shadow: var(--ds-shadow-panel);
+	overflow: hidden;
+	backdrop-filter: blur(32px);
+}
+
+.ds-capture-viewer {
+	position: absolute;
+	inset: 0;
+	z-index: 60;
+	display: flex;
+	flex-direction: column;
+	background: color-mix(in srgb, var(--ds-backdrop) 90%, transparent);
+	backdrop-filter: blur(4px);
+}
+
+.ds-capture-toolbar {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 16px;
+	flex-shrink: 0;
+	z-index: 1;
+}
+.ds-capture-title {
+	margin-right: auto;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font-size: 12px;
+	color: var(--ds-text-muted);
+}
+.ds-capture-zoom {
+	font-size: 12px;
+	color: var(--ds-text-muted);
+}
+.ds-capture-toolbar button {
+	display: grid;
+	place-items: center;
+	width: 40px;
+	height: 40px;
+	border: 1px solid var(--ds-border);
+	border-radius: 8px;
+	background: var(--ds-panel);
+	color: var(--ds-text);
+	flex-shrink: 0;
+}
+.ds-capture-toolbar button:hover {
+	background: var(--ds-field);
+}
+.ds-capture-image-scroll {
+	flex: 1;
+	min-height: 0;
+	overflow: auto;
+	padding: 8px 40px 40px;
+	display: grid;
+	place-items: center;
+}
+.ds-capture-image-stage {
+	width: min(1000px, 100%);
+	height: 100%;
+	min-height: 0;
+	display: grid;
+	place-items: center;
+}
+.ds-capture-image-stage img {
+	width: 100%;
+	height: 100%;
+	object-fit: contain;
+	border-radius: 8px;
+}
+.ds-capture-grid {
+	flex: 1;
+	min-height: 0;
+	overflow-y: auto;
+	padding: 20px;
+	display: grid;
+	grid-template-columns: repeat(3, minmax(0, 1fr));
+	gap: 20px;
+	align-content: start;
+}
+.ds-capture-grid figure {
+	min-width: 0;
+	margin: 0;
+}
+.ds-capture-grid figure > button {
+	width: 100%;
+	border: 1px solid var(--ds-border);
+	border-radius: 8px;
+	overflow: hidden;
+	background: var(--ds-field);
+}
+.ds-capture-grid img {
+	width: 100%;
+	height: 220px;
+	object-fit: contain;
+}
+.ds-capture-grid figcaption {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding-top: 8px;
+	color: var(--ds-text-muted);
+	font-size: 12px;
+}
+.ds-capture-grid figcaption span {
+	flex: 1;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.ds-capture-grid figcaption button {
+	border: 0;
+	background: transparent;
+	color: var(--ds-text-muted);
+}
+.ds-capture-grid figcaption button:hover {
+	color: var(--ds-accent);
+}
+
+.ds-model-library-header {
+	display: flex;
+	flex: 0 0 41px;
+	align-items: center;
+	justify-content: space-between;
+	padding: 0 12px 0 20px;
+}
+
+.ds-model-library-title {
+	margin: 0;
+	color: var(--ds-text);
+	font-size: 12px;
+	font-weight: 600;
+	line-height: 17px;
+}
+
+.ds-model-library-close {
+	flex: 0 0 auto;
+	display: grid;
+	place-items: center;
+	width: 28px;
+	height: 28px;
+	border: 0;
+	border-radius: 8px;
+	padding: 0;
+	color: var(--ds-text-dim);
+	background: transparent;
+	line-height: 0;
+}
+
+.ds-model-library-close:hover {
+	color: var(--ds-text);
+	background: color-mix(in srgb, var(--ds-text) 8%, transparent);
+}
+
+/* 卡片网格：6 列 66px，行距 20，内边距 20 */
+.ds-model-library-grid {
+	display: grid;
+	grid-template-columns: repeat(6, 66px);
+	grid-auto-rows: max-content;
+	flex: 1;
+	align-content: start;
+	gap: 20px 10px;
+	min-height: 0;
+	padding: 20px;
+	overflow-x: hidden;
+	overflow-y: auto;
+}
+
+.ds-model-library-card-wrap {
+	position: relative;
+	width: 66px;
+}
+
+.ds-model-library-card {
+	display: grid;
+	align-content: start;
+	gap: 8px;
+	min-width: 0;
+	width: 66px;
+	border: 0;
+	padding: 0;
+	color: var(--ds-text-dim);
+	background: transparent;
+	font-size: 12px;
+	font-weight: 400;
+	line-height: 17px;
+	text-align: center;
+}
+
+.ds-model-library-card:hover,
+.ds-model-library-card:focus-visible {
+	outline: none;
+	color: var(--ds-text);
+}
+
+.ds-model-library-thumb {
+	position: relative;
+	display: grid;
+	place-items: center;
+	overflow: hidden;
+	width: 66px;
+	height: 66px;
+	border: 0;
+	border-radius: 12px;
+	color: var(--ds-text-dim);
+	background: var(--ds-field);
+}
+
+.ds-model-library-card:hover .ds-model-library-thumb,
+.ds-model-library-card:focus-visible .ds-model-library-thumb {
+	background: color-mix(in srgb, var(--ds-text) 10%, var(--ds-field));
+}
+
+.ds-model-library-thumb-image {
+	display: block;
+	width: 100%;
+	height: 100%;
+	object-fit: cover;
+}
+
+.ds-model-library-name {
+	display: block;
+	width: 66px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+/* 悬浮删除：20×20 圆形压在缩略图右上角 */
+.ds-model-library-card-delete {
+	position: absolute;
+	top: 4px;
+	right: 4px;
+	display: grid;
+	place-items: center;
+	width: 20px;
+	height: 20px;
+	border: 0;
+	border-radius: 999px;
+	padding: 0;
+	color: color-mix(in srgb, var(--ds-field) 78%, transparent);
+	background: color-mix(in srgb, var(--ds-text) 52%, transparent);
+	opacity: 0;
+	pointer-events: none;
+	transition:
+		opacity 0.16s ease,
+		background 0.16s ease,
+		color 0.16s ease;
+}
+
+.ds-model-library-card-wrap:hover .ds-model-library-card-delete,
+.ds-model-library-card-wrap:focus-within .ds-model-library-card-delete {
+	opacity: 1;
+	pointer-events: auto;
+}
+
+.ds-model-library-card-delete:hover,
+.ds-model-library-card-delete:focus-visible {
+	color: var(--ds-field);
+	background: color-mix(in srgb, var(--ds-text) 72%, transparent);
+}
+
+/* 素材缺失：缩略图角落一个小红点，别让用户以为模型是好的 */
+.ds-model-library-missing-dot {
+	position: absolute;
+	right: 5px;
+	bottom: 5px;
+	width: 6px;
+	height: 6px;
+	border-radius: 999px;
+	background: var(--destructive);
+}
+
+/* 缩略图：真渲染出模型预览就铺满 66px 格子，否则保留图标 */
+.ds-model-thumb-image {
+	display: block;
+	width: 100%;
+	height: 100%;
+	object-fit: contain;
+}
+
+/*
+ * 导入进度：上游 `asset-import-item` / `asset-import-status`。
+ * 大 FBX 解析要几秒，没有这条用户会以为点空了，反复点同一个文件。
+ */
+.ds-model-import-list {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	max-height: 88px;
+	margin: 0;
+	padding: 6px 12px;
+	overflow-y: auto;
+	list-style: none;
+	border-bottom: 1px solid color-mix(in srgb, var(--ds-border) 30%, transparent);
+}
+
+.ds-model-import-item {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	font-size: 11px;
+	color: var(--ds-text-dim);
+}
+
+.ds-model-import-name {
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+
+.ds-model-import-status {
+	flex: 0 0 auto;
+}
+
+.ds-model-import-item[data-status="error"] .ds-model-import-status {
+	color: var(--destructive);
+}
+
+/*
+ * 模型文件缺失区：换设备或清过缓存后就只剩元数据。
+ * 上游在这里给一段说明 + 「重新导入模型」按钮，说明文字是功能的一部分
+ * （讲清「只保存在原导入设备」和「重新导入后继承之前模型数据」），不能省。
+ */
+.ds-model-library-missing-section {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	padding: 10px 12px;
+	border-bottom: 1px solid color-mix(in srgb, var(--ds-border) 30%, transparent);
+	background: color-mix(in srgb, var(--destructive) 8%, transparent);
+}
+
+.ds-model-library-missing-title {
+	margin: 0;
+	font-size: 12px;
+	font-weight: 600;
+	color: var(--ds-text);
+}
+
+.ds-model-library-missing-note {
+	margin: 0;
+	font-size: 11px;
+	line-height: 1.5;
+	color: var(--ds-text-dim);
+}
+
+.ds-model-library-missing-list {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+}
+
+.ds-model-library-missing-row {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+}
+
+.ds-model-library-missing-name {
+	overflow: hidden;
+	font-size: 12px;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+	color: var(--ds-text);
+}
+
+.ds-model-library-missing-action {
+	flex: 0 0 auto;
+	padding: 3px 8px;
+	border: 1px solid color-mix(in srgb, var(--ds-border) 60%, transparent);
+	border-radius: 6px;
+	font-size: 11px;
+	color: var(--ds-text);
+	background: var(--ds-panel);
+	cursor: pointer;
+}
+
+.ds-model-library-missing-action:hover,
+.ds-model-library-missing-action:focus-visible {
+	background: color-mix(in srgb, var(--ds-text) 12%, transparent);
+}
+
+/* 空态：居中图标 + 文案 + 「本地导入」按钮 */
+.ds-model-library-empty-state {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: 12px;
+	min-height: 0;
+	padding: 20px;
+	color: var(--ds-text-dim);
+	font-size: 12px;
+	font-weight: 600;
+	line-height: 17px;
+}
+
+.ds-model-library-empty-icon {
+	display: grid;
+	place-items: center;
+	width: 24px;
+	height: 24px;
+	line-height: 0;
+}
+
+.ds-model-library-empty-action {
+	min-width: 88px;
+	height: 30px;
+	border: 0;
+	border-radius: 8px;
+	padding: 0 12px;
+	color: var(--ds-text);
+	background: var(--ds-field);
+	font-size: 12px;
+	line-height: 17px;
+}
+
+.ds-model-library-empty-action:hover {
+	background: color-mix(in srgb, var(--ds-text) 12%, var(--ds-field));
+}
+
+.ds-model-library-import-card {
+	color: var(--ds-text-muted);
+}
+
+.ds-model-library-import-card:hover,
+.ds-model-library-import-card:focus-visible {
+	color: var(--ds-text);
+}
+
+.ds-model-library-thumb-import {
+	border: 1px solid color-mix(in srgb, var(--ds-border) 30%, transparent);
+	color: var(--ds-text-muted);
+	background: transparent;
+}
+
+.ds-model-library-card:hover .ds-model-library-thumb-import,
+.ds-model-library-card:focus-visible .ds-model-library-thumb-import {
+	background: var(--ds-field);
+}
+
+.ds-control-section {
+	display: grid;
+	gap: 12px;
+}
+.ds-pose-content {
+	display: grid;
+	gap: 30px;
+}
+
+.ds-camera-panel {
+	display: grid;
+	gap: 0;
+}
+.ds-camera-controls {
+	display: grid;
+	gap: 20px;
+}
+.ds-camera-actions {
+	display: flex;
+	gap: 10px;
+	font-size: 12px;
+}
+.ds-camera-target {
+	color: var(--ds-text-muted);
+	font-size: 12px;
+}
+.ds-camera-target[open] summary {
+	margin-bottom: 10px;
+}
+
+/*
+ * 图形不可用提示：显卡被禁用 / WebGL 被关掉时顶在视口中央，
+ * 说清「为什么没有画面」和「要怎么办」，不要留一片空白让人以为卡死。
+ */
+.ds-graphics-error {
+	position: absolute;
+	top: 50%;
+	left: 50%;
+	transform: translate(-50%, -50%);
+	max-width: 320px;
+	padding: 16px 18px;
+	border: 1px solid color-mix(in srgb, var(--ds-border) 45%, transparent);
+	border-radius: 10px;
+	color: var(--ds-text-dim);
+	background: var(--ds-panel);
+	font-size: 12px;
+	line-height: 1.6;
+	text-align: center;
+}

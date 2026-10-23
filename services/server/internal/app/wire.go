@@ -37,6 +37,7 @@ import (
 	servicepromptlibrary "github.com/mediago-dev/mediago-drama/services/server/internal/service/promptlibrary"
 	servicepromptpack "github.com/mediago-dev/mediago-drama/services/server/internal/service/promptpack"
 	serviceprompttemplates "github.com/mediago-dev/mediago-drama/services/server/internal/service/prompttemplates"
+	serviceruntimeinstall "github.com/mediago-dev/mediago-drama/services/server/internal/service/runtimeinstall"
 	serviceselection "github.com/mediago-dev/mediago-drama/services/server/internal/service/selection"
 	servicesettings "github.com/mediago-dev/mediago-drama/services/server/internal/service/settings"
 	serviceskill "github.com/mediago-dev/mediago-drama/services/server/internal/service/skill"
@@ -142,6 +143,10 @@ func newAPIHandler(config Config) *apiHandler {
 		settingsRepos.APIKeys,
 		settingsRepos.AgentModelProfiles,
 		settingsRepos.AppSettings,
+	)
+	runtimeSettings := serviceruntimeinstall.NewService(
+		settingsRepos.AppSettings,
+		filepath.Join(workspaceState.Dir(), ".mediago-drama", "runtime"),
 	)
 	settings.SetJimengCLIPaths(config.JimengBinPath, config.JimengBinDir)
 	settings.SetLibTVCLIPaths(config.LibTVBinPath, config.LibTVBinDir)
@@ -381,6 +386,7 @@ func newAPIHandler(config Config) *apiHandler {
 		agentBridgeURL:    agentBridgeURL,
 		agentBridgeToken:  agentBridgeToken,
 		settings:          settings,
+		runtimeSettings:   runtimeSettings,
 		capability:        capabilityService,
 		billing:           billingService,
 		backendService:    backendService,

@@ -9,7 +9,9 @@
  * `Fv`（8 种素体的覆盖参数）；见 docs/dev/director-stage/PLAN.md「S0 规格提取」。
  */
 
-export type Vec3 = readonly [number, number, number];
+import type { Vec3 } from "./types";
+
+export type { Vec3 };
 
 /** 一种素体的全部比例参数（长度单位为米，Y 轴向上）。 */
 export interface BodyProportions {

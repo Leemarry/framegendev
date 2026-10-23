@@ -41,6 +41,7 @@ import {
 	workflowOutputPositions,
 	arrangeWorkflowSelection,
 	connectionToNewNode,
+	connectInsertedNode,
 	type PendingConnection,
 	type SelectionLayout,
 	pasteWorkflowNodes,
@@ -102,6 +103,7 @@ import {
 	type WorkflowEdge,
 } from "../../lib/workflow-schema-v4";
 import { inferEdgeDataType, validateConnection } from "../../lib/node-connection";
+import type { NodeDataType } from "../../lib/workflow-schema-v4";
 import { Button } from "@/shared/components/ui/button";
 import { cn } from "@/shared/lib/utils";
 
@@ -785,7 +787,8 @@ function WorkflowCanvasEditorInner({ workflow, onUpdate }: WorkflowCanvasEditorP
 	 *
 	 * - `nodeId`：覆盖已有节点的输出，而不是新建（替换素材走这条）；
 	 * - `connectFrom`：新建节点后把它接回来源端口（标记、截帧这类派生产物，官方都会连线）；
-	 * - `label`：新节点的显示名，缺省用素材文件名。
+	 * - `label`：新节点的显示名，缺省用素材文件名；
+	 * - `focus`：落位后把视图带过去。不带的调用方（批量导入）保持不动视野。
 	 */
 	const insertAssets = (
 		assets: MediaAsset[],
@@ -793,28 +796,51 @@ function WorkflowCanvasEditorInner({ workflow, onUpdate }: WorkflowCanvasEditorP
 		options: {
 			nodeId?: string;
 			outputOf?: string;
-			connectFrom?: { nodeId: string; handleId: string };
+			/** 接到来源节点的哪个输出端口；省略时按素材类型在能力表里挑。 */
+			connectFrom?: { nodeId: string; handleId?: string };
 			label?: string;
 			action?: string;
+			/** 落位后把画布视图移到新节点上。 */
+			focus?: boolean;
 		} = {},
-	) => {
+	): string[] => {
 		const { nodeId, connectFrom, label, action } = options;
 		let graph = graphRef.current;
 		const source = graph.nodes.find((node) => node.id === options.outputOf);
 		const positions = source
 			? workflowOutputPositions(source, graph.nodes, assets.length, measuredSizes())
 			: undefined;
+		const inserted: string[] = [];
 		for (const [index, asset] of assets.entries()) {
-			if (asset.kind === "text") continue;
 			const existing = nodeId ? graph.nodes.find((node) => node.id === nodeId) : undefined;
 			if (nodeId && !existing) continue;
+			// 素材类型 → 节点类型。以前是直接拼 `${kind}Node` 再对非文本素材放行，
+			// 于是模型（`model`）这类素材会拼出不存在的节点类型，`dataType` 还会落到 AUDIO，
+			// 造出来的节点画不出来 —— 现在按白名单映射，落不下去就明说。
+			const typeWhenNew =
+				asset.kind === "image"
+					? "imageNode"
+					: asset.kind === "video"
+						? "videoNode"
+						: asset.kind === "audio"
+							? "audioNode"
+							: null;
+			if (!existing && !typeWhenNew) {
+				// 静默 `continue` 会让「导出到画布」看起来什么都没发生，必须报出来。
+				toast.error("素材没能放上画布", {
+					description: `不支持的素材类型：${asset.kind}（${asset.filename}）`,
+				});
+				continue;
+			}
 			const node =
 				existing ??
 				makeNode(
-					`${asset.kind}Node`,
+					typeWhenNew!,
 					positions?.[index] ?? { x: position.x + index * 272, y: position.y },
 				);
 			const handle = node.data.handles.find((item) => item.type === "source");
+			const dataType: NodeDataType =
+				asset.kind === "image" ? "IMAGE" : asset.kind === "video" ? "VIDEO" : "AUDIO";
 			const next: WorkflowNode = {
 				...node,
 				data: {
@@ -826,11 +852,7 @@ function WorkflowCanvasEditorInner({ workflow, onUpdate }: WorkflowCanvasEditorP
 					},
 					outputs: {
 						...node.data.outputs,
-						[handle?.id ?? "output"]: {
-							dataType:
-								asset.kind === "image" ? "IMAGE" : asset.kind === "video" ? "VIDEO" : "AUDIO",
-							value: asset.url,
-						},
+						[handle?.id ?? "output"]: { dataType, value: asset.url },
 					},
 				},
 			};
@@ -842,15 +864,28 @@ function WorkflowCanvasEditorInner({ workflow, onUpdate }: WorkflowCanvasEditorP
 					: [...graph.nodes, next],
 			};
 			if (!existing && connectFrom) {
-				const edge = connectionToNewNode(
-					graph,
-					{ nodeId: connectFrom.nodeId, handleId: connectFrom.handleId, type: "source" },
-					next,
-				);
-				if (edge) graph = { ...graph, edges: [...graph.edges, edge] };
+				graph = connectInsertedNode(graph, {
+					fromNodeId: connectFrom.nodeId,
+					handleId: connectFrom.handleId,
+					target: next,
+				});
 			}
+			inserted.push(next.id);
 		}
 		applyGraph(graph, action ?? "导入素材");
+		// 新节点落在源节点右侧，往往不在当前视野里：不跟过去，用户看到的就是"没反应"。
+		// 用 `setCenter` 而不是 `fitView(nodes)`：此刻节点还没进 React Flow 的内部表，
+		// 按 id 找会落空，而落位坐标本来就是算好的绝对画布坐标。
+		if (options.focus && inserted.length > 0) {
+			const first = graph.nodes.find((node) => node.id === inserted[0]);
+			if (first) {
+				flowRef.current?.setCenter(first.position.x + 180, first.position.y + 130, {
+					zoom: 1,
+					duration: 300,
+				});
+			}
+		}
+		return inserted;
 	};
 	const uploadFiles = async (files: File[], position: { x: number; y: number }) => {
 		setUploading(true);
@@ -1175,7 +1210,7 @@ function WorkflowCanvasEditorInner({ workflow, onUpdate }: WorkflowCanvasEditorP
 					ref={uploadInput}
 					type="file"
 					className="hidden"
-					accept="image/*,video/*,audio/*"
+					accept="image/*,video/*,audio/*,.glb,.gltf,.fbx,.obj"
 					multiple
 					aria-label="上传画布素材"
 					onChange={(event) => {

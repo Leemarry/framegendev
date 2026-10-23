@@ -9,6 +9,9 @@
  * 分组定义；见 docs/dev/director-stage/PLAN.md「S0 规格提取」。
  */
 
+import { jointAngleLimit, type BodyTypeId } from "./body-types";
+import type { Range } from "./types";
+
 /** 一条姿势控制项：`关节.通道` -> 角度（度）。位移类通道单位是米。 */
 export type PoseControls = Readonly<Record<string, number>>;
 
@@ -364,7 +367,7 @@ export interface PoseControlGroup {
 	controls: readonly PoseControl[];
 }
 
-/** 角色面板「姿势」页：10 组、22 个通道，顺序即渲染顺序。 */
+/** 角色面板「姿势」页：11 组、25 个通道，顺序即渲染顺序。 */
 export const poseControlGroups: readonly PoseControlGroup[] = [
 	{
 		title: "身体",
@@ -430,6 +433,20 @@ export const poseControlGroups: readonly PoseControlGroup[] = [
 
 /** 位移通道：不参与角度夹紧，直接加到角色位置上。 */
 export const poseOffsetKey = "body.offsetY";
+
+/** 位移通道的滑杆范围（米）。上下各 1.5 米足够覆盖蹲、跪、躺下的重心变化。 */
+export const poseOffsetRange: Range = { min: -1.5, max: 1.5, step: 0.01 };
+
+/**
+ * 某个姿势通道的滑杆范围。
+ *
+ * 角度通道按素体的关节限位对称取值（小孩、二头身的活动范围更小），
+ * 位移通道用固定的米数范围 —— 两者混用会让滑杆量纲错乱。
+ */
+export const poseChannelRange = (key: string, bodyTypeId: BodyTypeId): Range =>
+	key === poseOffsetKey
+		? poseOffsetRange
+		: { min: -jointAngleLimit(bodyTypeId), max: jointAngleLimit(bodyTypeId), step: 1 };
 
 /**
  * 应用一个预设：先清空所有已知通道，再写入该预设的值。

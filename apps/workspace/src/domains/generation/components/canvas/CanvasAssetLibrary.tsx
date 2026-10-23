@@ -1,5 +1,6 @@
 import {
 	AudioLines,
+	Box,
 	Eye,
 	FileText,
 	FolderPlus,
@@ -30,9 +31,16 @@ const kindIcon = {
 	video: Video,
 	audio: AudioLines,
 	text: FileText,
+	model: Box,
 } as const;
 
-const kindLabel = { image: "图片", video: "视频", audio: "音频", text: "文本" } as const;
+const kindLabel = {
+	image: "图片",
+	video: "视频",
+	audio: "音频",
+	text: "文本",
+	model: "模型",
+} as const;
 
 /**
  * Canvas-side asset library, ported from Toonflow's assetLibrary.vue: search the
@@ -119,7 +127,7 @@ export function CanvasAssetLibrary({
 					type="file"
 					className="sr-only"
 					multiple
-					accept="image/*,video/*,audio/*"
+					accept="image/*,video/*,audio/*,.glb,.gltf,.fbx,.obj"
 					onChange={(event) => {
 						const files = Array.from(event.target.files ?? []);
 						event.target.value = "";

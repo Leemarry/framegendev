@@ -5,6 +5,7 @@ import {
 	useCallback,
 	useContext,
 	useEffect,
+	useMemo,
 	useRef,
 	useState,
 } from "react";
@@ -57,12 +58,14 @@ import {
 import { Input } from "@/shared/components/ui/input";
 import { GenerationModalShell } from "@/domains/documents/components/GenerationModalShell";
 import { uploadMediaAsset, type MediaAsset } from "@/domains/workspace/api/media";
+import { directorOutputPatch } from "../../lib/director-output";
+import { directorPanoramasOf } from "../../lib/director-panorama";
 import { apiResourceURL } from "@/shared/lib/api-base";
 import { cn } from "@/shared/lib/utils";
 import { useToast } from "@/hooks/useToast";
 
-const WorkflowDirector3D = lazy(() =>
-	import("./WorkflowDirector3D").then((module) => ({ default: module.WorkflowDirector3D })),
+const WorkflowDirectorStage = lazy(() =>
+	import("./WorkflowDirectorStage").then((module) => ({ default: module.WorkflowDirectorStage })),
 );
 const WorkflowPanorama = lazy(() =>
 	import("./WorkflowPanorama").then((module) => ({ default: module.WorkflowPanorama })),
@@ -95,9 +98,12 @@ export const NodeConfigContext = createContext<{
 		options?: {
 			nodeId?: string;
 			outputOf?: string;
-			connectFrom?: { nodeId: string; handleId: string };
+			/** 接到来源节点的哪个输出端口；省略时按素材类型在能力表里挑。 */
+			connectFrom?: { nodeId: string; handleId?: string };
 			label?: string;
 			action?: string;
+			/** 落位后把画布视图移到新节点上（全屏浮层里导出的素材需要）。 */
+			focus?: boolean;
 		},
 	) => void;
 	/** Opens Toonflow's 「保存到素材库」 dialog for this node's outputs. */
@@ -166,8 +172,6 @@ export function WorkflowNodeView({ data, selected }: NodeProps<CanvasNode>) {
 		graph,
 		disconnect,
 		projectId,
-		documentId,
-		workflowId,
 		addImageTool,
 		insertAssets,
 		saveToLibrary,
@@ -281,6 +285,44 @@ export function WorkflowNodeView({ data, selected }: NodeProps<CanvasNode>) {
 	// 一张能力表驱动所有节点类型的工具栏：新节点只需加一行能力声明。
 	const outputKind = nodeOutputKindOfDataType(output?.dataType);
 	const capabilities = resolveNodeCapabilities({ type: node.type, outputKind });
+	/** 该节点是否带导演台工具（决定内容区能否直接点开全屏）。 */
+	const opensDirector = capabilities.tools.some(
+		(tool) => tool.id === "openDirector" && tool.enabled,
+	);
+	/**
+	 * 预热导演台。
+	 *
+	 * 导演台的代码分块（three.js）和 733KB 素体模型原本都等到点击那一刻才开始下载，
+	 * 于是每次「进去」都要先等一两秒。节点出现在画布上就空闲预取，点击基本瞬开。
+	 * 只在带导演台工具的节点上做，且已经打开过就不再重复。
+	 */
+	useEffect(() => {
+		if (!opensDirector || directorOpen) return;
+		let cancelled = false;
+		const warm = () => {
+			if (cancelled) return;
+			void import("./WorkflowDirectorStage")
+				.then(() => import("../../director-stage/stage/ue-mannequin"))
+				.then((module) => {
+					if (!cancelled) module.preloadUeMannequin();
+				})
+				.catch(() => {
+					// 预取失败不打扰用户：真正打开时还会走一次正常加载。
+				});
+		};
+		// 空闲时预热，不和画布首屏抢带宽；浏览器不支持 idle 回调就退化成定时预取。
+		const idleScheduler = (
+			globalThis as {
+				requestIdleCallback?: (callback: () => void, options?: { timeout: number }) => number;
+			}
+		).requestIdleCallback;
+		const idle = idleScheduler?.call(globalThis, warm, { timeout: 3000 });
+		const timer = idle === undefined ? globalThis.setTimeout(warm, 1200) : undefined;
+		return () => {
+			cancelled = true;
+			if (timer !== undefined) globalThis.clearTimeout(timer);
+		};
+	}, [opensDirector, directorOpen]);
 	/** 浮动工具栏：悬停即出现，单选时也保持出现（与 Toonflow 的 topSlot 一致）。 */
 	const showToolbar = hovered || menuOpen || (selected && !multiSelected);
 	const sourceTools = capabilities.tools.filter(
@@ -383,6 +425,8 @@ export function WorkflowNodeView({ data, selected }: NodeProps<CanvasNode>) {
 			label: graph.nodes.find((item) => item.id === edge.source)?.data.label ?? "引用节点",
 			output: resolveWorkflowOutput(graph, edge.source, edge.sourceHandle).output,
 		}));
+	// 连到导演台的图片输出就是候选全景图；断开时删掉对应连线（工作流入边）。
+	const directorPanoramas = useMemo(() => directorPanoramasOf(graph, node.id), [graph, node.id]);
 	const setPrompt = (value: string) =>
 		update(node.id, {
 			// Text-node editing is also the source used by its generation request.
@@ -785,7 +829,27 @@ export function WorkflowNodeView({ data, selected }: NodeProps<CanvasNode>) {
 						<ImageMarkCanvas mark={mark} />
 					</div>
 				) : (
-					<div className="flex min-h-36 flex-col items-center justify-center gap-2 text-muted-foreground">
+					<div
+						className={
+							opensDirector
+								? "nodrag nopan flex min-h-36 cursor-pointer flex-col items-center justify-center gap-2 text-muted-foreground hover:bg-muted/40"
+								: "flex min-h-36 flex-col items-center justify-center gap-2 text-muted-foreground"
+						}
+						// 有导演台的节点：点内容直接全屏打开，工具栏按钮保留给习惯找按钮的人。
+						role={opensDirector ? "button" : undefined}
+						tabIndex={opensDirector ? 0 : undefined}
+						onClick={opensDirector ? () => setDirectorOpen(true) : undefined}
+						onKeyDown={
+							opensDirector
+								? (event) => {
+										if (event.key === "Enter" || event.key === " ") {
+											event.preventDefault();
+											setDirectorOpen(true);
+										}
+									}
+								: undefined
+						}
+					>
 						<Icon className="size-12 stroke-1" aria-hidden="true" />
 						{canDropMedia && (
 							<Button
@@ -896,15 +960,27 @@ export function WorkflowNodeView({ data, selected }: NodeProps<CanvasNode>) {
 			)}
 			{directorOpen && (
 				<Suspense fallback={<CanvasLoadingVeil />}>
-					<WorkflowDirector3D
+					<WorkflowDirectorStage
 						node={node}
-						graph={graph}
 						projectId={projectId}
-						documentId={documentId ?? ""}
-						workflowId={workflowId ?? node.id}
-						onChange={(config) => update(node.id, { config })}
+						panoramas={directorPanoramas}
+						onRemovePanorama={(edgeId) => disconnect(edgeId)}
+						onConfigChange={(config) => update(node.id, { config })}
 						onClose={() => setDirectorOpen(false)}
-						onAssets={(assets) => insertAssets(assets, workflowSpinoffPosition(node, graph.nodes))}
+						onAssets={(assets) => {
+							// 出边：截图/视频落成画布节点，并从导演台对应端口自动连线。
+							insertAssets(assets, workflowSpinoffPosition(node, graph.nodes), {
+								outputOf: node.id,
+								connectFrom: { nodeId: node.id },
+								// 导演台是全屏浮层盖着画布的，落位后必须把视图带过去，
+								// 否则关掉导演台看到的还是原来那块，像是没生成。
+								focus: true,
+							});
+							// 双向：截图同时记成本节点候选，视频记成本节点输出，
+							// 下游引用导演台时不必先去找那些派生节点。
+							const patch = directorOutputPatch(node.data, assets);
+							if (patch) update(node.id, patch);
+						}}
 					/>
 				</Suspense>
 			)}

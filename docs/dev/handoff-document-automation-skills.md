@@ -158,3 +158,64 @@ auto-mention-resolver document-automation
 - **怀疑 D**：`automationProfileForCategory` 入参是单篇文档 category，粒度天然「一篇一次」，编排层有没有把三册聚合成一个 run。
 
 下一步应优先验证怀疑 B，它能完整解释「经常只有角色」。
+
+---
+
+## 14. 2026-10-23：`MISSING_CREDENTIAL` 根因、五份文档实测与两个新缺口
+
+### 14.1 现象与结论
+
+用户跑流水线时整轮失败，报错为：
+
+```
+dsh: MISSING_CREDENTIAL: llm-pi-ai: no credential for provider route "sub2api";
+its profile resolves SUB2API_API_KEY, which is not set …
+```
+
+证据：`<workspace>/.mediago-drama/logs/acp-2026-10-23.log` 06:50:22 / 06:52:12 两条，`acp prompt failed`，
+命令行是 `…\runtime\agents-20261021\dsh\dsh-acp.exe`，cwd 为 `projects/project-91cba810cb16568c/work`。
+
+**结论：不是流水线代码问题。** 链路为 后端 → `dsh-acp.exe`（ACP）→ `dsh --profile headless` → `llm-pi-ai` 解析
+provider `sub2api` 的 `apiKeyEnv` 失败，turn 在第 2 秒就退出，四个环节一个都没开始。
+
+### 14.2 复现与非根因排除
+
+- 把 `~/.dsh` 的 profiles 与 `.credentials.yaml` 复制到工作区，用 `DSH_HOME=<副本> dsh --profile headless` 跑，
+  **复现同一错误**：与应用无关。
+- 同一条命令加上环境变量 `SUB2API_API_KEY`，**正常返回**：Key 本身有效。
+- 只保留 `refs.SUB2API_API_KEY` 的最小凭据文档、以及故意写坏的凭据文档，**都仍报同一错误且没有加载报错**：
+  说明这份 build 的 headless 运行并不把 `~/.dsh/.credentials.yaml` 的 `refs` 当作有效来源，
+  **手改该文件无效**，必须用 Models 页面写，或走进程环境变量。
+- 因此修复方式（已验证）：**启动后端前导出 `SUB2API_API_KEY`**，`dsh-acp` 子进程继承；
+  `dshacp.CLIRunner.environ()` 会剥掉继承的 `DSH_*`，只补 `DSH_PROFILE`/`DSH_HOME`，不会把父会话的 profile 带进去。
+
+### 14.3 实测产出（project-91cba810cb16568c 雨过天晴 EP001）
+
+| 类别 | 文档 | 结构 |
+| --- | --- | --- |
+| screenplay | 雨过天晴·EP001 剧本 | 9 场，3798 字，结尾落在卡点句 |
+| character | 雨过天晴·角色册（EP001 出场） | 5 个 H2 实体（林小满/周雨桐/郑可/王瑞华/江野） |
+| scene | 雨过天晴·场景册（EP001 出场） | 4 个 H2 实体（升旗台/讲台区/座位区/后门过道） |
+| prop | 雨过天晴·道具册（EP001 出场） | 7 个 H2 实体（信封/记账本/钥匙串/收据摞/书包/圆珠笔/铅笔盒） |
+| storyboard | EP001｜分镜（雨过天晴） | 9 组镜头（合计 138 秒），46 处 `mention://` 引用 |
+
+`POST /workspace/sections/reconcile` 后，剧本 + 三册 + 分镜共 34 个 active section，`/workspace/resources`
+能按类别解析出角色/场景/道具/分镜资源。
+
+写作口径（本轮定下，后续沿用）：
+- 实体册**只用 H2**，不写 H3 变体（H3 目前会被后端静默丢弃，见 §11）；
+- 每册开头写「册口径」，每个实体固定「身份/功能 + 外形锚点（生图用） + 本集依据」，锚点段跨集复用不改；
+- 分镜每组末尾给「引用」段，直接写 `@[标题](mention://<documentId>/<sectionId>)`，出片时即参考图来源。
+
+### 14.4 两个新缺口（本轮实测遇到，未修）
+
+1. **单轮输出截断**：`deepseek-v4.1-flash` 一次只写约 1000 字（EP001 剧本首轮只到场 1 + 一行占位注释），
+   且最后一轮把工具调用标记（`<thinking>` / 参数块）当正文吐出来，`turn_end` 却是 `completed`。
+   → 需要流水线层做「章节补写」循环（检测正文是否到达要求体量，未达则自动续写），而不是靠人再发一条「继续」。
+2. **workspace 全接口死锁**：第二轮 agent 运行结束后，`/workspace/documents`、`/workspace/state`、
+   `/workspace/resources` 对**所有项目**都超时，而 `/projects` 正常；日志在 07:23:43 之后不再写新行；
+   重启后端即恢复。指向文档服务的互斥锁被某个未返回的调用长期占用，需要加超时或单飞。
+</parameter>
+</parameter>
+<parameter name="justification">将本轮根因与实测记录追加到既有交接文档（只增不删）。</parameter>
+</invoke>

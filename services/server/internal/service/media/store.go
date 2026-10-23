@@ -29,6 +29,7 @@ const (
 	MediaKindVideo          = shared.AssetKindVideo
 	MediaKindAudio          = shared.AssetKindAudio
 	MediaKindText           = shared.AssetKindText
+	MediaKindModel          = shared.AssetKindModel
 	MetadataStatusReady     = "ready"
 	MetadataStatusFailed    = "failed"
 	StorageStatusReady      = "ready"
@@ -509,7 +510,7 @@ func (store *MediaAssets) saveBase64WithOptions(kind string, mimeType string, va
 		mimeType = http.DetectContentType(data)
 	}
 	if kind == "" {
-		kind = shared.KindFromMIMEType(mimeType)
+		kind = mediaKindOf(mimeType, strings.TrimSpace(options.Filename))
 	}
 
 	filename := strings.TrimSpace(options.Filename)
@@ -590,7 +591,7 @@ func (store *MediaAssets) saveRemoteAssetWithOptions(ctx context.Context, kind s
 		mimeType = http.DetectContentType(data)
 	}
 	if kind == "" {
-		kind = shared.KindFromMIMEType(mimeType)
+		kind = mediaKindOf(mimeType, sourceFileName(remoteURL, options.Filename))
 	}
 
 	filename := filenameFromURL(remoteURL)
@@ -730,7 +731,7 @@ func (store *MediaAssets) saveBytesWithOptions(data []byte, filename, contentTyp
 	if mimeType == "" || mimeType == "application/octet-stream" {
 		mimeType = http.DetectContentType(data)
 	}
-	kind := shared.KindFromMIMEType(mimeType)
+	kind := mediaKindOf(mimeType, filename)
 	if !isSupportedMediaAssetKind(kind) {
 		return MediaAsset{}, unsupportedMediaAssetKindError()
 	}
@@ -865,9 +866,28 @@ func (store *MediaAssets) saveBytesWithKind(data []byte, kind string, filename s
 	return asset, nil
 }
 
+// sourceFileName prefers an explicit file name, falling back to the name in the
+// remote URL. Used to resolve the asset kind before the local file name exists.
+func sourceFileName(remoteURL, explicit string) string {
+	if name := strings.TrimSpace(explicit); name != "" {
+		return name
+	}
+	return filenameFromURL(remoteURL)
+}
+
+// mediaKindOf resolves an asset kind from its file name first, then its MIME
+// type. Model formats (.glb/.fbx/.obj) usually report application/octet-stream,
+// so the extension has to win for them.
+func mediaKindOf(mimeType, fileName string) string {
+	if kind, ok := shared.KindFromFileName(fileName); ok {
+		return kind
+	}
+	return shared.KindFromMIMEType(mimeType)
+}
+
 func isSupportedMediaAssetKind(kind string) bool {
 	switch strings.ToLower(strings.TrimSpace(kind)) {
-	case MediaKindImage, MediaKindVideo, MediaKindAudio, MediaKindText:
+	case MediaKindImage, MediaKindVideo, MediaKindAudio, MediaKindText, MediaKindModel:
 		return true
 	default:
 		return false

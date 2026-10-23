@@ -235,3 +235,15 @@ describe("generation and connection declarations", () => {
 		for (const item of legacy) expect(item.handles.length).toBeGreaterThan(0);
 	});
 });
+
+describe("导演台端口", () => {
+	it("导演台同时给出截图与视频两个输出，下游才知道引用的是哪一种", () => {
+		const handles = getNodeCapability("director3D").handles;
+		const sources = handles.filter((handle) => handle.type === "source");
+		expect(sources.map((handle) => handle.id)).toEqual(["capture", "video"]);
+		expect(sources.map((handle) => handle.dataType)).toEqual(["IMAGE", "VIDEO"]);
+		// 入边仍然只有一条多类型参考口，图片/视频/文本都能进来。
+		const targets = handles.filter((handle) => handle.type === "target");
+		expect(targets.map((handle) => handle.id)).toEqual(["in"]);
+	});
+});

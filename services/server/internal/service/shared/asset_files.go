@@ -21,6 +21,8 @@ const (
 	AssetKindText = "text"
 	// AssetKindBinary identifies opaque files.
 	AssetKindBinary = "binary"
+	// AssetKindModel identifies 3D model files (glTF / FBX / OBJ).
+	AssetKindModel = "model"
 )
 
 // ReadLimited reads up to limit bytes and reports an error when the reader is larger.
@@ -47,6 +49,11 @@ func KindFromMIMEType(mimeType string) string {
 		return AssetKindVideo
 	case strings.HasPrefix(mimeType, "audio/"):
 		return AssetKindAudio
+	case mimeType == "model/gltf-binary",
+		mimeType == "model/gltf+json",
+		mimeType == "model/obj",
+		mimeType == "application/x-fbx":
+		return AssetKindModel
 	case strings.HasPrefix(mimeType, "text/"),
 		mimeType == "application/json",
 		mimeType == "application/xml":
@@ -59,6 +66,18 @@ func KindFromMIMEType(mimeType string) string {
 // NormalizeMIMEType strips parameters and lowercases a MIME type.
 func NormalizeMIMEType(mimeType string) string {
 	return strings.ToLower(strings.TrimSpace(strings.Split(mimeType, ";")[0]))
+}
+
+// KindFromFileName maps a file name to the local asset kind taxonomy, covering
+// formats whose MIME type is unreliable (.glb/.fbx/.obj usually arrive as
+// application/octet-stream).
+func KindFromFileName(name string) (string, bool) {
+	switch strings.ToLower(filepath.Ext(name)) {
+	case ".glb", ".gltf", ".fbx", ".obj", ".stl", ".ply":
+		return AssetKindModel, true
+	default:
+		return "", false
+	}
 }
 
 // DetectFileMIMEType resolves a file's MIME type by extension, then by sniffing

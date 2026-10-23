@@ -158,6 +158,7 @@ func NewHandlerWithConfig(staticFS fs.FS, config Config) http.Handler {
 		middleware.RecoveryLogger(writeError),
 	)
 	settingsHandler := httphandlers.NewSettings(api.settings)
+	runtimeSettingsHandler := httphandlers.NewRuntimeSettings(api.runtimeSettings)
 	capabilityHandler := httphandlers.NewCapabilities(api.capability)
 	billingHandler := httphandlers.NewBilling(api.billing)
 	mediaHandler := httphandlers.NewMediaAssets(api.mediaAssets)
@@ -227,6 +228,7 @@ func NewHandlerWithConfig(staticFS fs.FS, config Config) http.Handler {
 		Health:                healthHandler,
 		MCP:                   mcpHandler,
 		Settings:              settingsHandler,
+		RuntimeSettings:       runtimeSettingsHandler,
 		Capabilities:          capabilityHandler,
 		Billing:               billingHandler,
 		Storage:               httphandlers.NewStorage(api.workspaceState),

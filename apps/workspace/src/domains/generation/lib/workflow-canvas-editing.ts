@@ -1,6 +1,6 @@
 import type { WorkflowGraph, WorkflowNode, WorkflowEdge } from "./workflow-schema-v4";
-import { validateConnection, inferEdgeDataType } from "./node-connection";
-import { nodeCanvasWidth } from "./workflow-node-capabilities";
+import { handleSupportsType, inferEdgeDataType, validateConnection } from "./node-connection";
+import { getNodeCapability, nodeCanvasWidth } from "./workflow-node-capabilities";
 
 export interface PendingConnection {
 	nodeId: string;
@@ -36,6 +36,50 @@ export function connectionToNewNode(
 }
 
 export type SelectionLayout = "horizontal" | "vertical" | "grid";
+
+/**
+ * 把新插入的素材节点接回来源端口。
+ *
+ * 上游把「截图 / 截帧 / 标记」这类派生产物一律连线回来源，导入素材也一样。
+ * 端口按素材类型挑：导演台这类节点声明了「截图」「视频」两个输出，只能靠 `dataType` 区分；
+ * 来源节点如果还没存这个端口（旧数据），就按能力表补一条——只增不改，否则这次连线落不下来。
+ *
+ * 纯函数：不动 `graph` 入参，返回新图；连不上时原样返回。
+ */
+export function connectInsertedNode(
+	graph: WorkflowGraph,
+	options: { fromNodeId: string; handleId?: string; target: WorkflowNode },
+): WorkflowGraph {
+	const source = graph.nodes.find((node) => node.id === options.fromNodeId);
+	if (!source) return graph;
+	const handle = options.target.data.handles.find((item) => item.type === "source");
+	const dataType = handle ? inferEdgeDataType(options.target, handle.id) : undefined;
+	if (!dataType) return graph;
+	const declared = source.data.handles;
+	const wanted =
+		declared.find((item) => item.type === "source" && handleSupportsType(item, dataType)) ??
+		getNodeCapability(source.type).handles.find(
+			(item) => item.type === "source" && handleSupportsType(item, dataType),
+		);
+	if (!wanted) return graph;
+	const withHandle = declared.some((item) => item.id === wanted.id)
+		? graph
+		: {
+				...graph,
+				nodes: graph.nodes.map((node) =>
+					node.id === source.id
+						? { ...node, data: { ...node.data, handles: [...declared, { ...wanted }] } }
+						: node,
+				),
+			};
+	const handleId = options.handleId ?? wanted.id;
+	const edge = connectionToNewNode(
+		withHandle,
+		{ nodeId: source.id, handleId, type: "source" },
+		options.target,
+	);
+	return edge ? { ...withHandle, edges: [...withHandle.edges, edge] } : withHandle;
+}
 
 /** 派生节点（创建副本、标记保存等）相对源节点的落位偏移。 */
 export const WORKFLOW_SPINOFF_OFFSET = { x: 32, y: 32 } as const;

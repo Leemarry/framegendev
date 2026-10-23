@@ -2030,8 +2030,11 @@ const createInlineResultReferenceAsset = (asset: GenerationAsset, source: string
 });
 
 const findImportedMaterialAsset = (entries: GenerationEntry[], mediaAsset: MediaAsset) => {
-	const targetKey = mediaAssetSelectionKey(mediaAsset);
-	const targetSource = generationAssetSource(mediaAssetGenerationAsset(mediaAsset));
+	const generated = mediaAssetGenerationAsset(mediaAsset);
+	// 3D 模型不是生成结果，永远对不上生成条目里的资产。
+	if (!generated) return null;
+	const targetKey = generationAssetSelectionKey(generated);
+	const targetSource = generationAssetSource(generated);
 
 	for (const entry of entries) {
 		for (const asset of entry.assets ?? []) {
@@ -2050,15 +2053,16 @@ const findImportedMaterialAsset = (entries: GenerationEntry[], mediaAsset: Media
 const isImportedMaterialEntry = (entry: GenerationEntry) =>
 	entry.id.startsWith("media-library:") || entry.id.startsWith("media-library-");
 
-const mediaAssetSelectionKey = (asset: MediaAsset) =>
-	generationAssetSelectionKey(mediaAssetGenerationAsset(asset));
-
-const mediaAssetGenerationAsset = (asset: MediaAsset): GenerationAsset => ({
-	kind: asset.kind,
-	mimeType: asset.mimeType,
-	posterUrl: asset.posterUrl,
-	url: asset.url,
-});
+/** 素材库资产 → 生成资产；3D 模型没有对应的生成种类，返回 `null`。 */
+const mediaAssetGenerationAsset = (asset: MediaAsset): GenerationAsset | null =>
+	asset.kind === "model"
+		? null
+		: {
+				kind: asset.kind,
+				mimeType: asset.mimeType,
+				posterUrl: asset.posterUrl,
+				url: asset.url,
+			};
 
 const materialSelectionToastDescription = ({
 	addedCount,

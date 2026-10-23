@@ -78,6 +78,15 @@ vi.mock("@/domains/settings/components/CodexAccessPanel", () => ({
 	),
 }));
 
+vi.mock("@/domains/settings/components/RuntimeInstallSettingsPanel", () => ({
+	RuntimeInstallSettingsPanel: () => (
+		<section>
+			<h2>本地安装设置</h2>
+			<button type="button">选择位置</button>
+		</section>
+	),
+}));
+
 vi.mock("@/shared/desktop/actions", () => ({
 	getDesktopCacheStatistics: vi.fn(),
 	openExternalUrl: vi.fn(),
@@ -103,7 +112,6 @@ describe("Settings model access page", () => {
 		"comfyui-local",
 		"comfyui-cloud",
 		"mg-animation",
-		"installation",
 		"extensions",
 		"feishu-agent",
 	])("opens %s with honest capability status", (tab) => {
@@ -117,6 +125,19 @@ describe("Settings model access page", () => {
 		);
 		expect(screen.getAllByText(/【待(开发|接入)】/).length).toBeGreaterThan(0);
 		expect(screen.queryByRole("button", { name: "保存" })).toBeNull();
+	});
+
+	it("opens installation with the runtime install settings panel", () => {
+		useSettingsNavigationStore.setState({ activeTab: "installation" });
+		render(
+			<MemoryRouter>
+				<SWRConfig value={{ provider: () => new Map() }}>
+					<Settings />
+				</SWRConfig>
+			</MemoryRouter>,
+		);
+		expect(screen.getByRole("heading", { name: "本地安装设置" })).toBeInTheDocument();
+		expect(screen.queryByText(/【待(开发|接入)】/)).not.toBeInTheDocument();
 	});
 
 	it("renders the four consolidated sections and no review placeholder", async () => {

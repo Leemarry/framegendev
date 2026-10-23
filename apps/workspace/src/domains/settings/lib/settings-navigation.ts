@@ -41,12 +41,6 @@ export const pendingSettingsPages = {
 		task: "TASK-120",
 		description: "MG 动画运行时的安装、任务执行与进度协议尚未接入。",
 	},
-	installation: {
-		title: "安装设置",
-		status: "待开发",
-		task: "TASK-120",
-		description: "生成引擎的安装目录与安装管理尚未实现。不会自动下载或安装运行时。",
-	},
 	extensions: {
 		title: "Agent 扩展",
 		status: "待开发",

@@ -503,6 +503,10 @@ export const nodeCapabilities: Record<string, NodeCapability> = {
 				label: "文本、图片、视频参考",
 				multiple: true,
 			},
+			// 导演台自己会产出：截图可以当图片用，导出视频可以当视频用。
+			// 两个端口分开，下游连线时才知道引用的是哪一种。
+			{ id: "capture", type: "source", dataType: "IMAGE", label: "截图" },
+			{ id: "video", type: "source", dataType: "VIDEO", label: "视频" },
 		],
 		expandedPanel: true,
 		tools: ["openDirector"],

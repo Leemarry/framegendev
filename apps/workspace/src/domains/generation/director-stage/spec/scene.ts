@@ -6,37 +6,45 @@
  * 见 docs/dev/director-stage/PLAN.md「S0 规格提取」。
  */
 
-import type { Vec3 } from "./body-types";
+import type { Range, Vec3 } from "./types";
 
-/** 场景级默认值：新建导演台、或历史数据缺字段时的兜底。 */
-export const sceneDefaults = {
-	/** 场景整体缩放。 */
-	scale: 1 as number,
+/** 场景级设置。字段与落库结构一一对应，不允许改名或复用。 */
+export interface SceneSettings {
+	scale: number;
 	/** 场景整体位移（米）。 */
-	position: [0, 0, 0] as unknown as Vec3,
+	position: Vec3;
 	/** 场景整体旋转（度）。 */
-	rotation: [0, 0, 0] as unknown as Vec3,
+	rotation: Vec3;
 	/** 天空背景色，未导入全景图时生效。 */
-	backgroundColor: "#000000",
+	backgroundColor: string;
 	/** 全景球水平旋转（度）。 */
-	panoramaYaw: 0,
+	panoramaYaw: number;
 	/** 全景球半径（米）。 */
+	panoramaRadius: number;
+	showLabels: boolean;
+	showGrid: boolean;
+	/** 网格吸附独立于网格显示。 */
+	snapToGrid: boolean;
+	showGround: boolean;
+	groundOpacity: number;
+	groundHeight: number;
+}
+
+/** 场景默认值：新建导演台、或历史数据缺字段时的兜底。 */
+export const sceneDefaults: SceneSettings = {
+	scale: 1,
+	position: [0, 0, 0],
+	rotation: [0, 0, 0],
+	backgroundColor: "#000000",
+	panoramaYaw: 0,
 	panoramaRadius: 60,
 	showLabels: true,
 	showGrid: true,
-	/** 网格吸附独立于网格显示。 */
 	snapToGrid: false,
 	showGround: true,
 	groundOpacity: 0.4,
 	groundHeight: 0,
-} as const;
-
-/** 数值范围，前端滑杆与校验共用一份，避免两处各写一遍。 */
-export interface Range {
-	min: number;
-	max: number;
-	step: number;
-}
+};
 
 export const sceneLimits = {
 	groundHeight: { min: -5, max: 5, step: 0.1 } as Range,
@@ -50,6 +58,15 @@ export const sceneLimits = {
 	/** 群众间距（米）。 */
 	crowdSpacing: { min: 0.1, max: 10, step: 0.1 } as Range,
 } as const;
+
+/** 道具的缩放范围：角色有专门的比例限制，道具放宽到 0.1–5 倍。 */
+export const objectScaleRange: Range = { min: 0.1, max: 5, step: 0.01 };
+
+/** 位置滑杆范围（米）：舞台半边长 20，留一点余量给舞台外的构图。 */
+export const objectPositionRange: Range = { min: -20, max: 20, step: 0.1 };
+
+/** 旋转滑杆范围（度）。 */
+export const objectRotationRange: Range = { min: -180, max: 180, step: 1 };
 
 /** 基础几何体种类，顺序即「几何模型」子菜单顺序。 */
 export type GeometryKind = "box" | "sphere" | "cylinder" | "torus" | "cone" | "pyramid";
@@ -105,6 +122,20 @@ export const directorTimeline = {
 	defaultDurationSeconds: 10,
 } as const;
 
+/**
+ * 时间轴面板的尺寸与拖拽限位（px）。
+ *
+ * 取上游 store 的两个常量：默认高度 `RC = 260`、最小 `IC = 140`，
+ * 以及拖拽上限 `max(IC, 视口高 - UB)` 里的 `UB = 160`。
+ * 之前这里写的是 208 / 120 / 420，是凭观感拍的数，与上游差 52px。
+ */
+export const timelineLimits = {
+	default: 260,
+	min: 140,
+	/** 拖到最高时给视口留出的高度。 */
+	viewportGap: 160,
+} as const;
+
 /** 截图预设：单视角 / 四方位 / 十二方位。 */
 export type CapturePreset = "current" | "four" | "twelve";
 
@@ -124,34 +155,12 @@ export const localModelExtensions = [".fbx", ".obj"] as const;
 /** 网格吸附步长（米）；关闭吸附时不生效，且不影响网格显示。 */
 export const gridSnapStep = 1;
 
-/** 新建机位的默认取景（位置在人体视线高度后方 5.4 米处）。 */
-export const defaultCamera = {
+/** 新建机位的默认取景：机位在视线高度后方 5.4 米，注视角色胸口。 */
+export const defaultCamera: { fov: number; position: Vec3; target: Vec3 } = {
 	fov: 50,
-	position: [0, 1.55, 5.4] as unknown as Vec3,
-	target: [0, 1.05, 0] as unknown as Vec3,
-} as const;
-
-/**
- * 新建导演台的默认项目：1 个角色 + 1 个机位 + 1 个与机位绑定的机位物体。
- * 字段名与落库结构一致，供建库时直接展开。
- */
-export const defaultProject = {
-	version: 1,
-	/** 默认角色：男性素体、站立、取色板首色。 */
-	character: {
-		id: "char_default_a",
-		name: "角色1",
-		kind: "character",
-		bodyType: "mannequin",
-		color: "#4F8EF7",
-		posePresetId: "stand",
-		rigType: "ue4-mannequin",
-	} as const,
-	/** 默认机位。 */
-	camera: { id: "cam_1", name: "机位1", fov: 50, targetMode: "manual" } as const,
-	/** 与机位绑定的场景物体，名字跟随机位。 */
-	cameraObject: { id: "cam_object_1", kind: "camera", linkedCameraId: "cam_1" } as const,
-} as const;
+	position: [0, 1.55, 5.4],
+	target: [0, 1.05, 0],
+};
 
 /** 导演台界面的默认状态（视图模式、变换模式、面板开关等）。 */
 export const directorUiDefaults = {

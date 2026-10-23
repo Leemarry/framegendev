@@ -61,14 +61,14 @@ it.each([
 		).get("section_a"),
 	).toContain("补充");
 });
-it("blocks variants, dirty documents, conflicts and stale resource snapshots", () => {
+it("allows an H2 entity with H3 variants, while still blocking dirty documents, conflicts and stale resource snapshots", () => {
 	const markdown = `${resource.markdown}\n### 正面\n正面描述`;
 	expect(
 		documentGenerationPreflight(
 			{ ...document, content: `<!-- section-id: section_a -->\n${markdown}` },
 			[{ ...resource, markdown }],
 		).get("section_a"),
-	).toContain("变体");
+	).toBe("");
 	expect(
 		documentGenerationPreflight({ ...document, isDirty: true }, [resource]).get("section_a"),
 	).toContain("保存");

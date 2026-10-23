@@ -22,6 +22,7 @@ import (
 	servicepromptlibrary "github.com/mediago-dev/mediago-drama/services/server/internal/service/promptlibrary"
 	servicepromptpack "github.com/mediago-dev/mediago-drama/services/server/internal/service/promptpack"
 	serviceprompttemplates "github.com/mediago-dev/mediago-drama/services/server/internal/service/prompttemplates"
+	serviceruntimeinstall "github.com/mediago-dev/mediago-drama/services/server/internal/service/runtimeinstall"
 	serviceselection "github.com/mediago-dev/mediago-drama/services/server/internal/service/selection"
 	servicesettings "github.com/mediago-dev/mediago-drama/services/server/internal/service/settings"
 	serviceshared "github.com/mediago-dev/mediago-drama/services/server/internal/service/shared"
@@ -44,6 +45,7 @@ type apiHandler struct {
 	agentRuntime      *serviceagent.AgentRuntime
 	backendService    *serviceagent.AgentBackendService
 	settings          *servicesettings.Settings
+	runtimeSettings   *serviceruntimeinstall.Service
 	capability        *servicecapability.Service
 	billing           *servicebilling.Service
 	generation        *servicegeneration.GenerationService

@@ -30,6 +30,7 @@ import { BasicSettingsPanel } from "@/domains/settings/components/BasicSettingsP
 import { AccountPanel } from "@/domains/settings/components/AccountPanel";
 import { StoragePanel } from "@/domains/settings/components/StoragePanel";
 import { PendingSettingsPanel } from "@/domains/settings/components/PendingSettingsPanel";
+import { RuntimeInstallSettingsPanel } from "@/domains/settings/components/RuntimeInstallSettingsPanel";
 import { DramiMotionPanel } from "@/domains/drami/DramiMotionPanel";
 import {
 	isPendingSettingsTab,
@@ -49,6 +50,7 @@ type SettingsTabValue =
 	| "updates"
 	| "shortcuts"
 	| "drami-motion"
+	| "installation"
 	| PendingSettingsTab
 	| DebugTabValue;
 
@@ -63,6 +65,7 @@ const isSettingsTabValue = (value: string): value is SettingsTabValue =>
 	(jianyingDraftSettingsEnabled && value === "jianying-draft") ||
 	value === "shortcuts" ||
 	value === "drami-motion" ||
+	value === "installation" ||
 	isPendingSettingsTab(value) ||
 	debugTabs.some((tab) => tab.value === value);
 
@@ -102,6 +105,7 @@ export const Settings: React.FC = () => {
 			{visibleTab === "updates" ? <UpdatesPanel /> : null}
 			{visibleTab === "shortcuts" ? <ShortcutKeysPanel /> : null}
 			{visibleTab === "drami-motion" ? <DramiMotionPanel /> : null}
+			{visibleTab === "installation" ? <RuntimeInstallSettingsPanel /> : null}
 			{isPendingSettingsTab(visibleTab) ? <PendingSettingsPanel tab={visibleTab} /> : null}
 
 			{debugTabs.map((tab) =>

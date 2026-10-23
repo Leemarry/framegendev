@@ -44,6 +44,7 @@ type Handlers struct {
 	Workflows             httphandlers.Workflows
 	WorkflowExecution     *httphandlers.WorkflowExecutionHandler
 	WorkflowRun           *httphandlers.WorkflowRunHandler
+	RuntimeSettings       httphandlers.RuntimeSettings
 	InternalEvents        httphandlers.InternalEvents
 	AgentEvents           httphandlers.AgentEvents
 	AgentRuntime          httphandlers.AgentRuntime
@@ -179,6 +180,26 @@ func registerSettingsRoutes(apiRoutes *gin.RouterGroup, handlers Handlers) {
 		"/settings/codex-relay/profiles/:profileId/api-key",
 		handlers.Settings.HandleDeleteCodexRelayProfileAPIKey,
 	)
+	apiRoutes.GET("/settings/runtime/source-settings", handlers.RuntimeSettings.HandleGetRuntimeSourceSettings)
+	apiRoutes.PATCH(
+		"/settings/runtime/source-settings/active-profile",
+		handlers.RuntimeSettings.HandlePatchRuntimeActiveProfile,
+	)
+	apiRoutes.PATCH(
+		"/settings/runtime/source-settings/official-fallback",
+		handlers.RuntimeSettings.HandlePatchRuntimeOfficialFallback,
+	)
+	apiRoutes.POST(
+		"/settings/runtime/source-settings/reset",
+		handlers.RuntimeSettings.HandlePostRuntimeSourceReset,
+	)
+	apiRoutes.PUT(
+		"/settings/runtime/source-settings/:sectionId",
+		handlers.RuntimeSettings.HandlePutRuntimeSourceSection,
+	)
+	apiRoutes.GET("/settings/runtime/workspace", handlers.RuntimeSettings.HandleGetRuntimeWorkspace)
+	apiRoutes.PUT("/settings/runtime/workspace", handlers.RuntimeSettings.HandlePutRuntimeWorkspace)
+	apiRoutes.DELETE("/settings/runtime/workspace", handlers.RuntimeSettings.HandleDeleteRuntimeWorkspace)
 	apiRoutes.GET("/settings/model-platforms", handlers.Settings.HandleModelPlatforms)
 	apiRoutes.GET("/settings/custom-providers", handlers.Settings.HandleCustomProviders)
 	apiRoutes.POST("/settings/custom-providers", handlers.Settings.HandleSaveCustomProvider)

@@ -79,7 +79,7 @@ export const MaterialLibrary: React.FC<{
 		<input
 			id={inputId}
 			type="file"
-			accept="image/*,video/*,audio/*"
+			accept="image/*,video/*,audio/*,.glb,.gltf,.fbx,.obj"
 			className="sr-only"
 			disabled={disabled || isUploading}
 			onChange={onUpload}
