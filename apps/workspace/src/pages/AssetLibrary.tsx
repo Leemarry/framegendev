@@ -3,6 +3,7 @@ import { useState } from "react";
 import useSWR from "swr";
 import { useLocation, useNavigate } from "react-router-dom";
 import { AssetLibraryWorkspace } from "@/domains/workspace/components/AssetLibraryButton";
+import { AssetLibraryDragProvider } from "@/domains/workspace/components/AssetLibraryDragContext";
 import { WorkspaceUserMenu } from "@/domains/workspace/components/WorkspaceUserMenu";
 import { getRouteProjectId } from "@/domains/workspace/lib/workbench-route";
 import {
@@ -140,44 +141,46 @@ export function AssetLibrary() {
 		});
 	return (
 		<main className="asset-library-page" data-scope-navigation={scopeNavigation}>
-			<aside className="asset-library-sidebar" aria-label="素材库导航">
-				<button
-					type="button"
-					className="asset-library-back"
-					aria-label={scopeNavigation ? "返回项目管理" : "返回项目"}
-					onClick={goBack}
-				>
-					<ChevronLeft className="size-4" />
-					<span>{scopeNavigation ? "素材库" : "项目素材库"}</span>
-				</button>
-				{scopeNavigation ? (
-					<AssetLibraryScopes
-						projectId={projectId}
-						projects={projectsData?.projects ?? []}
-						loading={projectsLoading}
-						error={projectsError}
-						onSelect={selectScope}
-					/>
-				) : null}
-				<AssetLibraryFolders controls={folderControls} />
-				<div className="asset-library-sidebar-user">
-					<WorkspaceUserMenu
-						onOpenSettings={() => openSettings("appearance")}
-						onOpenSkills={() => openSettings("prompt-packs")}
-					/>
-				</div>
-			</aside>
-			<AssetLibraryWorkspace
-				key={projectId || "global"}
-				open
-				presentation="page"
-				projectId={projectId}
-				folderControls={folderControls}
-				filtersController={filtersController}
-				onOpenChange={(open) => {
-					if (!open) goBack();
-				}}
-			/>
+			<AssetLibraryDragProvider>
+				<aside className="asset-library-sidebar" aria-label="素材库导航">
+					<button
+						type="button"
+						className="asset-library-back"
+						aria-label={scopeNavigation ? "返回项目管理" : "返回项目"}
+						onClick={goBack}
+					>
+						<ChevronLeft className="size-4" />
+						<span>{scopeNavigation ? "素材库" : "项目素材库"}</span>
+					</button>
+					{scopeNavigation ? (
+						<AssetLibraryScopes
+							projectId={projectId}
+							projects={projectsData?.projects ?? []}
+							loading={projectsLoading}
+							error={projectsError}
+							onSelect={selectScope}
+						/>
+					) : null}
+					<AssetLibraryFolders controls={folderControls} />
+					<div className="asset-library-sidebar-user">
+						<WorkspaceUserMenu
+							onOpenSettings={() => openSettings("appearance")}
+							onOpenSkills={() => openSettings("prompt-packs")}
+						/>
+					</div>
+				</aside>
+				<AssetLibraryWorkspace
+					key={projectId || "global"}
+					open
+					presentation="page"
+					projectId={projectId}
+					folderControls={folderControls}
+					filtersController={filtersController}
+					onOpenChange={(open) => {
+						if (!open) goBack();
+					}}
+				/>
+			</AssetLibraryDragProvider>
 			{editingFolder ? (
 				<AssetLibraryFolderNameDialog
 					key={editingFolder === "create" ? `create:${folderId}` : editingFolder.id}

@@ -2,6 +2,7 @@ import { Check, Folder, FolderPlus, Loader2, MoveRight, PencilLine, Trash2, X } 
 import { useState } from "react";
 import type { AssetLibraryFolder } from "@/domains/workspace/api/library-folders";
 import type { MediaAsset } from "@/domains/workspace/api/media";
+import { useAssetLibraryDrag } from "@/domains/workspace/components/AssetLibraryDragContext";
 import {
 	libraryFolderNameError,
 	libraryFolderOptions,
@@ -38,18 +39,48 @@ export interface AssetLibraryFolderControls {
 
 export function AssetLibraryFolders({ controls }: { controls: AssetLibraryFolderControls }) {
 	const [menuOpen, setMenuOpen] = useState(false);
+	const [dragOver, setDragOver] = useState<string | null>(null);
+	const drag = useAssetLibraryDrag();
 	const select = (id: string) => {
 		controls.onNavigate(id);
 		setMenuOpen(false);
 	};
 	const current = controls.folders.find((folder) => folder.id === controls.folderId);
+	const folderRowClass = (folderId: string) =>
+		`asset-library-folder-row${dragOver === folderId ? " bg-primary/10 ring-1 ring-primary" : ""}`;
+	const dropProps = (folderId: string) =>
+		drag
+			? {
+					onDragEnter: (event: React.DragEvent<HTMLElement>) => {
+						if (!drag.dragKeys.length) return;
+						event.preventDefault();
+						setDragOver(folderId);
+					},
+					onDragOver: (event: React.DragEvent<HTMLElement>) => {
+						if (!drag.dragKeys.length) return;
+						event.preventDefault();
+						event.dataTransfer.dropEffect = "move";
+					},
+					onDragLeave: (event: React.DragEvent<HTMLElement>) => {
+						if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
+						setDragOver((value) => (value === folderId ? null : value));
+					},
+					onDrop: (event: React.DragEvent<HTMLElement>) => {
+						if (!drag.dragKeys.length) return;
+						event.preventDefault();
+						setDragOver(null);
+						drag.dropOnFolder(folderId);
+					},
+				}
+			: {};
 	const rows = (
 		<nav aria-label="素材文件夹" className="asset-library-folder-list">
 			<button
 				type="button"
-				className="asset-library-folder-row"
+				className={folderRowClass("")}
 				aria-current={!controls.folderId ? "page" : undefined}
 				onClick={() => select("")}
+				{...dropProps("")}
 			>
 				<Folder className="size-4 shrink-0" />
 				<span>素材库根目录</span>
@@ -62,10 +93,11 @@ export function AssetLibraryFolders({ controls }: { controls: AssetLibraryFolder
 				>
 					<button
 						type="button"
-						className="asset-library-folder-row"
+						className={folderRowClass(folder.id)}
 						aria-current={folder.id === controls.folderId ? "page" : undefined}
 						title={path.map((entry) => entry.name).join(" / ")}
 						onClick={() => select(folder.id)}
+						{...dropProps(folder.id)}
 					>
 						<Folder className="size-4 shrink-0" />
 						<span>{folder.name}</span>

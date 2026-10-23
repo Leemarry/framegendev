@@ -115,6 +115,7 @@ import { apiResourceURL } from "@/shared/lib/api-base";
 import { cn } from "@/shared/lib/utils";
 import { AssetLibraryMetadataEditor } from "./AssetLibraryMetadataEditor";
 import { AssetLibraryContextMenu } from "./AssetLibraryContextMenu";
+import { ASSET_LIBRARY_DRAG_MIME, useAssetLibraryDrag } from "./AssetLibraryDragContext";
 import { AssetLibraryBulkPanel } from "./AssetLibraryBulkPanel";
 import { AssetLibraryCompareDialog } from "./AssetLibraryCompareDialog";
 import { AssetLibraryUseDialog } from "./AssetLibraryUseDialog";
@@ -327,6 +328,7 @@ export const AssetLibraryWorkspace: React.FC<{
 		y: number;
 	} | null>(null);
 	const [moveItems, setMoveItems] = useState<AssetLibraryItem[] | null>(null);
+	const assetDrag = useAssetLibraryDrag();
 	const [bulkBusy, setBulkBusy] = useState(false);
 	const [bulkProgress, setBulkProgress] = useState<{ done: number; total: number } | null>(null);
 	const [compareAssets, setCompareAssets] = useState<[MediaAsset, MediaAsset] | null>(null);
@@ -1048,6 +1050,19 @@ export const AssetLibraryWorkspace: React.FC<{
 			targetItems,
 		);
 	};
+
+	useEffect(() => {
+		if (!assetDrag || !folderControls || folderUnavailable) return;
+		return assetDrag.registerDropHandler((folderId, keys) => {
+			const targetItems = filteredItems.filter((item) => keys.includes(item.key));
+			if (!targetItems.length || targetItems.some((item) => !item.mediaAsset)) return;
+			if (targetItems.some((item) => (item.mediaAsset?.projectId || "") !== selectedProjectId))
+				return;
+			if (targetItems.every((item) => (item.mediaAsset?.folderId || "") === folderId)) return;
+			setSelectedKeys(new Set(targetItems.map((item) => item.key)));
+			void bulkMove(folderId, targetItems);
+		});
+	}, [assetDrag, bulkMove, filteredItems, folderControls, folderUnavailable, selectedProjectId]);
 
 	const restoreAssetMetadata = async (assets: MediaAsset[]) => {
 		await Promise.all(
@@ -1806,6 +1821,21 @@ export const AssetLibraryWorkspace: React.FC<{
 											: void deleteItem(item)
 									}
 									onDownload={() => void downloadItem(item)}
+									onDragEnd={() => assetDrag?.endDrag()}
+									onDragStart={
+										assetDrag && folderControls && !folderUnavailable && item.mediaAsset
+											? (event) => {
+													const dragItems = (
+														selectedKeys.has(item.key) ? selectedItems : [item]
+													).filter((entry) => entry.mediaAsset);
+													const keys = dragItems.map((entry) => entry.key);
+													event.dataTransfer.setData(ASSET_LIBRARY_DRAG_MIME, JSON.stringify(keys));
+													event.dataTransfer.effectAllowed = "move";
+													assetDrag.beginDrag(keys);
+													if (!selectedKeys.has(item.key)) setSelectedKeys(new Set([item.key]));
+												}
+											: undefined
+									}
 									onRestore={
 										trashMode && item.sourceType === "media"
 											? () => void restoreItem(item)
@@ -2053,6 +2083,8 @@ const AssetLibraryCard: React.FC<{
 	onContextMenu: (event: React.MouseEvent<HTMLElement>) => void;
 	onDelete: () => void;
 	onDownload: () => void;
+	onDragEnd?: () => void;
+	onDragStart?: (event: React.DragEvent<HTMLElement>) => void;
 	onPreview: () => void;
 	onRestore?: () => void;
 	onSelect: (modifiers: LibrarySelectionModifiers) => void;
@@ -2064,6 +2096,8 @@ const AssetLibraryCard: React.FC<{
 	onContextMenu,
 	onDelete,
 	onDownload,
+	onDragEnd,
+	onDragStart,
 	onPreview,
 	onRestore,
 	onSelect,
@@ -2077,11 +2111,14 @@ const AssetLibraryCard: React.FC<{
 	return (
 		<article
 			data-asset-key={item.key}
+			draggable={Boolean(onDragStart)}
 			className={cn(
 				"relative min-w-0 overflow-hidden rounded-sm border bg-card transition-colors",
 				active ? "border-primary" : "border-border hover:border-input",
 			)}
 			onContextMenu={onContextMenu}
+			onDragEnd={onDragEnd}
+			onDragStart={onDragStart}
 		>
 			{selected ? (
 				<span
