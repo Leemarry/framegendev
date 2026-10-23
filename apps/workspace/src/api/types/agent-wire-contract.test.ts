@@ -41,6 +41,7 @@ const MESSAGE_REQUEST_KEYS = [
 	"model",
 	"reasoning",
 	"permission",
+	"speed",
 ] as const satisfies readonly (keyof AgentMessageRequest)[];
 
 const REFERENCE_KEYS = [

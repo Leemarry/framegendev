@@ -44,6 +44,7 @@ export const AgentChatComposerForm: React.FC<{
 	onOpenRuntimeSettings: () => void;
 	onPermissionChange: (value: string) => void;
 	onReasoningChange: (value: string) => void;
+	onSpeedChange: (value: string) => void;
 	onRemoveAttachment: (id: string) => void;
 	onRemoveComment: (id: string) => void;
 	onRetryRuntimeConfig: () => void;
@@ -52,6 +53,7 @@ export const AgentChatComposerForm: React.FC<{
 	onSubmit: (event: React.FormEvent<HTMLFormElement>) => void;
 	permissionValue: string;
 	reasoningValue: string;
+	speedValue: string;
 	runtimeConfig?: AgentRuntimeConfigPayload;
 	runtimeConfigErrorMessage: string;
 	selectedModel: string;
@@ -77,6 +79,7 @@ export const AgentChatComposerForm: React.FC<{
 	onOpenRuntimeSettings,
 	onPermissionChange,
 	onReasoningChange,
+	onSpeedChange,
 	onRemoveAttachment,
 	onRemoveComment,
 	onRetryRuntimeConfig,
@@ -85,6 +88,7 @@ export const AgentChatComposerForm: React.FC<{
 	onSubmit,
 	permissionValue,
 	reasoningValue,
+	speedValue,
 	runtimeConfig,
 	runtimeConfigErrorMessage,
 	selectedModel,
@@ -161,6 +165,7 @@ export const AgentChatComposerForm: React.FC<{
 					modelValue={selectedModel}
 					reasoningValue={reasoningValue}
 					permissionValue={permissionValue}
+					speedValue={speedValue}
 					disabled={disabled}
 					errorMessage={runtimeConfigErrorMessage}
 					isLoading={isRuntimeConfigLoading}
@@ -168,6 +173,7 @@ export const AgentChatComposerForm: React.FC<{
 					onOpenSettings={onOpenRuntimeSettings}
 					onReasoningChange={onReasoningChange}
 					onPermissionChange={onPermissionChange}
+					onSpeedChange={onSpeedChange}
 					onRetry={onRetryRuntimeConfig}
 				/>
 			</div>

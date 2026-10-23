@@ -161,6 +161,10 @@ export const AgentChat: React.FC<AgentChatProps> = ({
 		runtimeConfigForSelectedModel?.permission,
 		persistedRuntimeConfig?.permission ?? persistedRuntimeConfigDefaults.permission ?? "",
 	);
+	const selectedSpeed = normalizeRuntimeConfigValue(
+		runtimeConfigForSelectedModel?.speed,
+		persistedRuntimeConfig?.speed ?? persistedRuntimeConfigDefaults.speed ?? "",
+	);
 	const canSubmit =
 		Boolean(
 			composerState.hasText ||
@@ -228,6 +232,7 @@ export const AgentChat: React.FC<AgentChatProps> = ({
 				runtimeConfigForSelectedModel?.permission,
 				selectedPermission,
 			),
+			speed: buildRuntimeConfigSelection(runtimeConfigForSelectedModel?.speed, selectedSpeed),
 			prompt,
 			references: composerValue.references,
 			selection:
@@ -295,6 +300,7 @@ export const AgentChat: React.FC<AgentChatProps> = ({
 			references: pendingSend.references,
 			reasoning: pendingSend.reasoning,
 			permission: pendingSend.permission,
+			speed: pendingSend.speed,
 		});
 		composerRef.current?.clear();
 		setAttachments([]);
@@ -469,6 +475,7 @@ export const AgentChat: React.FC<AgentChatProps> = ({
 					openComments={openComments}
 					permissionValue={selectedPermission}
 					reasoningValue={selectedReasoning}
+					speedValue={selectedSpeed}
 					runtimeConfig={runtimeConfigForSelectedModel}
 					runtimeConfigErrorMessage={
 						runtimeConfigError ? getRuntimeConfigError(runtimeConfigError) : ""
@@ -482,6 +489,7 @@ export const AgentChat: React.FC<AgentChatProps> = ({
 					onOpenRuntimeSettings={openRuntimeSettings}
 					onPermissionChange={(value) => updateRuntimeConfigValue("permission", value)}
 					onReasoningChange={(value) => updateRuntimeConfigValue("reasoning", value)}
+					onSpeedChange={(value) => updateRuntimeConfigValue("speed", value)}
 					onRemoveAttachment={removeAttachment}
 					onRemoveComment={removeComment}
 					onRetryRuntimeConfig={() => void retryRuntimeConfig()}
@@ -558,6 +566,7 @@ interface PendingAttachmentSend {
 	permission: RuntimeConfigSelection;
 	prompt: string;
 	reasoning: RuntimeConfigSelection;
+	speed: RuntimeConfigSelection;
 	references: AgentComposerValue["references"];
 	comments: DocumentComment[];
 	selection?: string;

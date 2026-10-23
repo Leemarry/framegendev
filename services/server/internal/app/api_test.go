@@ -1037,7 +1037,7 @@ func TestAPIHandler(t *testing.T) {
 		)
 		closeTestHandler(t, agentHandler)
 		sessionID := createAgentSessionForProject(t, agentHandler, "")
-		payload := `{"sessionId":"` + sessionID + `","prompt":"hello","model":{"source":"model","value":"gpt-5"},"reasoning":{"source":"configOption","configId":"reasoning_effort","value":"high"},"permission":{"source":"mode","value":"ask"}}`
+		payload := `{"sessionId":"` + sessionID + `","prompt":"hello","model":{"source":"model","value":"gpt-5"},"reasoning":{"source":"configOption","configId":"reasoning_effort","value":"high"},"permission":{"source":"mode","value":"ask"},"speed":{"source":"configOption","configId":"service_tier","value":"fast"}}`
 		response := requestJSON(t, agentHandler, http.MethodPost, "/api/v1/agent/message", payload)
 		defer response.Body.Close()
 		if response.StatusCode != http.StatusOK {
@@ -1045,8 +1045,8 @@ func TestAPIHandler(t *testing.T) {
 		}
 		select {
 		case request := <-requests:
-			if request.Model.Value != "gpt-5" || request.Reasoning.ConfigID != "reasoning_effort" || request.Permission.Value != "ask" {
-				t.Fatalf("runtime config selections = %#v %#v %#v, want model/reasoning/permission", request.Model, request.Reasoning, request.Permission)
+			if request.Model.Value != "gpt-5" || request.Reasoning.ConfigID != "reasoning_effort" || request.Permission.Value != "ask" || request.Speed.Value != "fast" {
+				t.Fatalf("runtime config selections = %#v %#v %#v %#v, want model/reasoning/permission/speed", request.Model, request.Reasoning, request.Permission, request.Speed)
 			}
 		case <-time.After(time.Second):
 			t.Fatal("agent runner was not called")

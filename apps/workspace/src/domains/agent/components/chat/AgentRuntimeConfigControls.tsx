@@ -3,6 +3,7 @@ import {
 	ChevronDown,
 	ChevronRight,
 	CircleAlert,
+	Gauge,
 	LayoutGrid,
 	Loader2,
 	type LucideIcon,
@@ -37,6 +38,7 @@ interface AgentRuntimeConfigControlsProps {
 	modelValue: string;
 	reasoningValue: string;
 	permissionValue: string;
+	speedValue: string;
 	disabled: boolean;
 	errorMessage: string;
 	isLoading: boolean;
@@ -44,6 +46,7 @@ interface AgentRuntimeConfigControlsProps {
 	onOpenSettings: () => void;
 	onReasoningChange: (value: string) => void;
 	onPermissionChange: (value: string) => void;
+	onSpeedChange: (value: string) => void;
 	onRetry: () => void;
 }
 
@@ -52,6 +55,7 @@ export const AgentRuntimeConfigControls: React.FC<AgentRuntimeConfigControlsProp
 	modelValue,
 	reasoningValue,
 	permissionValue,
+	speedValue,
 	disabled,
 	errorMessage,
 	isLoading,
@@ -59,11 +63,15 @@ export const AgentRuntimeConfigControls: React.FC<AgentRuntimeConfigControlsProp
 	onOpenSettings,
 	onReasoningChange,
 	onPermissionChange,
+	onSpeedChange,
 	onRetry,
 }) => {
-	const hasRuntimeConfigOptions = [config?.model, config?.reasoning, config?.permission].some(
-		(item) => runtimeConfigOptions(item).length > 0,
-	);
+	const hasRuntimeConfigOptions = [
+		config?.model,
+		config?.reasoning,
+		config?.permission,
+		config?.speed,
+	].some((item) => runtimeConfigOptions(item).length > 0);
 	if (!hasRuntimeConfigOptions && isLoading) {
 		return (
 			<div className="agent-runtime-config-loading" role="status">
@@ -108,7 +116,7 @@ export const AgentRuntimeConfigControls: React.FC<AgentRuntimeConfigControlsProp
 	return (
 		<div className="agent-runtime-config">
 			<AgentRuntimeConfigSelect
-				label="模式"
+				label="权限"
 				icon={LayoutGrid}
 				config={config?.permission}
 				value={permissionValue}
@@ -129,6 +137,14 @@ export const AgentRuntimeConfigControls: React.FC<AgentRuntimeConfigControlsProp
 				value={reasoningValue}
 				disabled={disabled}
 				onChange={onReasoningChange}
+			/>
+			<AgentRuntimeConfigSelect
+				label="速度"
+				icon={Gauge}
+				config={config?.speed}
+				value={speedValue}
+				disabled={disabled}
+				onChange={onSpeedChange}
 			/>
 		</div>
 	);
@@ -219,13 +235,37 @@ const AgentRuntimeConfigSelect: React.FC<AgentRuntimeConfigSelectProps> = ({
 };
 
 const runtimeOptionLabel = (label: string, name: string) => {
-	const labels: Record<string, string> =
-		label === "模式"
-			? { "Read-only": "请求批准", Agent: "工作区自动", "Agent (full access)": "完全访问" }
-			: label === "推理强度"
-				? { low: "低", medium: "中", high: "高", xhigh: "超高", max: "最大", ultra: "极高" }
-				: {};
-	return labels[name] ?? name;
+	if (label === "权限") {
+		const permissionLabels: Record<string, string> = {
+			"Read-only": "请求批准",
+			Agent: "帮我批准 autoReview",
+			autoReview: "帮我批准 autoReview",
+			"Agent (full access)": "完全访问",
+		};
+		return permissionLabels[name] ?? name;
+	}
+	if (label === "速度") {
+		const speedLabels: Record<string, string> = {
+			default: "默认速度",
+			standard: "标准",
+			fast: "快速",
+			flex: "弹性",
+			priority: "优先",
+		};
+		return speedLabels[name.toLowerCase()] ?? name;
+	}
+	if (label === "推理强度") {
+		const reasoningLabels: Record<string, string> = {
+			low: "低",
+			medium: "中",
+			high: "高",
+			xhigh: "超高",
+			max: "最大",
+			ultra: "极高",
+		};
+		return reasoningLabels[name] ?? name;
+	}
+	return name;
 };
 
 const AgentRuntimeModelSelect: React.FC<AgentRuntimeConfigSelectProps> = ({

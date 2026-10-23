@@ -149,6 +149,7 @@ type AgentRuntimeConfigResponse struct {
 	Model      *AgentRuntimeSelectConfig `json:"model,omitempty"`
 	Reasoning  *AgentRuntimeSelectConfig `json:"reasoning,omitempty"`
 	Permission *AgentRuntimeSelectConfig `json:"permission,omitempty"`
+	Speed      *AgentRuntimeSelectConfig `json:"speed,omitempty"`
 }
 
 // AgentRuntimeSelectConfig is one runtime select control.
@@ -369,6 +370,7 @@ type AgentMessageRequest struct {
 	Model           AgentACPConfigSelection    `json:"model,omitempty"`
 	Reasoning       AgentACPConfigSelection    `json:"reasoning,omitempty"`
 	Permission      AgentACPConfigSelection    `json:"permission,omitempty"`
+	Speed           AgentACPConfigSelection    `json:"speed,omitempty"`
 }
 
 // AgentRunRequest is the normalized runtime request passed to an agent runner.
@@ -397,6 +399,7 @@ type AgentRunRequest struct {
 	Model                 AgentACPConfigSelection
 	Reasoning             AgentACPConfigSelection
 	Permission            AgentACPConfigSelection
+	Speed                 AgentACPConfigSelection
 }
 
 // AgentRunResult is returned by an agent runner.

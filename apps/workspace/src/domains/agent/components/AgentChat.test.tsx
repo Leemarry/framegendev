@@ -20,6 +20,15 @@ const testState = vi.hoisted(() => ({
 			currentValue: "build",
 			options: [{ name: "build", value: "build" }],
 		},
+		speed: {
+			configId: "service_tier",
+			currentValue: "fast",
+			options: [
+				{ name: "Standard", value: "standard" },
+				{ name: "Fast", value: "fast" },
+			],
+			source: "configOption",
+		},
 	} as AgentRuntimeConfigPayload | undefined,
 	runtimeConfigError: null as unknown,
 	runtimeIsValidating: false,
@@ -84,6 +93,7 @@ vi.mock("@/domains/agent/components/chat/AgentChatComposerForm", () => ({
 		runtimeConfig,
 		runtimeConfigErrorMessage,
 		selectedModel,
+		speedValue,
 	}: {
 		composerRef: { current: unknown };
 		isRuntimeConfigLoading: boolean;
@@ -95,6 +105,7 @@ vi.mock("@/domains/agent/components/chat/AgentChatComposerForm", () => ({
 		runtimeConfig?: { reasoning?: unknown };
 		runtimeConfigErrorMessage: string;
 		selectedModel: string;
+		speedValue: string;
 	}) => {
 		composerRef.current = {
 			clear: vi.fn(),
@@ -115,6 +126,7 @@ vi.mock("@/domains/agent/components/chat/AgentChatComposerForm", () => ({
 				data-runtime-config-loading={isRuntimeConfigLoading ? "true" : "false"}
 				data-runtime-error={runtimeConfigErrorMessage}
 				data-selected-model={selectedModel}
+				data-speed-value={speedValue}
 			>
 				<button type="button" onClick={() => onModelChange("opencode/big-pickle")}>
 					Select Big Pickle
@@ -170,6 +182,15 @@ const defaultRuntimeConfig = () => ({
 		configId: "permission",
 		currentValue: "build",
 		options: [{ name: "build", value: "build" }],
+	},
+	speed: {
+		configId: "service_tier",
+		currentValue: "fast",
+		options: [
+			{ name: "Standard", value: "standard" },
+			{ name: "Fast", value: "fast" },
+		],
+		source: "configOption",
 	},
 });
 
@@ -285,6 +306,30 @@ describe("AgentChat runtime config persistence", () => {
 			runtimeConfigByProject: {
 				"project-1": { model: "opencode/big-pickle" },
 			},
+		});
+	});
+
+	it("passes the selected service speed to the prompt", async () => {
+		vi.resetModules();
+		const { AgentChat } = await import("./AgentChat");
+		renderAgentChat(AgentChat);
+
+		await waitFor(() => {
+			expect(screen.getByTestId("composer-form").dataset.speedValue).toBe("fast");
+		});
+		fireEvent.click(screen.getByRole("button", { name: "Run Prompt" }));
+
+		await waitFor(() => {
+			expect(testState.runAgentPrompt).toHaveBeenCalledWith(
+				"hello",
+				expect.objectContaining({
+					speed: {
+						configId: "service_tier",
+						source: "configOption",
+						value: "fast",
+					},
+				}),
+			);
 		});
 	});
 

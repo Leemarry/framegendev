@@ -575,6 +575,7 @@ func (runtime *AgentRuntime) runAgent(
 		Model:                 payload.Model,
 		Reasoning:             payload.Reasoning,
 		Permission:            payload.Permission,
+		Speed:                 payload.Speed,
 	}, publish)
 	if err != nil && ctx.Err() == context.Canceled {
 		_ = finishRun("cancelled", "Agent 运行已中断。")

@@ -539,6 +539,9 @@ func applyACPSessionSelections(ctx context.Context, conn acpSessionConfigurator,
 	if err := applyACPConfigSelection(ctx, conn, sessionID, request.Permission, "permission", logArgs); err != nil {
 		return err
 	}
+	if err := applyACPConfigSelection(ctx, conn, sessionID, request.Speed, "speed", logArgs); err != nil {
+		return err
+	}
 	return nil
 }
 

@@ -451,6 +451,10 @@ func TestAgentRuntimeConfigFromACPSession(t *testing.T) {
 		{Name: "Low", Value: acp.SessionConfigValueId("low")},
 		{Name: "High", Value: acp.SessionConfigValueId("high")},
 	}
+	speedOptions := acp.SessionConfigSelectOptionsUngrouped{
+		{Name: "Standard", Value: acp.SessionConfigValueId("standard")},
+		{Name: "Fast", Value: acp.SessionConfigValueId("fast")},
+	}
 	config := AgentRuntimeConfigFromACPSession(acp.NewSessionResponse{
 		SessionId: acp.SessionId("session-1"),
 		Modes: &acp.SessionModeState{
@@ -484,6 +488,14 @@ func TestAgentRuntimeConfigFromACPSession(t *testing.T) {
 					Category:     &reasoningCategory,
 					CurrentValue: acp.SessionConfigValueId("high"),
 					Options:      acp.SessionConfigSelectOptions{Ungrouped: &reasoningOptions},
+				},
+			},
+			{
+				Select: &acp.SessionConfigOptionSelect{
+					Id:           acp.SessionConfigId("service_tier"),
+					Name:         "Speed",
+					CurrentValue: acp.SessionConfigValueId("standard"),
+					Options:      acp.SessionConfigSelectOptions{Ungrouped: &speedOptions},
 				},
 			},
 		},
@@ -520,6 +532,16 @@ func TestAgentRuntimeConfigFromACPSession(t *testing.T) {
 	}
 	if len(config.Permission.Options) != 2 || config.Permission.Options[0].Description != modeDescription {
 		t.Fatalf("permission options = %#v, want ask/full-access modes", config.Permission.Options)
+	}
+
+	if config.Speed == nil {
+		t.Fatal("speed config is nil")
+	}
+	if config.Speed.ConfigID != "service_tier" || config.Speed.CurrentValue != "standard" {
+		t.Fatalf("speed config = %#v, want ACP service_tier option", config.Speed)
+	}
+	if len(config.Speed.Options) != 2 || config.Speed.Options[1].Value != "fast" {
+		t.Fatalf("speed options = %#v, want standard/fast", config.Speed.Options)
 	}
 }
 

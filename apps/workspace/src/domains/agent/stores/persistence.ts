@@ -4,7 +4,7 @@ import { immer } from "zustand/middleware/immer";
 import type { AgentGenerationPlanIntent } from "@/api/types/agent";
 
 export type DocumentAgentRuntimeMode = "mock" | "remote";
-export type AgentRuntimeConfigField = "model" | "reasoning" | "permission";
+export type AgentRuntimeConfigField = "model" | "reasoning" | "permission" | "speed";
 export type PersistedAgentRuntimeConfig = Partial<Record<AgentRuntimeConfigField, string>>;
 
 // A selection/form card the user has already decided. Persisted so the card
@@ -159,7 +159,7 @@ const normalizeRuntimeConfig = (value: unknown) => {
 	if (!value || typeof value !== "object" || Array.isArray(value)) return {};
 
 	const normalized: PersistedAgentRuntimeConfig = {};
-	for (const field of ["model", "reasoning", "permission"] as const) {
+	for (const field of ["model", "reasoning", "permission", "speed"] as const) {
 		const fieldValue = (value as Record<string, unknown>)[field];
 		if (typeof fieldValue === "string" && fieldValue.trim()) {
 			normalized[field] = fieldValue.trim();

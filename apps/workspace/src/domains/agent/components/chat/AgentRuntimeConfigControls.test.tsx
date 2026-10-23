@@ -51,10 +51,12 @@ const runtimeControlsElement = (
 		modelValue={options.modelValue ?? ""}
 		permissionValue=""
 		reasoningValue=""
+		speedValue=""
 		onModelChange={options.onModelChange ?? vi.fn()}
 		onOpenSettings={options.onOpenSettings ?? vi.fn()}
 		onPermissionChange={vi.fn()}
 		onReasoningChange={vi.fn()}
+		onSpeedChange={vi.fn()}
 		onRetry={options.onRetry ?? vi.fn()}
 	/>
 );
@@ -76,7 +78,7 @@ describe("AgentRuntimeConfigControls", () => {
 		expect(screen.getByRole("status")).toHaveTextContent("配置读取中");
 		expect(screen.queryByText("模型")).toBeNull();
 		expect(screen.queryByText("推理强度")).toBeNull();
-		expect(screen.queryByText("模式")).toBeNull();
+		expect(screen.queryByText("权限")).toBeNull();
 	});
 
 	it("shows a compact recovery state and runs its recovery callbacks", () => {
@@ -103,7 +105,7 @@ describe("AgentRuntimeConfigControls", () => {
 		renderControls(baseConfig, { errorMessage: "运行时暂时不可用" });
 
 		expect(screen.getByLabelText("模型")).toBeTruthy();
-		expect(screen.getByLabelText("模式")).toBeTruthy();
+		expect(screen.getByLabelText("权限")).toBeTruthy();
 		expect(screen.queryByRole("alert")).toBeNull();
 		expect(screen.queryByRole("button", { name: "重试" })).toBeNull();
 	});
@@ -112,9 +114,9 @@ describe("AgentRuntimeConfigControls", () => {
 		renderControls(baseConfig);
 
 		expect(screen.getByLabelText("模型")).toBeTruthy();
-		expect(screen.getByLabelText("模式")).toBeTruthy();
+		expect(screen.getByLabelText("权限")).toBeTruthy();
 		expect(screen.queryByText("模型")).toBeNull();
-		expect(screen.queryByText("模式")).toBeNull();
+		expect(screen.queryByText("权限")).toBeNull();
 		expect(screen.queryByText("推理强度")).toBeNull();
 		expect(screen.queryByText("未返回选项")).toBeNull();
 		expect(screen.queryByText("读取中")).toBeNull();
@@ -133,6 +135,23 @@ describe("AgentRuntimeConfigControls", () => {
 		expect(screen.getByLabelText("推理强度")).toBeTruthy();
 		expect(screen.queryByText("推理强度")).toBeNull();
 		expect(screen.getByText("中等")).toBeTruthy();
+	});
+
+	it("shows speed control with localized service tier labels", () => {
+		renderControls({
+			...baseConfig,
+			speed: {
+				configId: "service_tier",
+				currentValue: "fast",
+				options: [
+					{ name: "Standard", value: "standard" },
+					{ name: "Fast", value: "fast" },
+				],
+			},
+		});
+
+		expect(screen.getByLabelText("速度")).toBeTruthy();
+		expect(screen.getByText("快速")).toBeTruthy();
 	});
 
 	it("shows category and model columns for model options", () => {

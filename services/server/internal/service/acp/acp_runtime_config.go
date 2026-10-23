@@ -62,6 +62,10 @@ func agentRuntimeConfigFromACPSession(session acp.NewSessionResponse, filter age
 			if config.Permission == nil {
 				config.Permission = selectConfig
 			}
+			continue
+		}
+		if IsACPSpeedConfig(*option.Select) && config.Speed == nil {
+			config.Speed = selectConfig
 		}
 	}
 	if config.Reasoning == nil && config.Model != nil && agentRuntimeModelOptionsIncludeOpenCodeThinking(config.Model.Options) {
@@ -510,6 +514,11 @@ func IsACPReasoningConfig(option acp.SessionConfigOptionSelect) bool {
 func IsACPPermissionConfig(option acp.SessionConfigOptionSelect) bool {
 	return HasACPConfigCategory(option, acp.SessionConfigOptionCategoryMode) ||
 		ACPConfigNameContains(option, "permission", "permissions", "approval", "approvals", "mode", "sandbox", "access", "权限", "批准")
+}
+
+// IsACPSpeedConfig reports whether an ACP option selects service speed.
+func IsACPSpeedConfig(option acp.SessionConfigOptionSelect) bool {
+	return ACPConfigNameContains(option, "service_tier", "service tier", "servicetier", "speed", "速度")
 }
 
 // HasACPConfigCategory reports whether an ACP option has a category.

@@ -58,6 +58,7 @@ interface RunAgentPromptOptions {
 	model?: AgentACPConfigSelection;
 	reasoning?: AgentACPConfigSelection;
 	permission?: AgentACPConfigSelection;
+	speed?: AgentACPConfigSelection;
 	references?: AgentReference[];
 	reuseCurrentRun?: boolean;
 	selection?: string;
@@ -297,6 +298,7 @@ const runStreamingACPAgent = async (
 			model: options.model,
 			reasoning: options.reasoning,
 			permission: options.permission,
+			speed: options.speed,
 		});
 
 		await waitForStreamingRun(connection.sessionId, projectId);

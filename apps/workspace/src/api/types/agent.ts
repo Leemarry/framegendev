@@ -195,6 +195,7 @@ export interface AgentRuntimeConfigResponse {
 	model?: AgentRuntimeSelectConfig;
 	reasoning?: AgentRuntimeSelectConfig;
 	permission?: AgentRuntimeSelectConfig;
+	speed?: AgentRuntimeSelectConfig;
 }
 
 export interface AgentRuntimeSelectConfig {
@@ -453,6 +454,7 @@ export interface AgentMessageRequest {
 	model?: AgentACPConfigSelection;
 	reasoning?: AgentACPConfigSelection;
 	permission?: AgentACPConfigSelection;
+	speed?: AgentACPConfigSelection;
 }
 
 export interface AgentFinalResponse {

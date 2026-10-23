@@ -50,7 +50,8 @@
 		"selectionText": "选中文本",
 		"model": { "configId": "model", "source": "configOption", "value": "mediago/minimax-m3" },
 		"reasoning": { "configId": "effort", "source": "configOption", "value": "high" },
-		"permission": { "configId": "permission", "source": "configOption", "value": "build" }
+		"permission": { "configId": "permission", "source": "configOption", "value": "build" },
+		"speed": { "configId": "service_tier", "source": "configOption", "value": "fast" }
 	},
 	"reference": {
 		"kind": "asset",
