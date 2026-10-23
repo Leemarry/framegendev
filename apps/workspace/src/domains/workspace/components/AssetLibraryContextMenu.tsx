@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import type { ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { Heart, RotateCcw, Trash2, Wand2, X } from "lucide-react";
+import { FolderOpen, Heart, RotateCcw, Trash2, Wand2, X } from "lucide-react";
 
 export type AssetLibraryContextMenuProps = {
 	busy: boolean;
@@ -12,6 +12,7 @@ export type AssetLibraryContextMenuProps = {
 	y: number;
 	onClearSelection: () => void;
 	onClose: () => void;
+	onMove?: () => void;
 	onRestore: () => void;
 	onToggleFavorite: () => void;
 	onTrash: () => void;
@@ -27,6 +28,7 @@ export function AssetLibraryContextMenu({
 	y,
 	onClearSelection,
 	onClose,
+	onMove,
 	onRestore,
 	onToggleFavorite,
 	onTrash,
@@ -56,7 +58,7 @@ export function AssetLibraryContextMenu({
 	};
 	const label = selectedCount > 1 ? `已选择 ${selectedCount} 项` : "素材操作";
 	const left = Math.max(8, Math.min(x, window.innerWidth - 232));
-	const top = Math.max(8, Math.min(y, window.innerHeight - 224));
+	const top = Math.max(8, Math.min(y, window.innerHeight - 264));
 
 	return createPortal(
 		<div
@@ -92,6 +94,14 @@ export function AssetLibraryContextMenu({
 					/>
 				</>
 			)}
+			{!trashMode && selectedCount > 1 && onMove ? (
+				<MenuAction
+					icon={<FolderOpen className="size-3.5" />}
+					label="移动到文件夹"
+					disabled={busy}
+					onClick={() => action(onMove)}
+				/>
+			) : null}
 			<MenuAction
 				icon={<Trash2 className="size-3.5" />}
 				label={trashMode ? "彻底删除" : "移入回收站"}

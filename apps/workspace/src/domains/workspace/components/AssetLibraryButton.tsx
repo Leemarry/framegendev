@@ -326,6 +326,7 @@ export const AssetLibraryWorkspace: React.FC<{
 		x: number;
 		y: number;
 	} | null>(null);
+	const [moveItems, setMoveItems] = useState<AssetLibraryItem[] | null>(null);
 	const [bulkBusy, setBulkBusy] = useState(false);
 	const [bulkProgress, setBulkProgress] = useState<{ done: number; total: number } | null>(null);
 	const [compareAssets, setCompareAssets] = useState<[MediaAsset, MediaAsset] | null>(null);
@@ -566,6 +567,13 @@ export const AssetLibraryWorkspace: React.FC<{
 			? selectedKeys.size > 1 && selectedKeys.has(contextMenu.key)
 				? bulkAssets
 				: [contextItem.mediaAsset]
+			: [];
+	const contextMoveItems =
+		contextAssets.length > 1
+			? selectedItems.filter(
+					(item) =>
+						item.mediaAsset && contextAssets.some((asset) => asset.id === item.mediaAsset?.id),
+				)
 			: [];
 	const contextFavorite =
 		contextAssets.length > 0 && contextAssets.every((asset) => asset.favorite);
@@ -895,15 +903,16 @@ export const AssetLibraryWorkspace: React.FC<{
 		successLabel: string,
 		apply: (asset: MediaAsset) => Promise<unknown>,
 		undo?: (assets: MediaAsset[]) => Promise<void>,
+		targetItems: AssetLibraryItem[] = selectedItems,
 	) => {
-		if (bulkBusy || !bulkAssets.length) return;
-		const total = selectedItems.length;
+		if (bulkBusy || !targetItems.length) return;
+		const total = targetItems.length;
 		setBulkBusy(true);
 		setBulkProgress({ done: 0, total });
 		const failed: string[] = [];
 		const succeeded: MediaAsset[] = [];
 		let done = 0;
-		for (const item of selectedItems) {
+		for (const item of targetItems) {
 			const asset = item.mediaAsset;
 			if (asset) {
 				try {
@@ -1015,13 +1024,14 @@ export const AssetLibraryWorkspace: React.FC<{
 		);
 	};
 
-	const bulkMove = async (destination: string) => {
+	const bulkMove = async (destination: string, targetItems: AssetLibraryItem[] = selectedItems) => {
 		const folderName = destination
 			? ((folderControls?.folders ?? []).find((folder) => folder.id === destination)?.name ??
 				"文件夹")
 			: "素材库根目录";
+		const targetCount = targetItems.length;
 		await runBulkAssetAction(
-			`已将 ${bulkAssets.length} 项素材移至「${folderName}」`,
+			`已将 ${targetCount} 项素材移至「${folderName}」`,
 			(asset) =>
 				updateMediaAssetFields(asset.id, { folderId: destination }, asset.projectId || undefined),
 			async (assets) => {
@@ -1035,6 +1045,7 @@ export const AssetLibraryWorkspace: React.FC<{
 					),
 				);
 			},
+			targetItems,
 		);
 	};
 
@@ -1930,6 +1941,36 @@ export const AssetLibraryWorkspace: React.FC<{
 			{compareAssets ? (
 				<AssetLibraryCompareDialog assets={compareAssets} onClose={() => setCompareAssets(null)} />
 			) : null}
+			{moveItems && folderControls && moveItems[0]?.mediaAsset ? (
+				<DialogPrimitive.Root
+					open
+					onOpenChange={(nextOpen) => {
+						if (!nextOpen) setMoveItems(null);
+					}}
+				>
+					<DialogPrimitive.Portal>
+						<DialogPrimitive.Overlay className="fixed inset-0 z-[55] bg-foreground/30 p-4 backdrop-blur-sm" />
+						<DialogPrimitive.Content className="fixed left-1/2 top-1/2 z-[60] grid w-[calc(100vw-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 gap-3 rounded-lg border border-border bg-card p-4 text-card-foreground shadow-2xl outline-none">
+							<DialogPrimitive.Title className="text-sm font-semibold">
+								移动 {moveItems.length} 项素材
+							</DialogPrimitive.Title>
+							<DialogPrimitive.Description className="text-xs text-muted-foreground">
+								选择目标文件夹；移动后可再次调整。
+							</DialogPrimitive.Description>
+							<AssetLibraryMove
+								key={`context-move:${moveItems[0].key}:${moveItems[0].mediaAsset.folderId || ""}`}
+								asset={moveItems[0].mediaAsset}
+								folders={folderControls.folders}
+								busy={bulkBusy}
+								onMove={async (destination) => {
+									await bulkMove(destination, moveItems);
+									setMoveItems(null);
+								}}
+							/>
+						</DialogPrimitive.Content>
+					</DialogPrimitive.Portal>
+				</DialogPrimitive.Root>
+			) : null}
 			{contextMenu && contextItem && contextAssets.length > 0 ? (
 				<AssetLibraryContextMenu
 					busy={bulkBusy}
@@ -1940,6 +1981,14 @@ export const AssetLibraryWorkspace: React.FC<{
 					y={contextMenu.y}
 					onClearSelection={() => setSelectedKeys(new Set())}
 					onClose={() => setContextMenu(null)}
+					onMove={
+						folderControls &&
+						!folderUnavailable &&
+						contextMoveItems.length > 1 &&
+						contextAssets.every((asset) => (asset.projectId || "") === selectedProjectId)
+							? () => setMoveItems(contextMoveItems)
+							: undefined
+					}
 					onRestore={() => {
 						if (contextAssets.length > 1) void bulkRestore();
 						else if (contextItem) void restoreItem(contextItem);

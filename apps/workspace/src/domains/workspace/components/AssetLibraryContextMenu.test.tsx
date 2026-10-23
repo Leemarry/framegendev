@@ -11,6 +11,7 @@ const renderMenu = (
 	const onRestore = vi.fn();
 	const onUse = vi.fn();
 	const onClearSelection = vi.fn();
+	const onMove = vi.fn();
 	render(
 		<AssetLibraryContextMenu
 			busy={false}
@@ -21,6 +22,7 @@ const renderMenu = (
 			y={60}
 			onClearSelection={onClearSelection}
 			onClose={onClose}
+			onMove={onMove}
 			onRestore={onRestore}
 			onToggleFavorite={onToggleFavorite}
 			onTrash={onTrash}
@@ -28,7 +30,7 @@ const renderMenu = (
 			{...overrides}
 		/>,
 	);
-	return { onClose, onToggleFavorite, onTrash, onRestore, onUse, onClearSelection };
+	return { onClose, onToggleFavorite, onTrash, onRestore, onUse, onClearSelection, onMove };
 };
 
 describe("AssetLibraryContextMenu", () => {
@@ -50,6 +52,18 @@ describe("AssetLibraryContextMenu", () => {
 		expect(screen.getByRole("menuitem", { name: "恢复" })).toBeTruthy();
 		expect(screen.getByRole("menuitem", { name: "彻底删除" })).toBeTruthy();
 		expect(screen.queryByRole("menuitem", { name: "收藏" })).toBeNull();
+	});
+
+	it("moves multiple selected assets and hides the action for a single asset", () => {
+		const callbacks = renderMenu();
+		fireEvent.click(screen.getByRole("menuitem", { name: "移动到文件夹" }));
+
+		expect(callbacks.onClose).toHaveBeenCalledOnce();
+		expect(callbacks.onMove).toHaveBeenCalledOnce();
+
+		cleanup();
+		renderMenu({ selectedCount: 1 });
+		expect(screen.queryByRole("menuitem", { name: "移动到文件夹" })).toBeNull();
 	});
 
 	it("closes on Escape", () => {
