@@ -461,6 +461,7 @@ const AgentSessionHistoryMenu: React.FC<{
 		return (
 			<div
 				className="agent-history-menu absolute right-0 top-full z-50 mt-1 w-72 rounded-sm border border-border bg-popover p-3 text-sm text-muted-foreground shadow-lg"
+				data-agent-surface-layer=""
 				role="menu"
 			>
 				打开项目后可以查看历史会话。
@@ -471,6 +472,7 @@ const AgentSessionHistoryMenu: React.FC<{
 	return (
 		<section
 			className="agent-history-menu absolute right-0 top-full z-50 mt-1 flex max-h-[min(28rem,calc(100vh-8rem))] w-[min(24rem,calc(100vw-2rem))] min-w-72 flex-col overflow-hidden rounded-sm border border-border bg-popover text-popover-foreground shadow-lg"
+			data-agent-surface-layer=""
 			role="menu"
 		>
 			<div className="border-b border-border px-3 py-2">

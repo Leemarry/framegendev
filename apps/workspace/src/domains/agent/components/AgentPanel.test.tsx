@@ -149,6 +149,7 @@ describe("AgentPanel", () => {
 		fireEvent.click(screen.getByRole("button", { name: /历史会话/ }));
 
 		expect(screen.getByRole("menu")).toBeTruthy();
+		expect(screen.getByRole("menu")).toHaveAttribute("data-agent-surface-layer", "");
 		expect(screen.getByText("整理素材清单")).toBeTruthy();
 		expect(screen.getByText("整理素材")).toBeTruthy();
 		expect(screen.getByText("当前聊天内容")).toBeTruthy();
@@ -380,6 +381,7 @@ describe("project Drami dock", () => {
 		renderDock();
 		const chat = screen.getByText("当前聊天内容");
 		expect(chat.closest("[hidden]")).toBeTruthy();
+		expect(screen.getByRole("region", { name: "项目 Drami" })).toHaveClass("global-agent-surface");
 		fireEvent.click(screen.getByRole("button", { name: "打开 Drami" }));
 		expect(screen.getByRole("dialog", { name: "项目 Drami" })).toBeTruthy();
 		expect(chat.closest("[hidden]")).toBeNull();

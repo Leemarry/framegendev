@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { KeyboardEvent, PointerEvent } from "react";
 import { useAgentLayoutStore } from "@/lib/stores/agent-layout";
+import { AgentSurfaceLayerProvider } from "@/shared/components/AgentSurfaceLayer";
 import { AgentPanel } from "./AgentPanel";
 
 type Geometry = { width: number; height: number; x: number; y: number };
@@ -137,7 +138,7 @@ export function ProjectAgentDock() {
 			aria-label="项目 Drami"
 			role={expanded ? "dialog" : "region"}
 			data-presentation={expanded ? "floating" : "collapsed"}
-			className="project-agent-dock absolute inset-x-0 bottom-4 z-40 mx-auto flex flex-col rounded-xl border border-border bg-ide-panel shadow-xl"
+			className="project-agent-dock global-agent-surface absolute inset-x-0 bottom-4 z-[45] mx-auto flex flex-col rounded-xl border border-border bg-ide-panel shadow-xl"
 			style={
 				expanded
 					? {
@@ -174,12 +175,14 @@ export function ProjectAgentDock() {
 				gesture.current = null;
 			}}
 		>
-			<AgentPanel
-				expanded={expanded}
-				onExpandedChange={setExpanded}
-				onHeaderPointerDown={(event) => begin(event, "move")}
-				onHeaderKeyDown={(event) => keyboard(event, "move")}
-			/>
+			<AgentSurfaceLayerProvider>
+				<AgentPanel
+					expanded={expanded}
+					onExpandedChange={setExpanded}
+					onHeaderPointerDown={(event) => begin(event, "move")}
+					onHeaderKeyDown={(event) => keyboard(event, "move")}
+				/>
+			</AgentSurfaceLayerProvider>
 			{expanded &&
 				handles.map(({ edge, label, className }) => (
 					<div
