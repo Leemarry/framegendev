@@ -61,6 +61,18 @@ vi.mock("@/components/VideoPlayer", () => ({
 	),
 }));
 
+const toastMock = vi.hoisted(() => ({
+	error: vi.fn(),
+	success: vi.fn(),
+}));
+
+vi.mock("@/shared/lib/toast", () => ({
+	default: {
+		error: toastMock.error,
+		success: toastMock.success,
+	},
+}));
+
 class TestPointerEvent extends MouseEvent {
 	pointerId: number;
 	pointerType: string;
@@ -849,7 +861,7 @@ describe("AssetLibraryButton", () => {
 
 		fireEvent.click(first, { ctrlKey: true });
 		fireEvent.click(second, { ctrlKey: true });
-		expect(screen.getByText("已选择 2 项")).toBeTruthy();
+		expect(within(screen.getByLabelText("已选素材")).getByText("已选择 2 项")).toBeTruthy();
 
 		fireEvent.contextMenu(second, { clientX: 120, clientY: 80 });
 		expect(screen.getByRole("menu", { name: "已选择 2 项" })).toBeTruthy();
@@ -864,6 +876,72 @@ describe("AssetLibraryButton", () => {
 		expect(updateMediaAssetFields).toHaveBeenCalledWith(
 			"second-media",
 			{ favorite: true },
+			undefined,
+		);
+	});
+
+	it("removes individual assets from the selected tray and clears it", async () => {
+		vi.mocked(getMediaAssets).mockResolvedValue({
+			assets: [
+				mediaAsset({ filename: "first.png", id: "first-media" }),
+				mediaAsset({ filename: "second.png", id: "second-media" }),
+			],
+		});
+
+		renderAssetLibraryButton("/");
+		fireEvent.click(screen.getByRole("button", { name: "打开素材库" }));
+		await screen.findByRole("dialog", { name: "全局素材库" });
+		const first = await screen.findByRole("button", { name: "预览 first.png" });
+		const second = screen.getByRole("button", { name: "预览 second.png" });
+
+		fireEvent.click(first, { ctrlKey: true });
+		fireEvent.click(second, { ctrlKey: true });
+		const tray = screen.getByLabelText("已选素材");
+		expect(within(tray).getByText("已选择 2 项")).toBeTruthy();
+
+		fireEvent.click(within(tray).getByRole("button", { name: "取消选择 first.png" }));
+		expect(within(tray).getByText("已选择 1 项")).toBeTruthy();
+		expect(within(tray).queryByText("first.png")).not.toBeInTheDocument();
+		expect(within(tray).getByText("second.png")).toBeTruthy();
+
+		fireEvent.click(within(tray).getByRole("button", { name: "清空" }));
+		expect(screen.queryByLabelText("已选素材")).not.toBeInTheDocument();
+	});
+
+	it("offers undo after a bulk favorite action", async () => {
+		vi.mocked(getMediaAssets).mockResolvedValue({
+			assets: [
+				mediaAsset({ filename: "first.png", id: "first-media" }),
+				mediaAsset({ filename: "second.png", id: "second-media" }),
+			],
+		});
+
+		renderAssetLibraryButton("/");
+		fireEvent.click(screen.getByRole("button", { name: "打开素材库" }));
+		await screen.findByRole("dialog", { name: "全局素材库" });
+		const first = await screen.findByRole("button", { name: "预览 first.png" });
+		const second = screen.getByRole("button", { name: "预览 second.png" });
+		fireEvent.click(first, { ctrlKey: true });
+		fireEvent.click(second, { ctrlKey: true });
+		fireEvent.contextMenu(second, { clientX: 120, clientY: 80 });
+		fireEvent.click(screen.getByRole("menuitem", { name: "收藏" }));
+
+		await waitFor(() => expect(toastMock.success).toHaveBeenCalled());
+		const options = toastMock.success.mock.calls.find(
+			([label]) => label === "已收藏所选素材",
+		)?.[1] as { actionLabel?: string; onClick?: () => void } | undefined;
+		expect(options?.actionLabel).toBe("撤销");
+
+		options?.onClick?.();
+		await waitFor(() => expect(updateMediaAssetFields).toHaveBeenCalledTimes(4));
+		expect(updateMediaAssetFields).toHaveBeenCalledWith(
+			"first-media",
+			{ favorite: false },
+			undefined,
+		);
+		expect(updateMediaAssetFields).toHaveBeenCalledWith(
+			"second-media",
+			{ favorite: false },
 			undefined,
 		);
 	});

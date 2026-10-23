@@ -893,18 +893,21 @@ export const AssetLibraryWorkspace: React.FC<{
 	const runBulkAssetAction = async (
 		successLabel: string,
 		apply: (asset: MediaAsset) => Promise<unknown>,
+		undo?: (assets: MediaAsset[]) => Promise<void>,
 	) => {
 		if (bulkBusy || !bulkAssets.length) return;
 		const total = selectedItems.length;
 		setBulkBusy(true);
 		setBulkProgress({ done: 0, total });
 		const failed: string[] = [];
+		const succeeded: MediaAsset[] = [];
 		let done = 0;
 		for (const item of selectedItems) {
 			const asset = item.mediaAsset;
 			if (asset) {
 				try {
 					await apply(asset);
+					succeeded.push(asset);
 				} catch {
 					failed.push(item.key);
 				}
@@ -922,13 +925,46 @@ export const AssetLibraryWorkspace: React.FC<{
 			});
 			return;
 		}
-		toast.success(successLabel, { description: `共 ${selectedItems.length} 项` });
+		toast.success(successLabel, {
+			description: `共 ${succeeded.length} 项`,
+			...(undo
+				? {
+						actionLabel: "撤销",
+						duration: 8,
+						onClick: () => {
+							void (async () => {
+								try {
+									await undo(succeeded);
+									await Promise.all([mutateMediaAssets(), mutateSelectedAssets()]);
+									toast.success("已撤销本次操作", {
+										description: `共 ${succeeded.length} 项`,
+									});
+								} catch {
+									toast.error("撤销失败，请重试");
+								}
+							})();
+						},
+					}
+				: {}),
+		});
 	};
 
 	const bulkToggleFavorite = async () => {
 		const favorite = !bulkAssets.every((asset) => asset.favorite);
-		await runBulkAssetAction(favorite ? "已收藏所选素材" : "已取消收藏", (asset) =>
-			updateMediaAssetFields(asset.id, { favorite }, asset.projectId || undefined),
+		await runBulkAssetAction(
+			favorite ? "已收藏所选素材" : "已取消收藏",
+			(asset) => updateMediaAssetFields(asset.id, { favorite }, asset.projectId || undefined),
+			async (assets) => {
+				await Promise.all(
+					assets.map((asset) =>
+						updateMediaAssetFields(
+							asset.id,
+							{ favorite: Boolean(asset.favorite) },
+							asset.projectId || undefined,
+						),
+					),
+				);
+			},
 		);
 	};
 
@@ -941,14 +977,26 @@ export const AssetLibraryWorkspace: React.FC<{
 			variant: "destructive",
 		});
 		if (!confirmed) return;
-		await runBulkAssetAction("已移入回收站", (asset) =>
-			trashMediaAsset(asset.id, asset.projectId || undefined),
+		await runBulkAssetAction(
+			"已移入回收站",
+			(asset) => trashMediaAsset(asset.id, asset.projectId || undefined),
+			async (assets) => {
+				await Promise.all(
+					assets.map((asset) => restoreMediaAsset(asset.id, asset.projectId || undefined)),
+				);
+			},
 		);
 	};
 
 	const bulkRestore = async () => {
-		await runBulkAssetAction("素材已恢复", (asset) =>
-			restoreMediaAsset(asset.id, asset.projectId || undefined),
+		await runBulkAssetAction(
+			"素材已恢复",
+			(asset) => restoreMediaAsset(asset.id, asset.projectId || undefined),
+			async (assets) => {
+				await Promise.all(
+					assets.map((asset) => trashMediaAsset(asset.id, asset.projectId || undefined)),
+				);
+			},
 		);
 	};
 
@@ -971,42 +1019,80 @@ export const AssetLibraryWorkspace: React.FC<{
 			? ((folderControls?.folders ?? []).find((folder) => folder.id === destination)?.name ??
 				"文件夹")
 			: "素材库根目录";
-		await runBulkAssetAction(`已将 ${bulkAssets.length} 项素材移至「${folderName}」`, (asset) =>
-			updateMediaAssetFields(asset.id, { folderId: destination }, asset.projectId || undefined),
+		await runBulkAssetAction(
+			`已将 ${bulkAssets.length} 项素材移至「${folderName}」`,
+			(asset) =>
+				updateMediaAssetFields(asset.id, { folderId: destination }, asset.projectId || undefined),
+			async (assets) => {
+				await Promise.all(
+					assets.map((asset) =>
+						updateMediaAssetFields(
+							asset.id,
+							{ folderId: asset.folderId ?? "" },
+							asset.projectId || undefined,
+						),
+					),
+				);
+			},
+		);
+	};
+
+	const restoreAssetMetadata = async (assets: MediaAsset[]) => {
+		await Promise.all(
+			assets.map((asset) =>
+				updateMediaAssetMetadata(
+					asset.id,
+					{
+						tags: asset.tags ?? [],
+						note: asset.note ?? "",
+						rating: asset.rating ?? 0,
+					},
+					asset.projectId || undefined,
+				),
+			),
 		);
 	};
 
 	const bulkApplyTags = async (added: string[], removed: string[]) => {
-		await runBulkAssetAction("已更新标签", (asset) =>
-			updateMediaAssetMetadata(
-				asset.id,
-				{
-					tags: applyLibraryTagDiff(asset.tags, added, removed),
-					note: asset.note ?? "",
-					rating: asset.rating ?? 0,
-				},
-				asset.projectId || undefined,
-			),
+		await runBulkAssetAction(
+			"已更新标签",
+			(asset) =>
+				updateMediaAssetMetadata(
+					asset.id,
+					{
+						tags: applyLibraryTagDiff(asset.tags, added, removed),
+						note: asset.note ?? "",
+						rating: asset.rating ?? 0,
+					},
+					asset.projectId || undefined,
+				),
+			restoreAssetMetadata,
 		);
 	};
 
 	const bulkApplyRating = async (rating: number) => {
-		await runBulkAssetAction(rating === 0 ? "已清除评分" : `已将评分设为 ${rating} 星`, (asset) =>
-			updateMediaAssetMetadata(
-				asset.id,
-				{ tags: asset.tags ?? [], note: asset.note ?? "", rating },
-				asset.projectId || undefined,
-			),
+		await runBulkAssetAction(
+			rating === 0 ? "已清除评分" : `已将评分设为 ${rating} 星`,
+			(asset) =>
+				updateMediaAssetMetadata(
+					asset.id,
+					{ tags: asset.tags ?? [], note: asset.note ?? "", rating },
+					asset.projectId || undefined,
+				),
+			restoreAssetMetadata,
 		);
 	};
 
 	const bulkApplyNote = async (note: string) => {
-		await runBulkAssetAction(note.trim() ? "已更新备注" : "已清空备注", (asset) =>
-			updateMediaAssetMetadata(
-				asset.id,
-				{ tags: asset.tags ?? [], note, rating: asset.rating ?? 0 },
-				asset.projectId || undefined,
-			),
+		await runBulkAssetAction(
+			note.trim() ? "已更新备注" : "已清空备注",
+			(asset) =>
+				updateMediaAssetMetadata(
+					asset.id,
+					{ tags: asset.tags ?? [], note, rating: asset.rating ?? 0 },
+					asset.projectId || undefined,
+				),
+			restoreAssetMetadata,
 		);
 	};
 
@@ -1602,6 +1688,48 @@ export const AssetLibraryWorkspace: React.FC<{
 						</div>
 					) : null}
 					{importQueuePanel}
+					{selectedItems.length > 0 ? (
+						<div
+							aria-label="已选素材"
+							className="mb-3 flex items-center gap-2 rounded-md border border-border bg-card px-3 py-2"
+						>
+							<span className="shrink-0 text-xs text-muted-foreground">
+								已选择 {selectedItems.length} 项
+							</span>
+							<div className="flex min-w-0 flex-1 gap-1.5 overflow-x-auto">
+								{selectedItems.map((item) => (
+									<span
+										key={item.key}
+										className="inline-flex max-w-56 shrink-0 items-center gap-1 rounded-full border border-border bg-background py-1 pl-2.5 pr-1 text-xs"
+									>
+										<span className="truncate">{item.title}</span>
+										<button
+											type="button"
+											aria-label={`取消选择 ${item.title}`}
+											className="flex size-4 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground"
+											onClick={() => {
+												setSelectedKeys((previous) => {
+													const next = new Set(previous);
+													next.delete(item.key);
+													return next;
+												});
+											}}
+										>
+											<X className="size-3" />
+										</button>
+									</span>
+								))}
+							</div>
+							<Button
+								type="button"
+								variant="ghost"
+								size="sm"
+								onClick={() => setSelectedKeys(new Set())}
+							>
+								清空
+							</Button>
+						</div>
+					) : null}
 					{isLoading ? (
 						<div className="grid min-h-56 place-items-center border border-border bg-card">
 							<div className="flex items-center gap-2 text-sm text-muted-foreground">

@@ -15,6 +15,8 @@ export interface ToastOptions {
 	description?: string;
 	/** 点击动作 */
 	onClick?: () => void;
+	/** 点击动作文案，默认「查看」 */
+	actionLabel?: string;
 }
 
 const DEFAULT_DURATION = 3;
@@ -34,7 +36,7 @@ const toToastOptions = (options?: ToastOptions, key?: string) => ({
 	description: options?.description,
 	action: options?.onClick
 		? {
-				label: "查看",
+				label: options.actionLabel ?? "查看",
 				onClick: options.onClick,
 			}
 		: undefined,
