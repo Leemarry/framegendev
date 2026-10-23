@@ -83,6 +83,8 @@ export const AgentChat: React.FC<AgentChatProps> = ({
 	});
 	const [isStopping, setIsStopping] = useState(false);
 	const [isSavingAttachments, setIsSavingAttachments] = useState(false);
+	const [isFileDragActive, setIsFileDragActive] = useState(false);
+	const dragDepth = useRef(0);
 	const messages = useAgentStore(selectAgentMessages);
 	const isRunning = useAgentStore(selectAgentIsRunning);
 	const isChatHydrating = useAgentStore((state) => state.isChatHydrating);
@@ -310,10 +312,8 @@ export const AgentChat: React.FC<AgentChatProps> = ({
 		}
 	};
 
-	const attachFiles = async (event: React.ChangeEvent<HTMLInputElement>) => {
-		const files = Array.from(event.target.files ?? []);
-		event.target.value = "";
-		if (files.length === 0) return;
+	const addFiles = async (files: File[]) => {
+		if (readOnly || files.length === 0) return;
 
 		const nextAttachments = files.map(createPendingAttachment);
 		setAttachments((items) => [...items, ...nextAttachments]);
@@ -341,6 +341,42 @@ export const AgentChat: React.FC<AgentChatProps> = ({
 				}
 			}),
 		);
+	};
+
+	const attachFiles = async (event: React.ChangeEvent<HTMLInputElement>) => {
+		const files = Array.from(event.target.files ?? []);
+		event.target.value = "";
+		await addFiles(files);
+	};
+
+	const isFileDrag = (event: React.DragEvent<HTMLElement>) =>
+		Array.from(event.dataTransfer?.types ?? []).includes("Files");
+
+	const handleDragEnter = (event: React.DragEvent<HTMLElement>) => {
+		if (readOnly || !isFileDrag(event)) return;
+		event.preventDefault();
+		dragDepth.current += 1;
+		setIsFileDragActive(true);
+	};
+
+	const handleDragOver = (event: React.DragEvent<HTMLElement>) => {
+		if (readOnly || !isFileDrag(event)) return;
+		event.preventDefault();
+		event.dataTransfer.dropEffect = "copy";
+	};
+
+	const handleDragLeave = (event: React.DragEvent<HTMLElement>) => {
+		if (readOnly || !isFileDrag(event)) return;
+		dragDepth.current = Math.max(0, dragDepth.current - 1);
+		if (dragDepth.current === 0) setIsFileDragActive(false);
+	};
+
+	const handleDrop = (event: React.DragEvent<HTMLElement>) => {
+		if (readOnly || !isFileDrag(event)) return;
+		event.preventDefault();
+		dragDepth.current = 0;
+		setIsFileDragActive(false);
+		void addFiles(Array.from(event.dataTransfer.files));
 	};
 
 	const updateRuntimeConfigValue = (field: AgentRuntimeConfigField, value: string) => {
@@ -375,8 +411,22 @@ export const AgentChat: React.FC<AgentChatProps> = ({
 	};
 
 	return (
-		<section className="agent-chat-shell flex h-full min-h-0 flex-col bg-ide-panel">
+		<section
+			className="agent-chat-shell relative flex h-full min-h-0 flex-col bg-ide-panel"
+			onDragEnter={handleDragEnter}
+			onDragOver={handleDragOver}
+			onDragLeave={handleDragLeave}
+			onDrop={handleDrop}
+		>
 			<AgentAttentionInbox />
+			{isFileDragActive ? (
+				<div
+					data-testid="agent-file-drop-overlay"
+					className="pointer-events-none absolute inset-0 z-40 flex items-center justify-center rounded-xl border-2 border-dashed border-primary bg-primary/10 text-sm font-medium text-primary"
+				>
+					松开上传附件
+				</div>
+			) : null}
 			<div className="min-h-0 flex-1 overflow-hidden">
 				{!readOnly &&
 				!isChatHydrating &&

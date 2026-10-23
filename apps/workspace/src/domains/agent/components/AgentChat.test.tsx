@@ -29,6 +29,14 @@ const testState = vi.hoisted(() => ({
 	livePlanProps: undefined as { isRunning: boolean; messages: Array<{ id: string }> } | undefined,
 }));
 
+const attachmentMock = vi.hoisted(() => ({ readAgentAttachment: vi.fn() }));
+
+vi.mock("@/domains/agent/components/chat/AgentAttachments", async (importOriginal) => {
+	const actual =
+		await importOriginal<typeof import("@/domains/agent/components/chat/AgentAttachments")>();
+	return { ...actual, readAgentAttachment: attachmentMock.readAgentAttachment };
+});
+
 vi.mock("swr", () => ({
 	default: (key: string | null, _fetcher?: unknown, config?: { shouldRetryOnError?: boolean }) => {
 		if (key?.endsWith("/runtime-config")) {
@@ -229,6 +237,7 @@ describe("AgentChat runtime config persistence", () => {
 		testState.runtimeSWRConfig = undefined;
 		testState.setSettingsTab.mockReset();
 		testState.livePlanProps = undefined;
+		attachmentMock.readAgentAttachment.mockReset();
 		vi.resetModules();
 	});
 
@@ -378,6 +387,37 @@ describe("AgentChat runtime config persistence", () => {
 
 		expect(testState.setSettingsTab).toHaveBeenCalledWith("api-keys");
 		expect(screen.getByTestId("location-probe")).toHaveTextContent("/settings");
+	});
+
+	it("uploads files dropped onto the chat shell", async () => {
+		const file = new File(["x"], "drama.bin", { type: "application/octet-stream" });
+		attachmentMock.readAgentAttachment.mockResolvedValue({
+			id: "attachment-1",
+			file,
+			kind: "file",
+			mimeType: file.type,
+			name: file.name,
+			size: file.size,
+			status: "ready",
+		});
+		vi.resetModules();
+		const { AgentChat } = await import("./AgentChat");
+		const view = renderAgentChat(AgentChat);
+		const shell = view.container.querySelector(".agent-chat-shell");
+		expect(shell).not.toBeNull();
+
+		fireEvent.dragEnter(shell!, { dataTransfer: { types: ["Files"], files: [file] } });
+		expect(screen.getByTestId("agent-file-drop-overlay")).toBeInTheDocument();
+
+		fireEvent.drop(shell!, { dataTransfer: { types: ["Files"], files: [file] } });
+		await waitFor(() =>
+			expect(attachmentMock.readAgentAttachment).toHaveBeenCalledWith(
+				file,
+				expect.any(String),
+				"project-1",
+			),
+		);
+		expect(screen.queryByTestId("agent-file-drop-overlay")).not.toBeInTheDocument();
 	});
 });
 
