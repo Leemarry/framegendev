@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import type { ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { FolderOpen, Heart, RotateCcw, Trash2, Wand2, X } from "lucide-react";
+import { FolderOpen, Heart, RotateCcw, Trash2, Wand2, X, Columns2 } from "lucide-react";
 
 export type AssetLibraryContextMenuProps = {
 	busy: boolean;
@@ -12,6 +12,7 @@ export type AssetLibraryContextMenuProps = {
 	y: number;
 	onClearSelection: () => void;
 	onClose: () => void;
+	onCompare?: () => void;
 	onMove?: () => void;
 	onRestore: () => void;
 	onToggleFavorite: () => void;
@@ -28,6 +29,7 @@ export function AssetLibraryContextMenu({
 	y,
 	onClearSelection,
 	onClose,
+	onCompare,
 	onMove,
 	onRestore,
 	onToggleFavorite,
@@ -58,7 +60,7 @@ export function AssetLibraryContextMenu({
 	};
 	const label = selectedCount > 1 ? `已选择 ${selectedCount} 项` : "素材操作";
 	const left = Math.max(8, Math.min(x, window.innerWidth - 232));
-	const top = Math.max(8, Math.min(y, window.innerHeight - 264));
+	const top = Math.max(8, Math.min(y, window.innerHeight - 296));
 
 	return createPortal(
 		<div
@@ -94,6 +96,14 @@ export function AssetLibraryContextMenu({
 					/>
 				</>
 			)}
+			{!trashMode && onCompare ? (
+				<MenuAction
+					icon={<Columns2 className="size-3.5" />}
+					label="比较两张图片"
+					disabled={busy}
+					onClick={() => action(onCompare)}
+				/>
+			) : null}
 			{!trashMode && selectedCount > 1 && onMove ? (
 				<MenuAction
 					icon={<FolderOpen className="size-3.5" />}

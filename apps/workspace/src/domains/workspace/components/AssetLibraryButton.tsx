@@ -2011,6 +2011,7 @@ export const AssetLibraryWorkspace: React.FC<{
 					y={contextMenu.y}
 					onClearSelection={() => setSelectedKeys(new Set())}
 					onClose={() => setContextMenu(null)}
+					onCompare={comparableAssets ? () => setCompareAssets(comparableAssets) : undefined}
 					onMove={
 						folderControls &&
 						!folderUnavailable &&

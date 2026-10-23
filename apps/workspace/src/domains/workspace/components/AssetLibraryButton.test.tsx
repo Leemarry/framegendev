@@ -914,6 +914,28 @@ describe("AssetLibraryButton", () => {
 		);
 	});
 
+	it("opens image comparison from the selected card context menu", async () => {
+		vi.mocked(getMediaAssets).mockResolvedValue({
+			assets: [
+				mediaAsset({ filename: "first.png", id: "first-media" }),
+				mediaAsset({ filename: "second.png", id: "second-media" }),
+			],
+		});
+
+		renderAssetLibraryButton("/");
+		fireEvent.click(screen.getByRole("button", { name: "打开素材库" }));
+		await screen.findByRole("dialog", { name: "全局素材库" });
+		const first = await screen.findByRole("button", { name: "预览 first.png" });
+		const second = screen.getByRole("button", { name: "预览 second.png" });
+
+		fireEvent.click(first, { ctrlKey: true });
+		fireEvent.click(second, { ctrlKey: true });
+		fireEvent.contextMenu(second, { clientX: 120, clientY: 80 });
+		fireEvent.click(screen.getByRole("menuitem", { name: "比较两张图片" }));
+
+		expect(await screen.findByRole("dialog", { name: "比较两张图片" })).toBeTruthy();
+	});
+
 	it("removes individual assets from the selected tray and clears it", async () => {
 		vi.mocked(getMediaAssets).mockResolvedValue({
 			assets: [

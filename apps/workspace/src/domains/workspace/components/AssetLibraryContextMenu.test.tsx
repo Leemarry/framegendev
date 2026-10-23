@@ -12,6 +12,7 @@ const renderMenu = (
 	const onUse = vi.fn();
 	const onClearSelection = vi.fn();
 	const onMove = vi.fn();
+	const onCompare = vi.fn();
 	render(
 		<AssetLibraryContextMenu
 			busy={false}
@@ -22,6 +23,7 @@ const renderMenu = (
 			y={60}
 			onClearSelection={onClearSelection}
 			onClose={onClose}
+			onCompare={onCompare}
 			onMove={onMove}
 			onRestore={onRestore}
 			onToggleFavorite={onToggleFavorite}
@@ -30,7 +32,16 @@ const renderMenu = (
 			{...overrides}
 		/>,
 	);
-	return { onClose, onToggleFavorite, onTrash, onRestore, onUse, onClearSelection, onMove };
+	return {
+		onClose,
+		onToggleFavorite,
+		onTrash,
+		onRestore,
+		onUse,
+		onClearSelection,
+		onMove,
+		onCompare,
+	};
 };
 
 describe("AssetLibraryContextMenu", () => {
@@ -64,6 +75,18 @@ describe("AssetLibraryContextMenu", () => {
 		cleanup();
 		renderMenu({ selectedCount: 1 });
 		expect(screen.queryByRole("menuitem", { name: "移动到文件夹" })).toBeNull();
+	});
+
+	it("compares exactly two selected images from the card menu", () => {
+		const callbacks = renderMenu();
+		fireEvent.click(screen.getByRole("menuitem", { name: "比较两张图片" }));
+
+		expect(callbacks.onClose).toHaveBeenCalledOnce();
+		expect(callbacks.onCompare).toHaveBeenCalledOnce();
+
+		cleanup();
+		renderMenu({ onCompare: undefined });
+		expect(screen.queryByRole("menuitem", { name: "比较两张图片" })).toBeNull();
 	});
 
 	it("closes on Escape", () => {
