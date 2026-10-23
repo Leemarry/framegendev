@@ -61,6 +61,7 @@ func newAPIHandler(config Config) *apiHandler {
 	}
 
 	backendService := serviceagent.NewAgentBackendServiceWithBinDir(config.ACPCommand, config.AgentBinDir, config.AgentID)
+	backendService.SetDSHConfig(config.DSHCommand, config.DSHProfile, config.DSHHome)
 	buildPrompt := func(request agentRunRequest) string {
 		return buildACPPromptWithMaxSectionChars(request, config.PromptMaxSectionChars)
 	}
@@ -275,6 +276,7 @@ func newAPIHandler(config Config) *apiHandler {
 		draftlib.FFProbeReader{BinDir: config.FFmpegBinDir},
 	)
 	generationService := servicegeneration.NewGenerationService(settings, generationTasks, mediaAssets, generationPreferences)
+	generationPresetService := servicegeneration.NewGenerationPresetServiceFromRepository(settingsRepos.GenerationPresets, settingsReposErr)
 	if codexPath != "" {
 		generationService.SetCodexTextBackend(
 			servicetextcompletion.NewCodexBackend(codexPath, workspaceState.Dir()),
@@ -395,6 +397,7 @@ func newAPIHandler(config Config) *apiHandler {
 		billing:           billingService,
 		backendService:    backendService,
 		generation:        generationService,
+		generationPresets: generationPresetService,
 		selection:         selectionService,
 		workflows:         workflowService,
 		workflowExecution: workflowExecutionService,

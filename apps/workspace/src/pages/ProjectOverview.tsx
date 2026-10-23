@@ -48,6 +48,8 @@ import {
 	type BatchGenerationSettings,
 } from "@/domains/generation/components/BatchGenerationSettingsDialog";
 import { selectedGenerationResourceDescriptors } from "@/domains/generation/lib/selected-resources";
+import { generationPreferenceCategory } from "@/domains/generation/lib/generation-preference-category";
+import { imageSpecPromptIdForResources } from "@/domains/documents/lib/image-spec-prompts";
 import {
 	documentResourceToSectionContext,
 	isFailedGenerationBatchStatus,
@@ -548,8 +550,20 @@ export const ProjectOverview: React.FC = () => {
 								/>
 								{batchGenerationDialog ? (
 									<BatchGenerationSettingsDialog
+										imageSpecPromptId={
+											batchGenerationDialog.kind === "image"
+												? imageSpecPromptIdForResources(batchGenerationDialog.resources)
+												: undefined
+										}
 										kind={batchGenerationDialog.kind}
 										open
+										preferenceCategory={
+											batchGenerationDialog.kind === "image"
+												? generationPreferenceCategory(
+														batchGenerationDialog.resources[0]?.sourceCategory,
+													)
+												: "storyboard"
+										}
 										projectId={projectId}
 										selectedCount={batchGenerationDialogSelectedCount}
 										onConfirm={confirmBatchGeneration}

@@ -1,4 +1,8 @@
 import type { GenerationKind } from "@/domains/generation/api/generation";
+import {
+	generationPreferenceCategories,
+	type GenerationPreferenceCategory,
+} from "@/domains/generation/lib/generation-preference-category";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 import { immer } from "zustand/middleware/immer";
@@ -21,8 +25,18 @@ export type BatchGenerationStoredSettingsMap = Partial<
 	Record<BatchGenerationDialogKind, BatchGenerationStoredSettings>
 >;
 
+export type BatchGenerationStoredSettingsByCategory = Partial<
+	Record<GenerationPreferenceCategory, BatchGenerationStoredSettingsMap>
+>;
+
 interface BatchGenerationSettingsPreferenceState {
+	settingsByCategory: BatchGenerationStoredSettingsByCategory;
 	settingsByKind: BatchGenerationStoredSettingsMap;
+	setCategorySettings: (
+		category: GenerationPreferenceCategory,
+		kind: BatchGenerationDialogKind,
+		settings: BatchGenerationStoredSettings,
+	) => void;
 	setSettings: (kind: BatchGenerationDialogKind, settings: BatchGenerationStoredSettings) => void;
 }
 
@@ -49,7 +63,15 @@ export const useBatchGenerationSettingsPreferenceStore =
 	create<BatchGenerationSettingsPreferenceState>()(
 		persist(
 			immer((set) => ({
+				settingsByCategory: readLegacyBatchGenerationSettingsByCategory(),
 				settingsByKind: readLegacyBatchGenerationSettings(),
+				setCategorySettings: (category, kind, settings) =>
+					set((state) => {
+						state.settingsByCategory[category] = {
+							...state.settingsByCategory[category],
+							[kind]: batchGenerationStoredSettingsForPersistence(settings),
+						};
+					}),
 				setSettings: (kind, settings) =>
 					set((state) => {
 						state.settingsByKind[kind] = batchGenerationStoredSettingsForPersistence(settings);
@@ -58,16 +80,35 @@ export const useBatchGenerationSettingsPreferenceStore =
 			{
 				name: batchGenerationSettingsStorageKey,
 				storage: createJSONStorage(() => localStorage),
-				version: 1,
-				partialize: (state) => ({ settingsByKind: state.settingsByKind }),
+				version: 2,
+				migrate: (persisted) => persisted,
+				partialize: (state) => ({
+					settingsByCategory: state.settingsByCategory,
+					settingsByKind: state.settingsByKind,
+				}),
 				merge: (persisted, current) => {
 					const state =
 						(persisted as
-							| Partial<Pick<BatchGenerationSettingsPreferenceState, "settingsByKind">>
+							| Partial<
+									Pick<
+										BatchGenerationSettingsPreferenceState,
+										"settingsByCategory" | "settingsByKind"
+									>
+							  >
 							| undefined) ?? {};
 					const settingsByKind = normalizeBatchGenerationStoredSettingsMap(state.settingsByKind);
+					const fallbackByKind = hasBatchGenerationStoredSettings(settingsByKind)
+						? settingsByKind
+						: current.settingsByKind;
+					const settingsByCategory = seedBatchGenerationStoredSettingsByCategory(
+						normalizeBatchGenerationStoredSettingsByCategory(state.settingsByCategory),
+						fallbackByKind,
+					);
 					return {
 						...current,
+						settingsByCategory: hasBatchGenerationStoredSettingsByCategory(settingsByCategory)
+							? settingsByCategory
+							: current.settingsByCategory,
 						settingsByKind: hasBatchGenerationStoredSettings(settingsByKind)
 							? settingsByKind
 							: current.settingsByKind,
@@ -90,6 +131,11 @@ function readLegacyBatchGenerationSettings(): BatchGenerationStoredSettingsMap {
 	}
 }
 
+/** 旧版按生成类型保存的设置提升为“通用设置”，再在每个资源类型首次使用时各复制一份。 */
+function readLegacyBatchGenerationSettingsByCategory(): BatchGenerationStoredSettingsByCategory {
+	return seedBatchGenerationStoredSettingsByCategory({}, readLegacyBatchGenerationSettings());
+}
+
 function normalizeBatchGenerationStoredSettingsMap(
 	value: unknown,
 ): BatchGenerationStoredSettingsMap {
@@ -100,8 +146,42 @@ function normalizeBatchGenerationStoredSettingsMap(
 	};
 }
 
+function normalizeBatchGenerationStoredSettingsByCategory(
+	value: unknown,
+): BatchGenerationStoredSettingsByCategory {
+	if (!isRecord(value)) return {};
+	const byCategory: BatchGenerationStoredSettingsByCategory = {};
+	for (const category of generationPreferenceCategories) {
+		const settings = normalizeBatchGenerationStoredSettingsMap(value[category]);
+		if (hasBatchGenerationStoredSettings(settings)) byCategory[category] = settings;
+	}
+	return byCategory;
+}
+
+function seedBatchGenerationStoredSettingsByCategory(
+	byCategory: BatchGenerationStoredSettingsByCategory,
+	settingsByKind: BatchGenerationStoredSettingsMap,
+): BatchGenerationStoredSettingsByCategory {
+	if (!hasBatchGenerationStoredSettings(settingsByKind)) return byCategory;
+	const seeded: BatchGenerationStoredSettingsByCategory = { ...byCategory };
+	for (const category of generationPreferenceCategories) {
+		if (!seeded[category]) {
+			seeded[category] = structuredClone(settingsByKind);
+		}
+	}
+	return seeded;
+}
+
 function hasBatchGenerationStoredSettings(settings: BatchGenerationStoredSettingsMap) {
 	return Boolean(settings.image || settings.video);
+}
+
+function hasBatchGenerationStoredSettingsByCategory(
+	settings: BatchGenerationStoredSettingsByCategory,
+) {
+	return generationPreferenceCategories.some((category) =>
+		hasBatchGenerationStoredSettings(settings[category] ?? {}),
+	);
 }
 
 export function normalizeBatchGenerationStoredSettings(

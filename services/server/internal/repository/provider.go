@@ -68,6 +68,7 @@ type SettingsRepositories struct {
 	AgentModelProfiles    *AgentModelProfileRepository
 	AppSettings           *AppSettingRepository
 	GenerationPreferences *GenerationPreferenceRepository
+	GenerationPresets     *GenerationPresetRepository
 	Instructions          *InstructionTemplateRepository
 	Packs                 *PackRepository
 	PromptLibrary         *PromptLibraryRepository
@@ -100,6 +101,7 @@ func OpenSettingsRepositories(dbPath string) (SettingsRepositories, error) {
 		AgentModelProfiles:    NewAgentModelProfileRepositoryFromDB(db),
 		AppSettings:           NewAppSettingRepositoryFromDB(db),
 		GenerationPreferences: NewGenerationPreferenceRepositoryFromDB(db),
+		GenerationPresets:     NewGenerationPresetRepositoryFromDB(db),
 		Instructions:          NewInstructionTemplateRepositoryFromDB(db),
 		Packs:                 NewPackRepositoryFromDB(db),
 		PromptLibrary:         NewPromptLibraryRepositoryFromDB(db),

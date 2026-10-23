@@ -45,6 +45,7 @@ export function WorkflowRunControls({
 	onActiveChange,
 	onNodeConfigChange,
 	onSelectCandidate,
+	projectId,
 	refreshInterval,
 }: {
 	workflowId: string;
@@ -53,6 +54,7 @@ export function WorkflowRunControls({
 	generate: (id: string) => Promise<unknown>;
 	focus: (id: string) => void;
 	onActiveChange: (active: boolean) => void;
+	projectId?: string;
 	/** Writes a step's model/params back to the canvas node before the run starts. */
 	onNodeConfigChange?: (
 		nodeId: string,
@@ -252,6 +254,7 @@ export function WorkflowRunControls({
 					graph={graph}
 					onConfigChange={onNodeConfigChange}
 					onFocus={(id) => callbacks.current.focus(id)}
+					projectId={projectId}
 				/>
 			) : null}
 			{historyOpen && (

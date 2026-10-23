@@ -1,5 +1,6 @@
 import { Check, Sparkles } from "lucide-react";
 import type React from "react";
+import { useEffect, useRef } from "react";
 import type {
 	GenerationFamily,
 	GenerationModelsResponse,
@@ -14,6 +15,7 @@ import {
 	type GenerationSettingsValue,
 } from "@/domains/generation/components/generationSettingsValue";
 import { useGenerationSettingsForm } from "@/domains/generation/hooks/useGenerationSettingsForm";
+import type { GenerationPreferenceCategory } from "@/domains/generation/lib/generation-preference-category";
 import type { BatchGenerationDialogKind } from "@/domains/generation/stores/batch-generation-settings";
 import { Badge } from "@/shared/components/ui/badge";
 import { DialogDismissButton } from "@/shared/components/ui/dialog-dismiss";
@@ -35,14 +37,26 @@ export const batchGenerationConfirmButtonLabel = (optimizePrompt: boolean) =>
 	optimizePrompt ? "优化并生成" : "生成";
 
 export const BatchGenerationSettingsDialog: React.FC<{
+	imageSpecPromptId?: string;
 	kind: BatchGenerationDialogKind;
 	onConfirm: (settings: BatchGenerationSettings) => void;
 	onOpenChange: (open: boolean) => void;
 	open: boolean;
+	preferenceCategory?: GenerationPreferenceCategory;
 	projectId?: string;
 	selectedCount: number;
 	settingsOnly?: boolean;
-}> = ({ kind, onConfirm, onOpenChange, open, projectId, selectedCount, settingsOnly }) => (
+}> = ({
+	imageSpecPromptId,
+	kind,
+	onConfirm,
+	onOpenChange,
+	open,
+	preferenceCategory,
+	projectId,
+	selectedCount,
+	settingsOnly,
+}) => (
 	<GenerationModalShell
 		open={open}
 		title={`批量生成${kind === "image" ? "图片" : "视频"}设置`}
@@ -58,7 +72,9 @@ export const BatchGenerationSettingsDialog: React.FC<{
 	>
 		{open ? (
 			<BatchGenerationSettingsDialogContent
+				imageSpecPromptId={imageSpecPromptId}
 				kind={kind}
+				preferenceCategory={preferenceCategory}
 				projectId={projectId}
 				selectedCount={selectedCount}
 				settingsOnly={settingsOnly}
@@ -70,19 +86,43 @@ export const BatchGenerationSettingsDialog: React.FC<{
 );
 
 const BatchGenerationSettingsDialogContent: React.FC<{
+	imageSpecPromptId?: string;
 	kind: BatchGenerationDialogKind;
 	onConfirm: (settings: BatchGenerationSettings) => void;
 	onOpenChange: (open: boolean) => void;
+	preferenceCategory?: GenerationPreferenceCategory;
 	projectId?: string;
 	selectedCount: number;
 	settingsOnly?: boolean;
-}> = ({ kind, onConfirm, onOpenChange, projectId, selectedCount, settingsOnly }) => {
+}> = ({
+	imageSpecPromptId,
+	kind,
+	onConfirm,
+	onOpenChange,
+	preferenceCategory,
+	projectId,
+	selectedCount,
+	settingsOnly,
+}) => {
 	const controller = useGenerationSettingsForm({
 		kind,
 		persist: true,
+		preferenceCategory,
 		projectId,
 		uploadIdPrefix: `batch-generation-settings-${kind}`,
 	});
+	// 按文档类别默认勾选对应的出图规范提示词，用户仍可在弹窗里取消或换成别的条目。
+	const appliedImageSpecRef = useRef(false);
+	useEffect(() => {
+		if (!imageSpecPromptId || appliedImageSpecRef.current) return;
+		if (!controller.promptInsertItems.some((item) => item.id === imageSpecPromptId)) return;
+		appliedImageSpecRef.current = true;
+		if (controller.selectedPromptSupplementItems.some((item) => item.id === imageSpecPromptId)) {
+			return;
+		}
+		controller.setPromptSupplementEnabled(true);
+		controller.togglePromptSupplementItem(imageSpecPromptId);
+	}, [controller, imageSpecPromptId]);
 	const optimizePrompt = controller.value.promptOptimization.enabled;
 	const confirmDisabled =
 		(!settingsOnly && selectedCount === 0) || controller.isBusy || !controller.isValid;

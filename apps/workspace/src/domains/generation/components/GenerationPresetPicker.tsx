@@ -1,6 +1,6 @@
 import { Check, Plus, Sparkles, Trash2 } from "lucide-react";
 import { useState } from "react";
-import type { GenerationPreset } from "@/domains/generation/lib/generation-presets";
+import type { GenerationPresetView } from "@/domains/generation/lib/generation-presets";
 import { Button } from "@/shared/components/ui/button";
 import { Input } from "@/shared/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/shared/components/ui/popover";
@@ -9,33 +9,46 @@ import { cn } from "@/shared/lib/utils";
 interface GenerationPresetPickerProps {
 	canSave: boolean;
 	disabled?: boolean;
-	presets: Array<GenerationPreset & { available: boolean }>;
 	onApply: (id: string) => void;
-	onDelete: (id: string) => void;
-	onSave: (name: string) => void;
+	onDelete: (id: string) => void | Promise<void>;
+	onSave: (name: string) => void | Promise<void>;
+	presets: GenerationPresetView[];
 }
 
 /** 模型区右上角的生成预设入口：应用、删除、保存当前模型与参数。 */
 export function GenerationPresetPicker({
 	canSave,
 	disabled,
-	presets,
 	onApply,
 	onDelete,
 	onSave,
+	presets,
 }: GenerationPresetPickerProps) {
 	const [open, setOpen] = useState(false);
 	const [name, setName] = useState("");
 	const [error, setError] = useState("");
+	const [saving, setSaving] = useState(false);
 
-	const save = () => {
-		if (!name.trim()) return;
+	const save = async () => {
+		if (!name.trim() || saving) return;
+		setSaving(true);
 		try {
-			onSave(name);
+			await onSave(name);
 			setName("");
 			setError("");
 		} catch (cause) {
 			setError(cause instanceof Error ? cause.message : "保存预设失败");
+		} finally {
+			setSaving(false);
+		}
+	};
+
+	const remove = async (id: string) => {
+		try {
+			await onDelete(id);
+			setError("");
+		} catch (cause) {
+			setError(cause instanceof Error ? cause.message : "删除预设失败");
 		}
 	};
 
@@ -56,7 +69,7 @@ export function GenerationPresetPicker({
 			<PopoverContent align="end" className="w-72 p-2">
 				<div className="mb-2 flex items-center justify-between gap-2">
 					<span className="text-xs font-semibold">生成预设</span>
-					<span className="text-2xs text-muted-foreground">{presets.length} 条</span>
+					<span className="text-2xs text-muted-foreground">{presets.length} 条 · 点击应用</span>
 				</div>
 				<div className="max-h-56 space-y-1 overflow-y-auto">
 					{presets.length === 0 ? (
@@ -75,6 +88,7 @@ export function GenerationPresetPicker({
 										!preset.available && "cursor-not-allowed opacity-50",
 									)}
 									onClick={() => {
+										setName(preset.name);
 										onApply(preset.id);
 										setOpen(false);
 									}}
@@ -89,7 +103,7 @@ export function GenerationPresetPicker({
 									type="button"
 									aria-label={`删除预设 ${preset.name}`}
 									className="flex size-7 shrink-0 items-center justify-center rounded-sm text-muted-foreground hover:bg-muted hover:text-destructive"
-									onClick={() => onDelete(preset.id)}
+									onClick={() => void remove(preset.id)}
 								>
 									<Trash2 className="size-3.5" />
 								</button>
@@ -116,11 +130,11 @@ export function GenerationPresetPicker({
 							type="button"
 							size="sm"
 							className="h-8 shrink-0 gap-1 px-2 text-xs"
-							disabled={!canSave || !name.trim()}
-							onClick={save}
+							disabled={!canSave || !name.trim() || saving}
+							onClick={() => void save()}
 						>
 							<Plus className="size-3.5" />
-							保存
+							{saving ? "保存中…" : "保存"}
 						</Button>
 					</div>
 					{error ? (

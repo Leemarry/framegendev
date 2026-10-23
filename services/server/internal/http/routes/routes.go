@@ -42,6 +42,7 @@ type Handlers struct {
 	DocumentOperations    httphandlers.DocumentOperations
 	GenerationTasks       httphandlers.GenerationTasks
 	GenerationPreferences httphandlers.GenerationPreferences
+	GenerationPresets     httphandlers.GenerationPresets
 	Workflows             httphandlers.Workflows
 	WorkflowExecution     *httphandlers.WorkflowExecutionHandler
 	WorkflowRun           *httphandlers.WorkflowRunHandler
@@ -121,6 +122,7 @@ func registerCoreRoutes(apiRoutes *gin.RouterGroup, handlers Handlers) {
 	apiRoutes.GET("/codex-skills", handlers.CodexSkills.HandleListCodexSkills)
 	apiRoutes.GET("/codex-skills/:id", handlers.CodexSkills.HandleGetCodexSkill)
 	apiRoutes.GET("/agent/backends", handlers.AgentBackends.HandleListBackends)
+	apiRoutes.GET("/agent/backends/:id/health", handlers.AgentBackends.HandleBackendHealth)
 	apiRoutes.POST("/agent/backends/active", handlers.AgentBackends.HandleSelectBackend)
 	apiRoutes.GET("/media-assets", handlers.MediaAssets.HandleMediaAssets)
 	apiRoutes.GET("/asset-catalog/assets", handlers.MediaAssets.HandleAssetCatalogAssets)
@@ -293,6 +295,18 @@ func registerGenerationRoutes(apiRoutes *gin.RouterGroup, handlers Handlers) {
 	apiRoutes.PUT(
 		"/generation/sessions/:sessionId/preferences",
 		handlers.GenerationPreferences.HandlePutGenerationPreferences,
+	)
+	apiRoutes.GET(
+		"/generation/projects/:projectId/presets",
+		handlers.GenerationPresets.HandleGenerationPresets,
+	)
+	apiRoutes.PUT(
+		"/generation/projects/:projectId/presets",
+		handlers.GenerationPresets.HandlePutGenerationPreset,
+	)
+	apiRoutes.DELETE(
+		"/generation/projects/:projectId/presets/:presetId",
+		handlers.GenerationPresets.HandleDeleteGenerationPreset,
 	)
 	apiRoutes.GET(
 		"/generation/sessions/:sessionId/tasks",

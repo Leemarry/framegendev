@@ -9,7 +9,10 @@ import {
 
 beforeEach(() => {
 	localStorage.removeItem(batchGenerationSettingsStorageKey);
-	useBatchGenerationSettingsPreferenceStore.setState({ settingsByKind: {} });
+	useBatchGenerationSettingsPreferenceStore.setState({
+		settingsByCategory: {},
+		settingsByKind: {},
+	});
 });
 
 describe("batchGenerationConfirmButtonLabel", () => {
@@ -159,7 +162,29 @@ describe("batchGeneration settings preference storage", () => {
 					},
 				},
 			},
-			version: 1,
+			version: 2,
 		});
+	});
+
+	it("keeps image settings isolated per resource category", () => {
+		const store = useBatchGenerationSettingsPreferenceStore.getState();
+		store.setCategorySettings("character", "image", {
+			params: { ratio: "1:1" },
+			routeId: "character-route",
+			usePromptOptimization: false,
+			usePromptSupplement: false,
+		});
+		store.setCategorySettings("prop", "image", {
+			params: { ratio: "16:9" },
+			routeId: "prop-route",
+			usePromptOptimization: false,
+			usePromptSupplement: false,
+		});
+
+		const categories = useBatchGenerationSettingsPreferenceStore.getState().settingsByCategory;
+		expect(categories.character?.image?.routeId).toBe("character-route");
+		expect(categories.prop?.image?.routeId).toBe("prop-route");
+		// 角色改动不会污染道具侧。
+		expect(categories.prop?.image?.params).toEqual({ ratio: "16:9" });
 	});
 });

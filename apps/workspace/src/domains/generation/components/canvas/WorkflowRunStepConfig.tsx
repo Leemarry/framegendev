@@ -1,9 +1,16 @@
 import { Crosshair } from "lucide-react";
-import { useState } from "react";
+import type React from "react";
+import useSWR from "swr";
 import {
-	deleteGenerationPreset,
-	readGenerationPresets,
-	saveGenerationPreset,
+	deleteGenerationPresetRequest,
+	generationPresetListKey,
+	listGenerationPresets,
+	putGenerationPreset,
+} from "../../api/generation-presets";
+import {
+	generationPresetPayloadVersion,
+	generationPresetRestoreFromPayload,
+	normalizeGenerationPresetName,
 } from "../../lib/generation-presets";
 import { getNodeCapability } from "../../lib/workflow-node-capabilities";
 import type { WorkflowGraph, WorkflowNode } from "../../lib/workflow-schema-v4";
@@ -20,6 +27,7 @@ export interface WorkflowRunStepConfigProps {
 	onConfigChange: (nodeId: string, config: WorkflowConfig) => void;
 	/** 定位到画布节点，方便查看提示词和连线。 */
 	onFocus: (nodeId: string) => void;
+	projectId?: string;
 }
 
 /**
@@ -33,8 +41,8 @@ export function WorkflowRunStepConfig({
 	graph,
 	onConfigChange,
 	onFocus,
+	projectId,
 }: WorkflowRunStepConfigProps) {
-	const [presetRevision, setPresetRevision] = useState(0);
 	const steps = graph.nodes.flatMap((node) => {
 		const kind = getNodeCapability(node.type).settingsKind;
 		return kind ? [{ kind, node }] : [];
@@ -49,11 +57,7 @@ export function WorkflowRunStepConfig({
 	}
 
 	return (
-		<section
-			aria-label="配置步骤"
-			data-preset-revision={presetRevision}
-			className="mt-2 rounded border border-border p-2 text-xs"
-		>
+		<section aria-label="配置步骤" className="mt-2 rounded border border-border p-2 text-xs">
 			<p className="mb-2 text-muted-foreground">
 				展开步骤选择模型与生成设置；未选模型的文字节点也要先配置。
 			</p>
@@ -61,7 +65,6 @@ export function WorkflowRunStepConfig({
 				{steps.map(({ kind, node }, index) => {
 					const config = node.data.config ?? {};
 					const presetKind = kind === "image" || kind === "video" ? kind : null;
-					const presets = presetKind ? readGenerationPresets(presetKind) : [];
 					return (
 						<details key={node.id} className="rounded border border-border bg-background">
 							<summary className="flex cursor-pointer items-center justify-between gap-2 px-2 py-1.5">
@@ -74,31 +77,12 @@ export function WorkflowRunStepConfig({
 							</summary>
 							<div className="grid gap-2 border-t border-border p-2">
 								{presetKind ? (
-									<GenerationPresetPicker
-										canSave={Boolean(config.modelId)}
-										presets={presets.map((preset) => ({ ...preset, available: true }))}
-										onApply={(id) => {
-											const preset = presets.find((item) => item.id === id);
-											if (!preset) return;
-											onConfigChange(node.id, {
-												...config,
-												modelId: preset.routeId,
-												params: { ...preset.params },
-											});
-										}}
-										onDelete={(id) => {
-											deleteGenerationPreset(presetKind, id);
-											setPresetRevision((value) => value + 1);
-										}}
-										onSave={(name) => {
-											saveGenerationPreset(
-												presetKind,
-												name,
-												config.modelId ?? "",
-												config.params ?? {},
-											);
-											setPresetRevision((value) => value + 1);
-										}}
+									<WorkflowStepPresetPicker
+										config={config}
+										kind={presetKind}
+										nodeId={node.id}
+										onConfigChange={onConfigChange}
+										projectId={projectId}
 									/>
 								) : null}
 								<GenerationModelSelect
@@ -130,3 +114,57 @@ export function WorkflowRunStepConfig({
 		</section>
 	);
 }
+
+/** 画布步骤的预设入口：预设跟着项目走，写入节点配置的模型与参数。 */
+const WorkflowStepPresetPicker: React.FC<{
+	config: WorkflowConfig;
+	kind: "image" | "video";
+	nodeId: string;
+	onConfigChange: (nodeId: string, config: WorkflowConfig) => void;
+	projectId?: string;
+}> = ({ config, kind, nodeId, onConfigChange, projectId }) => {
+	const { data, mutate } = useSWR(
+		projectId ? generationPresetListKey(projectId, kind) : null,
+		() => listGenerationPresets(projectId ?? "", kind),
+		{ revalidateOnFocus: false },
+	);
+	const presets = data ?? [];
+	return (
+		<GenerationPresetPicker
+			canSave={Boolean(config.modelId) && Boolean(projectId)}
+			presets={presets.map((preset) => ({
+				available: true,
+				id: preset.id,
+				name: preset.name,
+			}))}
+			onApply={(id) => {
+				const preset = presets.find((item) => item.id === id);
+				if (!preset) return;
+				const restore = generationPresetRestoreFromPayload(preset.payload);
+				onConfigChange(nodeId, {
+					...config,
+					modelId: restore.routeId || config.modelId,
+					params: { ...config.params, ...restore.params },
+				});
+			}}
+			onDelete={async (id) => {
+				if (!projectId) return;
+				await deleteGenerationPresetRequest(projectId, id);
+				await mutate();
+			}}
+			onSave={async (name) => {
+				if (!projectId) throw new Error("当前没有可保存预设的项目");
+				await putGenerationPreset(projectId, {
+					kind,
+					name: normalizeGenerationPresetName(name),
+					payload: {
+						params: config.params ?? {},
+						routeId: config.modelId ?? "",
+						version: generationPresetPayloadVersion,
+					},
+				});
+				await mutate();
+			}}
+		/>
+	);
+};

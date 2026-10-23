@@ -30,6 +30,7 @@ import {
 	hasPendingGenerationTasks,
 } from "@/domains/generation/lib/resource-generation-status";
 import { refreshSelectedGenerationAssetDependents } from "@/domains/generation/lib/refresh-selected-assets";
+import { generationPreferenceCategory } from "@/domains/generation/lib/generation-preference-category";
 
 export const useDocumentGeneration = (projectId: string, document: MarkdownDocument) => {
 	const { mutate } = useSWRConfig();
@@ -55,9 +56,17 @@ export const useDocumentGeneration = (projectId: string, document: MarkdownDocum
 		},
 	);
 	const selected = useSelectedGenerationAssets(projectId);
-	const settingsForm = useGenerationSettingsForm({ kind: "image", projectId, persist: false });
-	const remembered = useBatchGenerationSettingsPreferenceStore(
-		(store) => store.settingsByKind.image,
+	const preferenceCategory = generationPreferenceCategory(document.category);
+	const settingsForm = useGenerationSettingsForm({
+		kind: "image",
+		persist: false,
+		preferenceCategory,
+		projectId,
+	});
+	const remembered = useBatchGenerationSettingsPreferenceStore((store) =>
+		preferenceCategory
+			? store.settingsByCategory[preferenceCategory]?.image
+			: store.settingsByKind.image,
 	);
 	const [settingsOnly, setSettingsOnly] = useState(false);
 	const optimistic = useMediaGenerationStore((store) => store.optimisticStatuses);

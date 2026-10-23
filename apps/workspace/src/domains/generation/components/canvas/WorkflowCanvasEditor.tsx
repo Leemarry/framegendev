@@ -1440,6 +1440,7 @@ function WorkflowCanvasEditorInner({ workflow, onUpdate }: WorkflowCanvasEditorP
 				<WorkflowRunControls
 					workflowId={workflow.id}
 					documentId={workflow.documentId}
+					projectId={workflow.projectId}
 					graph={graphRef.current}
 					generate={generateNode}
 					onActiveChange={setGenerationLocked}

@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { GenerationPresetPicker } from "./GenerationPresetPicker";
 
@@ -11,8 +11,8 @@ describe("GenerationPresetPicker", () => {
 			<GenerationPresetPicker
 				canSave
 				presets={[
-					{ id: "a", name: "快速草图", routeId: "r1", params: {}, createdAt: "", available: true },
-					{ id: "b", name: "旧预设", routeId: "r2", params: {}, createdAt: "", available: false },
+					{ available: true, id: "a", name: "快速草图" },
+					{ available: false, id: "b", name: "旧预设" },
 				]}
 				onApply={onApply}
 				onDelete={vi.fn()}
@@ -25,8 +25,30 @@ describe("GenerationPresetPicker", () => {
 		fireEvent.click(screen.getByRole("button", { name: /^快速草图$/ }));
 		expect(onApply).toHaveBeenCalledWith("a");
 	});
-	it("saves the current settings under a name", () => {
-		const onSave = vi.fn();
+	it("saves the current settings under a name and prefills the name on apply", async () => {
+		const onSave = vi.fn().mockResolvedValue(undefined);
+		const onApply = vi.fn();
+		render(
+			<GenerationPresetPicker
+				canSave
+				presets={[{ available: true, id: "a", name: "我的预设" }]}
+				onApply={onApply}
+				onDelete={vi.fn()}
+				onSave={onSave}
+			/>,
+		);
+		fireEvent.click(screen.getByRole("button", { name: "生成预设" }));
+		fireEvent.click(screen.getByRole("button", { name: /^我的预设$/ }));
+		expect(onApply).toHaveBeenCalledWith("a");
+		// 应用后名称回填，再次保存即更新同一条预设。
+		fireEvent.click(screen.getByRole("button", { name: "生成预设" }));
+		expect(screen.getByLabelText("预设名称")).toHaveValue("我的预设");
+		fireEvent.change(screen.getByLabelText("预设名称"), { target: { value: "另一个名字" } });
+		fireEvent.click(screen.getByRole("button", { name: "保存" }));
+		await waitFor(() => expect(onSave).toHaveBeenCalledWith("另一个名字"));
+	});
+	it("shows the error when saving fails", async () => {
+		const onSave = vi.fn().mockRejectedValue(new Error("保存预设失败"));
 		render(
 			<GenerationPresetPicker
 				canSave
@@ -37,8 +59,8 @@ describe("GenerationPresetPicker", () => {
 			/>,
 		);
 		fireEvent.click(screen.getByRole("button", { name: "生成预设" }));
-		fireEvent.change(screen.getByLabelText("预设名称"), { target: { value: "我的预设" } });
+		fireEvent.change(screen.getByLabelText("预设名称"), { target: { value: "失败预设" } });
 		fireEvent.click(screen.getByRole("button", { name: "保存" }));
-		expect(onSave).toHaveBeenCalledWith("我的预设");
+		expect(await screen.findByRole("alert")).toHaveTextContent("保存预设失败");
 	});
 });

@@ -186,6 +186,7 @@ func NewHandlerWithConfig(staticFS fs.FS, config Config) http.Handler {
 	documentOperationsHandler := httphandlers.NewDocumentOperations(api)
 	generationTaskHandler := httphandlers.NewGenerationTasks(api.generation)
 	generationPreferenceHandler := httphandlers.NewGenerationPreferences(api.generation)
+	generationPresetHandler := httphandlers.NewGenerationPresets(api.generationPresets)
 	workflowHandler := httphandlers.NewWorkflows(api.workflows)
 	workflowExecutionHandler := httphandlers.NewWorkflowExecutionHandler(api.workflowExecution)
 	internalEventHandler := httphandlers.NewInternalEvents(api.agentBridgeToken, api)
@@ -260,6 +261,7 @@ func NewHandlerWithConfig(staticFS fs.FS, config Config) http.Handler {
 		DocumentOperations:    documentOperationsHandler,
 		GenerationTasks:       generationTaskHandler,
 		GenerationPreferences: generationPreferenceHandler,
+		GenerationPresets:     generationPresetHandler,
 		Workflows:             workflowHandler,
 		WorkflowExecution:     workflowExecutionHandler,
 		WorkflowRun:           httphandlers.NewWorkflowRunHandler(api.workflowRuns),

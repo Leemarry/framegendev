@@ -1,6 +1,10 @@
 package dto
 
-import coregeneration "github.com/mediago-dev/mediago-drama/packages/core/pkg/generation"
+import (
+	"encoding/json"
+
+	coregeneration "github.com/mediago-dev/mediago-drama/packages/core/pkg/generation"
+)
 
 // GenerationModelsResponse returns the generation catalog.
 type GenerationModelsResponse struct {
@@ -511,6 +515,27 @@ type UpdateGenerationPreferenceRequest struct {
 	VersionIDs    map[string]string         `json:"versionIds"`
 	RouteParams   map[string]map[string]any `json:"routeParams"`
 	StylePresetID string                    `json:"stylePresetId"`
+}
+
+// GenerationPresetRecord is a user-saved generation preset.
+// Payload keeps the whole settings-form snapshot so later form fields can be
+// added or removed without invalidating presets saved by older versions.
+type GenerationPresetRecord struct {
+	ID        string          `json:"id"`
+	ProjectID string          `json:"projectId"`
+	Kind      string          `json:"kind" ts:"GenerationSettingsKind"`
+	Name      string          `json:"name"`
+	Payload   json.RawMessage `json:"payload"`
+	CreatedAt string          `json:"createdAt,omitempty"`
+	UpdatedAt string          `json:"updatedAt,omitempty"`
+}
+
+// SaveGenerationPresetRequest creates or replaces a generation preset by name.
+type SaveGenerationPresetRequest struct {
+	ProjectID string          `json:"projectId,omitempty"`
+	Kind      string          `json:"kind"`
+	Name      string          `json:"name"`
+	Payload   json.RawMessage `json:"payload"`
 }
 
 // GenerationConversationRecord is a persisted generation conversation.

@@ -1,5 +1,7 @@
 import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import useSWR from "swr";
+import { toast } from "@/shared/lib/toast";
 import type {
 	GenerationFamily,
 	GenerationModelsResponse,
@@ -32,12 +34,21 @@ import {
 	batchGenerationPromptSupplementEnabled,
 	useBatchGenerationSettingsPreferenceStore,
 } from "@/domains/generation/stores/batch-generation-settings";
+import type { GenerationPreferenceCategory } from "@/domains/generation/lib/generation-preference-category";
 import {
-	deleteGenerationPreset as removeStoredGenerationPreset,
-	readGenerationPresets,
-	saveGenerationPreset as persistGenerationPreset,
-	type GenerationPreset,
+	generationPresetPayloadVersion,
+	generationPresetRestoreFromPayload,
+	normalizeGenerationPresetName,
+	readLegacyGenerationPresets,
+	type GenerationPresetPayload,
+	type GenerationPresetView,
 } from "@/domains/generation/lib/generation-presets";
+import {
+	deleteGenerationPresetRequest,
+	generationPresetListKey,
+	listGenerationPresets,
+	putGenerationPreset,
+} from "@/domains/generation/api/generation-presets";
 import type { MediaAsset } from "@/domains/workspace/api/media";
 import { uploadMediaAsset } from "@/domains/workspace/api/media";
 
@@ -46,6 +57,7 @@ export interface UseGenerationSettingsFormOptions {
 	kind: GenerationSettingsKind;
 	onValueChange?: (value: GenerationSettingsValue) => void;
 	persist?: boolean;
+	preferenceCategory?: GenerationPreferenceCategory;
 	projectId?: string;
 	uploadIdPrefix?: string;
 }
@@ -53,10 +65,10 @@ export interface UseGenerationSettingsFormOptions {
 export interface GenerationSettingsFormController {
 	catalog: GenerationModelsResponse;
 	codexAvailable: boolean;
-	deleteGenerationPreset: (id: string) => void;
+	deleteGenerationPreset: (id: string) => Promise<void>;
 	error: string | null;
 	generationCountControl: ReturnType<typeof useGenerationCountControl>["generationCountControl"];
-	generationPresets: Array<GenerationPreset & { available: boolean }>;
+	generationPresets: GenerationPresetView[];
 	hasAvailableRoute: boolean;
 	hasConfiguredRoutesForKind: boolean;
 	hasLiveCatalog: boolean;
@@ -73,7 +85,7 @@ export interface GenerationSettingsFormController {
 	referenceDialogOpen: boolean;
 	referenceInputId: string;
 	routeParamControls: ReturnType<typeof resolveGenerationRouteParamControls>;
-	saveGenerationPreset: (name: string) => void;
+	saveGenerationPreset: (name: string) => Promise<void>;
 	selectedFamily: GenerationFamily;
 	selectedPromptOptimizationItem: PromptInsertItem | null;
 	selectedPromptOptimizationModel: PromptOptimizeModelOption | null;
@@ -105,14 +117,20 @@ export const useGenerationSettingsForm = ({
 	kind,
 	onValueChange,
 	persist = true,
+	preferenceCategory,
 	projectId,
 	uploadIdPrefix = "generation-settings",
 }: UseGenerationSettingsFormOptions): GenerationSettingsFormController => {
 	const codexAvailable = useCodexTextAvailability();
-	const storedSettings = useBatchGenerationSettingsPreferenceStore(
-		(state) => state.settingsByKind[kind] ?? null,
+	const storedSettings = useBatchGenerationSettingsPreferenceStore((state) =>
+		preferenceCategory
+			? (state.settingsByCategory[preferenceCategory]?.[kind] ?? null)
+			: (state.settingsByKind[kind] ?? null),
 	);
 	const setStoredSettings = useBatchGenerationSettingsPreferenceStore((state) => state.setSettings);
+	const setCategoryStoredSettings = useBatchGenerationSettingsPreferenceStore(
+		(state) => state.setCategorySettings,
+	);
 	const workspace = useGenerationWorkspace({
 		initialKind: kind,
 		initialPrompt: "",
@@ -130,9 +148,13 @@ export const useGenerationSettingsForm = ({
 	const [value, setValue] = useState<GenerationSettingsValue>(() =>
 		emptyGenerationSettingsValue(kind),
 	);
-	const [storedPresets, setStoredPresets] = useState<GenerationPreset[]>(() =>
-		readGenerationPresets(kind),
+	const { data: presetData, mutate: mutatePresets } = useSWR(
+		projectId ? generationPresetListKey(projectId, kind) : null,
+		() => listGenerationPresets(projectId ?? "", kind),
+		{ revalidateOnFocus: false },
 	);
+	const presetRecords = useMemo(() => presetData ?? [], [presetData]);
+	const importedLegacyPresetsRef = useRef(false);
 	const valueRef = useRef(value);
 	const onValueChangeRef = useRef(onValueChange);
 	const initializedKeyRef = useRef("");
@@ -159,9 +181,32 @@ export const useGenerationSettingsForm = ({
 	useEffect(() => {
 		onValueChangeRef.current = onValueChange;
 	}, [onValueChange]);
+	// 服务端还没有预设时，把旧版本地预设一次性导入当前项目；本地数据保持原样。
 	useEffect(() => {
-		setStoredPresets(readGenerationPresets(kind));
-	}, [kind]);
+		if (!projectId || importedLegacyPresetsRef.current) return;
+		if (!presetData || presetData.length > 0) return;
+		const legacyPresets = readLegacyGenerationPresets(kind);
+		if (legacyPresets.length === 0) return;
+		importedLegacyPresetsRef.current = true;
+		void (async () => {
+			try {
+				for (const preset of legacyPresets) {
+					await putGenerationPreset(projectId, {
+						kind,
+						name: preset.name,
+						payload: {
+							params: preset.params,
+							routeId: preset.routeId,
+							version: generationPresetPayloadVersion,
+						},
+					});
+				}
+				await mutatePresets();
+			} catch (error) {
+				console.error("导入本地生成预设失败，本地数据已保留", error);
+			}
+		})();
+	}, [kind, mutatePresets, presetData, projectId]);
 
 	const commitValue = useCallback((next: GenerationSettingsValue, notify = true) => {
 		const changed = !sameGenerationSettingsValue(valueRef.current, next);
@@ -367,7 +412,7 @@ export const useGenerationSettingsForm = ({
 		) {
 			return;
 		}
-		setStoredSettings(kind, {
+		const stored = {
 			...batchGenerationStoredSettingsFromValue(workspace.catalog, value),
 			promptOptimizeItemId: promptOptimizationDraftItemId ?? undefined,
 			promptOptimizeRouteId: promptOptimizationDraftRouteId || undefined,
@@ -375,17 +420,24 @@ export const useGenerationSettingsForm = ({
 				promptSupplementDraftItemIds.length > 0 ? promptSupplementDraftItemIds : undefined,
 			usePromptOptimization: value.promptOptimization.enabled,
 			usePromptSupplement: promptSupplementEnabled,
-		});
+		};
+		if (preferenceCategory) {
+			setCategoryStoredSettings(preferenceCategory, kind, stored);
+		} else {
+			setStoredSettings(kind, stored);
+		}
 	}, [
 		hasAvailableRoute,
 		initializationKey,
 		initializedKey,
 		kind,
 		persist,
+		preferenceCategory,
 		promptOptimizationDraftItemId,
 		promptOptimizationDraftRouteId,
 		promptSupplementDraftItemIds,
 		promptSupplementEnabled,
+		setCategoryStoredSettings,
 		setStoredSettings,
 		value,
 		workspace.catalog,
@@ -484,48 +536,103 @@ export const useGenerationSettingsForm = ({
 		},
 		[kind, updateModelRoute, workspace.catalog.routes],
 	);
-	const generationPresets = useMemo(
+	const generationPresets = useMemo<GenerationPresetView[]>(
 		() =>
-			storedPresets.map((preset) => ({
-				...preset,
+			presetRecords.map((preset) => ({
 				available: workspace.catalog.routes.some(
-					(route) => route.id === preset.routeId && route.kind === kind && isConfiguredRoute(route),
+					(route) =>
+						route.id === generationPresetRestoreFromPayload(preset.payload).routeId &&
+						route.kind === kind &&
+						isConfiguredRoute(route),
 				),
+				id: preset.id,
+				name: preset.name,
 			})),
-		[kind, storedPresets, workspace.catalog.routes],
+		[kind, presetRecords, workspace.catalog.routes],
 	);
 	const applyGenerationPreset = useCallback(
 		(id: string) => {
-			const preset = storedPresets.find((item) => item.id === id);
+			const preset = presetRecords.find((item) => item.id === id);
 			if (!preset) return;
+			const restore = generationPresetRestoreFromPayload(preset.payload);
 			const route = workspace.catalog.routes.find(
-				(item) => item.id === preset.routeId && item.kind === kind && isConfiguredRoute(item),
+				(item) => item.id === restore.routeId && item.kind === kind && isConfiguredRoute(item),
 			);
-			if (!route) return;
+			if (!route) {
+				toast.error("预设的模型已不可用，请重新选择模型后再保存一条");
+				return;
+			}
+			setPromptSupplementEnabledState(restore.promptSupplement.enabled);
+			setPromptSupplementDraftItemIds(restore.promptSupplement.itemIds);
+			setPromptOptimizationDraftItemId(restore.promptOptimization.itemId);
+			setPromptOptimizationDraftRouteId(restore.promptOptimization.routeId);
 			commitValue(
 				normalizeGenerationSettingsValue(
 					workspace.catalog,
 					kind,
-					{ ...valueRef.current, params: preset.params, routeId: route.id },
+					{
+						...valueRef.current,
+						params: restore.params,
+						promptOptimization: {
+							...valueRef.current.promptOptimization,
+							enabled: restore.promptOptimization.enabled,
+							routeId: restore.promptOptimization.routeId || undefined,
+						},
+						routeId: route.id,
+					},
 					promptItemsForNormalization,
 				),
 			);
+			toast.success(`已应用预设「${preset.name}」`);
 		},
-		[commitValue, kind, promptItemsForNormalization, storedPresets, workspace.catalog],
+		[commitValue, kind, presetRecords, promptItemsForNormalization, workspace.catalog],
 	);
 	const saveGenerationPreset = useCallback(
-		(name: string) => {
-			setStoredPresets(
-				persistGenerationPreset(kind, name, valueRef.current.routeId, valueRef.current.params),
-			);
+		async (name: string) => {
+			if (!projectId) throw new Error("当前没有可保存预设的项目");
+			const route = workspace.catalog.routes.find((item) => item.id === valueRef.current.routeId);
+			const payload: GenerationPresetPayload = {
+				familyId: route?.familyId,
+				params: valueRef.current.params,
+				promptOptimization: {
+					enabled: valueRef.current.promptOptimization.enabled,
+					itemId: promptOptimizationDraftItemId ?? undefined,
+					routeId: promptOptimizationDraftRouteId || undefined,
+				},
+				promptSupplement: {
+					enabled: promptSupplementEnabledRef.current,
+					itemIds: promptSupplementDraftItemIdsRef.current,
+				},
+				routeId: valueRef.current.routeId,
+				version: generationPresetPayloadVersion,
+				versionId: route?.versionId,
+			};
+			const presetName = normalizeGenerationPresetName(name);
+			await putGenerationPreset(projectId, {
+				kind,
+				name: presetName,
+				payload,
+			});
+			await mutatePresets();
+			toast.success(`已保存预设「${presetName}」`);
 		},
-		[kind],
+		[
+			kind,
+			mutatePresets,
+			projectId,
+			promptOptimizationDraftItemId,
+			promptOptimizationDraftRouteId,
+			workspace.catalog.routes,
+		],
 	);
 	const deleteGenerationPreset = useCallback(
-		(id: string) => {
-			setStoredPresets(removeStoredGenerationPreset(kind, id));
+		async (id: string) => {
+			if (!projectId) return;
+			await deleteGenerationPresetRequest(projectId, id);
+			await mutatePresets();
+			toast.success("已删除预设");
 		},
-		[kind],
+		[mutatePresets, projectId],
 	);
 
 	const promptOptimizationModelOptions = useMemo(

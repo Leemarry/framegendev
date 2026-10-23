@@ -7,6 +7,8 @@ import { PhotoProvider } from "react-photo-view";
 import "react-photo-view/dist/react-photo-view.css";
 import type { MarkdownDocument } from "@/domains/documents/stores";
 import { documentCategoryDescriptorMap } from "@/domains/documents/lib/categories";
+import { imageSpecPromptIdForCategory } from "@/domains/documents/lib/image-spec-prompts";
+import { generationPreferenceCategory } from "@/domains/generation/lib/generation-preference-category";
 import { automationProfileForCategory } from "@/domains/documents/lib/automation-stages";
 import { useDocumentGeneration } from "@/domains/documents/hooks/useDocumentGeneration";
 import { documentGenerationVersions } from "@/domains/generation/lib/document-generation-history";
@@ -284,7 +286,9 @@ export const DocumentResourcePanel = ({
 					toolbarTarget,
 				)}
 			<BatchGenerationSettingsDialog
+				imageSpecPromptId={imageSpecPromptIdForCategory(document.category)}
 				kind="image"
+				preferenceCategory={generationPreferenceCategory(document.category)}
 				projectId={projectId}
 				open={controller.settingsOpen}
 				selectedCount={controller.intent.ids.length}

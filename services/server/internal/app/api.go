@@ -51,6 +51,7 @@ type apiHandler struct {
 	capability        *servicecapability.Service
 	billing           *servicebilling.Service
 	generation        *servicegeneration.GenerationService
+	generationPresets *servicegeneration.GenerationPresetService
 	selection         *serviceselection.Service
 	attention         *serviceattention.Service
 	workflows         *serviceworkflow.Service

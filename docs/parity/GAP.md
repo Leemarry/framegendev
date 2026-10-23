@@ -1,4 +1,4 @@
-# MediaGo Drama 0.1.17 差距表
+﻿# MediaGo Drama 0.1.17 差距表
 
 本文件是 0.1.17 复刻项目**功能点进度**的事实源。每完成一个功能点就更新它的状态行。它只记状态与缺口，不记开发流水；实现细节写进对应主题文档（同目录的需求、数据模型、画布交互文档），本表只留结论和链接。
 
@@ -161,7 +161,8 @@
 | documents | 目录模式操作 | `directory.actions`：变更类型/新建子文件夹/重命名/删除/在文件管理器中展示；删除文件夹时子项上移；删除含 {{count}} 篇子文档需二次确认 | `lib/folder-actions.ts`、`lib/categories.ts`、侧栏目录模式 | 缺"变更类型"、删除文件夹"子项上移至上一级"提示文案 | S | 🟡 |
 | documents | @提及与章节生成 | `document-mention` / `mention-resolver` / `mention-section-*` chunk | `lib/mention-suggestion.ts`、`lib/mention-resolver.ts`、`MentionSectionCreateDialog`、`MentionSectionTargetDialog` 全部已有 | 无 | - | ✅ |
 | documents | 保存队列与冲突 | `window.saveConflict`、`window.saveFailed` | `DocumentStateSync`、`DocumentConflictNotice`、`stores/document-save-queue.ts`；冲突/恢复提示已移入正文顶部正常布局，不再与底部 Drami 重叠，浏览器 2040/960 宽核对；恢复读取显示实际 HTTP 错误与加载状态，超时保留原稿并允许重试；补齐恢复生命周期：安全载入后标记来源快照已处理；正文、元数据和既有评论已被保存的旧稿自动归档；可手动保留当前正文并归档旧稿，原副本保留，新修改仍提示；恢复/保存/仓储 60 条测试及 lint/format/build 通过；浏览器两窗口和再次刷新均无旧稿提示，证据 `.cache/parity/drami-dock-review/recovery-lifecycle-fixed.png` | 无 | - | ✅ |
-| documents | 文档自动化流水线（写→出图→分镜→出片） | 官方无对应功能，本项目扩展 | 技能 document-automation 四环节 + 服务端 internal/service/automation（pipeline/engine/http_executor）+ cmd/automation-run；前端 utomation-stages.ts / section-automation-run.ts 只由任务派生运行视图。实测链路（2026-10-23）：后端带 SUB2API_API_KEY 启动后，app 内 dsh agent 可正常读写文档；EP001 五份文档（剧本 9 场 / 角色 5 / 场景 4 / 道具 7 / 分镜 9 组）已产出并带完整 section 锚点，见 [交接](docs/dev/handoff-document-automation-skills.md) | ① 未设凭据时 agent 整轮失败（MISSING_CREDENTIAL），~/.dsh/.credentials.yaml 的 efs 对 headless 不生效；② 单轮输出约 1000 字即截断，需二次「续写」提示；③ 长轮次后 workspace 全接口死锁，只能重启后端；④ H3 变体层级仍被后端静默丢弃（levelDocumentResourceSections 只认 H2） | M | 🟡 |
+| documents | 文档自动化流水线（写→出图→分镜→出片） | 官方无对应功能，本项目扩展 | 技能 document-automation 四环节 + 服务端 internal/service/automation（pipeline/engine/http_executor）+ cmd/automation-run；前端 utomation-stages.ts / section-automation-run.ts 只由任务派生运行视图。实测链路（2026-10-23）：后端带 SUB2API_API_KEY 启动后，app 内 dsh agent 可正常读写文档；EP001 五份文档（剧本 9 场 / 角色 5 / 场景 4 / 道具 7 / 分镜 9 组）已产出并带完整 section 锚点，见 [交接](docs/dev/handoff-document-automation-skills.md) | ① 未设凭据时 agent 整轮失败（MISSING_CREDENTIAL），~/.dsh/.credentials.yaml 的 
+efs 对 headless 不生效；② 单轮输出约 1000 字即截断，需二次「续写」提示；③ 长轮次后 workspace 全接口死锁，只能重启后端；④ H3 变体层级仍被后端静默丢弃（levelDocumentResourceSections 只认 H2） | M | 🟡 |
 
 **已对齐**：正文/时间轴双视图、评论栏与资源栏开关、整篇历史与并排差异、章节历史与区块恢复、正文内查找、全局文档搜索、@提及解析、章节生成引用、保存队列与冲突提示、批注正文/悬空分类、文档 6 类型。
 
@@ -217,7 +218,7 @@
 | generation | 生成参数控件 | `dialogs`：`count`生成数量、`primary/secondary`（其他设置）、`reference`（使用参考素材/参考图）、`voice`音色（全部/收藏 + 年龄/性别/语言/音色风格） | `BatchGenerationSettingsDialog`、`ReferenceSelectionDialog`、`MediaGenerationDialogs.tsx:233-660` 音色选择（收藏持久化 `generation.minimax.voiceFavorites`） | 无 | - | ✅ |
 | generation | 提示词操作 | `moreActions`：`copyPrompt`、`documentation`模型文档、`importPrompt`（覆盖并导入/替换当前编辑器提示词/禁用/无提示词/已一致/标题） | `PromptEditor` + `PromptOptimizeControl` | 缺"导入提示词（覆盖确认）"与"模型文档"链接 | S | 🟡 |
 | generation | 生成设置表单 | `GenerationSettingsForm` + 模型/版本/供应商、`modelPicker`：ComfyUI 实例 / ComfyUI 工作流 / HyperFrames 模板 | `GenerationSettingsForm.tsx`(28KB) + `useGenerationSettingsForm.ts`(30KB) + `GenerationModelRoutePicker` | 缺 comfyInstance / comfyWorkflow / hyperFramesTemplate 三类选择器 | M | 🟡 |
-| generation | 生成预设 | `modelPreset:生成预设`、`unavailableModel`、`chooseModel:选择预设模型`、`clearPreset`、`presetNotConfigured`、`optionalPreset`、`catalogError` | `GenerationPresetPicker` + `generation-presets.ts`：保存当前模型/参数为预设、应用、删除、同名覆盖；不可用模型显示“预设不可用”，无模型时禁用保存；按 kind 本机持久化；见 [P1 实现](../dev/p1-gap-implementation.md) | 预设为本机 localStorage，未接服务端同步 | M | ✅ |
+| generation | 生成预设（扩展） | `modelPreset:生成预设`、`unavailableModel`、`chooseModel:选择预设模型`、`clearPreset`、`presetNotConfigured`、`optionalPreset`、`catalogError`（官方仅有创作节点“预设模型”，无用户自定义模型+参数预设） | `GenerationPresetPicker` + `generation-presets.ts` + 服务端 `generation_presets`：保存整表单快照、应用回填、删除、同名覆盖；按**项目 + 图片/视频**持久化，项目内角色/场景/道具/分镜共享；生成设置本身按资源类型隔离（`settingsByCategory`），角色改动不影响道具；旧 localStorage 预设首次加载自动导入；见 [P1 实现](../dev/p1-gap-implementation.md) | 扩展功能，非官方对齐项；preset payload 为宽松 JSON 快照，后续表单增删字段可兼容 | M | ✅ |
 | generation | 文档资源批量生成 | `documentResources`：`batchGenerate:批量生成`、全选/清空、按类型空态、卡片主图与预览 nth、状态 pending/failed/completed | 已接 H2 图片 P0：正文勾选、记忆设置直接提交、分页版本、主图、部分失败与超时保护，见 [资源模型](DOCUMENT-RESOURCE-MODEL.md#2026-10-21文档-h2-批量图片-p0-与原型接线) | H3、持久 run、定稿锁及 episode/视频自动化未接；真实供应商待验 | L | 🟡 |
 | generation | 截帧 | `frameCapture`（同 episode） | 视频生成历史卡片与右键菜单“截取画面”，复用 `FrameCaptureDialog`，保存到素材库；与 episode 共用 `shared/lib/video-frame.ts` | 无 | M | ✅ |
 | generation | 生成预估 | `POST /generation/estimate` | 无（`routes.go` 无 estimate） | 后端加接口；积分预估部分 🅿 | S | 🅿 |
