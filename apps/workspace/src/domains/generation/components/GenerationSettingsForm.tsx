@@ -27,6 +27,7 @@ import { cn } from "@/shared/lib/utils";
 import { GenerationBrandMark, generationFamilyBrand } from "./GenerationBrandMark";
 import { displayGenerationLabelWithoutAlias } from "./generationDisplayLabels";
 import { GenerationModelRoutePicker } from "./GenerationModelRoutePicker";
+import { GenerationPresetPicker } from "./GenerationPresetPicker";
 import { ImageGenerationSpecControl } from "./ImageGenerationSpecControl";
 import {
 	GenerationCountControl,
@@ -104,6 +105,16 @@ export const GenerationSettingsForm: React.FC<GenerationSettingsFormProps> = ({
 								加载中
 							</span>
 						)}
+						<div className="flex shrink-0 items-center gap-2">
+							<GenerationPresetPicker
+								canSave={Boolean(controller.value.routeId) && controller.hasAvailableRoute}
+								disabled={effectiveDisabled || !controller.hasConfiguredRoutesForKind}
+								presets={controller.generationPresets}
+								onApply={controller.applyGenerationPreset}
+								onDelete={controller.deleteGenerationPreset}
+								onSave={controller.saveGenerationPreset}
+							/>
+						</div>
 					</div>
 
 					{controller.hasConfiguredRoutesForKind ? (

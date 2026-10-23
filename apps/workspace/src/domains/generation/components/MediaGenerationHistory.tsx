@@ -1,5 +1,6 @@
 import {
 	AudioLines,
+	Camera,
 	Check,
 	Clipboard,
 	Download,
@@ -35,6 +36,7 @@ import {
 } from "@/domains/generation/components/mediaGenerationHelpers";
 import { Button } from "@/shared/components/ui/button";
 import { DialogClose } from "@/shared/components/ui/dialog-dismiss";
+import { FrameCaptureDialog } from "@/shared/components/media/FrameCaptureDialog";
 import { confirmDialog } from "@/shared/components/callable/ConfirmDialog";
 import {
 	ContextMenu,
@@ -335,6 +337,7 @@ const HistoryImageCard: React.FC<{
 	const { assetIndex, entry, source } = record;
 	const isAssetRecord = record.kind === "asset";
 	const [previewDialogOpen, setPreviewDialogOpen] = useState(false);
+	const [captureDialogOpen, setCaptureDialogOpen] = useState(false);
 	if (!isAssetRecord) {
 		const mediaLabel = historyAssetMediaLabel(entry.kind);
 		const deleteTitle = historyAssetDeleteTitle(entry.kind);
@@ -474,6 +477,16 @@ const HistoryImageCard: React.FC<{
 					</Tooltip>
 				)
 			) : null}
+			{isVideo ? (
+				<HistoryImageActionButton
+					ariaLabel="截取画面"
+					disabled={!source}
+					tooltip="截取画面"
+					onClick={() => setCaptureDialogOpen(true)}
+				>
+					<Camera className="size-4" />
+				</HistoryImageActionButton>
+			) : null}
 			{showEditAction ? (
 				<HistoryImageActionButton ariaLabel="编辑图片" tooltip="编辑" onClick={editAsset}>
 					<Pencil className="size-4" />
@@ -579,6 +592,12 @@ const HistoryImageCard: React.FC<{
 								<span>预览</span>
 							</ContextMenuItem>
 						) : null}
+						{isVideo ? (
+							<ContextMenuItem disabled={!source} onSelect={() => setCaptureDialogOpen(true)}>
+								<Camera className="size-4" />
+								<span>截取画面</span>
+							</ContextMenuItem>
+						) : null}
 						{showEditAction ? (
 							<ContextMenuItem onSelect={editAsset}>
 								<Pencil className="size-4" />
@@ -625,6 +644,14 @@ const HistoryImageCard: React.FC<{
 						open={previewDialogOpen}
 						source={source}
 						onOpenChange={setPreviewDialogOpen}
+					/>
+				) : null}
+				{isVideo && source ? (
+					<FrameCaptureDialog
+						open={captureDialogOpen}
+						src={source}
+						title={record.asset.title ?? "视频截帧"}
+						onClose={() => setCaptureDialogOpen(false)}
 					/>
 				) : null}
 			</>

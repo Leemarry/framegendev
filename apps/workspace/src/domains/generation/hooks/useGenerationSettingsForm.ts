@@ -32,6 +32,12 @@ import {
 	batchGenerationPromptSupplementEnabled,
 	useBatchGenerationSettingsPreferenceStore,
 } from "@/domains/generation/stores/batch-generation-settings";
+import {
+	deleteGenerationPreset as removeStoredGenerationPreset,
+	readGenerationPresets,
+	saveGenerationPreset as persistGenerationPreset,
+	type GenerationPreset,
+} from "@/domains/generation/lib/generation-presets";
 import type { MediaAsset } from "@/domains/workspace/api/media";
 import { uploadMediaAsset } from "@/domains/workspace/api/media";
 
@@ -47,8 +53,10 @@ export interface UseGenerationSettingsFormOptions {
 export interface GenerationSettingsFormController {
 	catalog: GenerationModelsResponse;
 	codexAvailable: boolean;
+	deleteGenerationPreset: (id: string) => void;
 	error: string | null;
 	generationCountControl: ReturnType<typeof useGenerationCountControl>["generationCountControl"];
+	generationPresets: Array<GenerationPreset & { available: boolean }>;
 	hasAvailableRoute: boolean;
 	hasConfiguredRoutesForKind: boolean;
 	hasLiveCatalog: boolean;
@@ -65,6 +73,7 @@ export interface GenerationSettingsFormController {
 	referenceDialogOpen: boolean;
 	referenceInputId: string;
 	routeParamControls: ReturnType<typeof resolveGenerationRouteParamControls>;
+	saveGenerationPreset: (name: string) => void;
 	selectedFamily: GenerationFamily;
 	selectedPromptOptimizationItem: PromptInsertItem | null;
 	selectedPromptOptimizationModel: PromptOptimizeModelOption | null;
@@ -77,6 +86,7 @@ export interface GenerationSettingsFormController {
 	visibleFamilies: GenerationFamily[];
 	visibleFamilyRoutes: GenerationRoute[];
 	visibleVersions: GenerationVersion[];
+	applyGenerationPreset: (id: string) => void;
 	setPromptOptimizationEnabled: (enabled: boolean) => void;
 	setPromptOptimizationItemId: (id: string | null) => void;
 	setPromptOptimizationRouteId: (id: string) => void;
@@ -120,6 +130,9 @@ export const useGenerationSettingsForm = ({
 	const [value, setValue] = useState<GenerationSettingsValue>(() =>
 		emptyGenerationSettingsValue(kind),
 	);
+	const [storedPresets, setStoredPresets] = useState<GenerationPreset[]>(() =>
+		readGenerationPresets(kind),
+	);
 	const valueRef = useRef(value);
 	const onValueChangeRef = useRef(onValueChange);
 	const initializedKeyRef = useRef("");
@@ -146,6 +159,9 @@ export const useGenerationSettingsForm = ({
 	useEffect(() => {
 		onValueChangeRef.current = onValueChange;
 	}, [onValueChange]);
+	useEffect(() => {
+		setStoredPresets(readGenerationPresets(kind));
+	}, [kind]);
 
 	const commitValue = useCallback((next: GenerationSettingsValue, notify = true) => {
 		const changed = !sameGenerationSettingsValue(valueRef.current, next);
@@ -468,6 +484,49 @@ export const useGenerationSettingsForm = ({
 		},
 		[kind, updateModelRoute, workspace.catalog.routes],
 	);
+	const generationPresets = useMemo(
+		() =>
+			storedPresets.map((preset) => ({
+				...preset,
+				available: workspace.catalog.routes.some(
+					(route) => route.id === preset.routeId && route.kind === kind && isConfiguredRoute(route),
+				),
+			})),
+		[kind, storedPresets, workspace.catalog.routes],
+	);
+	const applyGenerationPreset = useCallback(
+		(id: string) => {
+			const preset = storedPresets.find((item) => item.id === id);
+			if (!preset) return;
+			const route = workspace.catalog.routes.find(
+				(item) => item.id === preset.routeId && item.kind === kind && isConfiguredRoute(item),
+			);
+			if (!route) return;
+			commitValue(
+				normalizeGenerationSettingsValue(
+					workspace.catalog,
+					kind,
+					{ ...valueRef.current, params: preset.params, routeId: route.id },
+					promptItemsForNormalization,
+				),
+			);
+		},
+		[commitValue, kind, promptItemsForNormalization, storedPresets, workspace.catalog],
+	);
+	const saveGenerationPreset = useCallback(
+		(name: string) => {
+			setStoredPresets(
+				persistGenerationPreset(kind, name, valueRef.current.routeId, valueRef.current.params),
+			);
+		},
+		[kind],
+	);
+	const deleteGenerationPreset = useCallback(
+		(id: string) => {
+			setStoredPresets(removeStoredGenerationPreset(kind, id));
+		},
+		[kind],
+	);
 
 	const promptOptimizationModelOptions = useMemo(
 		() => (workspace.hasLiveCatalog ? listPromptOptimizeModelOptions(workspace.catalog) : []),
@@ -698,8 +757,11 @@ export const useGenerationSettingsForm = ({
 	return {
 		catalog: workspace.catalog,
 		codexAvailable,
+		applyGenerationPreset,
+		deleteGenerationPreset,
 		error,
 		generationCountControl,
+		generationPresets,
 		hasAvailableRoute,
 		hasConfiguredRoutesForKind,
 		hasLiveCatalog: workspace.hasLiveCatalog,
@@ -716,6 +778,7 @@ export const useGenerationSettingsForm = ({
 		referenceDialogOpen,
 		referenceInputId: `${uploadIdPrefix}-reference-upload`,
 		routeParamControls,
+		saveGenerationPreset,
 		selectedFamily,
 		selectedPromptOptimizationItem,
 		selectedPromptOptimizationModel,
