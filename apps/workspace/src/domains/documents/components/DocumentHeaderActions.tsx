@@ -1,15 +1,17 @@
 import { documentCategoryDescriptorMap } from "@/domains/documents/lib/categories";
-import { FileClock, MessageSquare, PanelRight } from "lucide-react";
+import { BookOpen, FileClock, MessageSquare, PanelRight } from "lucide-react";
 import { useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useDocumentsStore } from "@/domains/documents/stores";
 import { selectEditableDocument } from "@/domains/documents/lib/filters";
 import { DocumentHistoryPanel } from "./DocumentHistoryPanel";
+import { DocumentSectionHistoryDialog } from "./DocumentSectionHistoryDialog";
 
 export const DocumentHeaderActions = ({ projectId }: { projectId: string }) => {
 	const location = useLocation();
 	const navigate = useNavigate();
 	const [historyOpen, setHistoryOpen] = useState(false);
+	const [sectionHistoryOpen, setSectionHistoryOpen] = useState(false);
 	const documents = useDocumentsStore((state) => state.documents);
 	const activeDocumentId = useDocumentsStore((state) => state.activeDocumentId);
 	const activeAssetId = useDocumentsStore((state) => state.activeAssetId);
@@ -51,6 +53,15 @@ export const DocumentHeaderActions = ({ projectId }: { projectId: string }) => {
 			<button
 				type="button"
 				className="project-header-icon"
+				aria-label="查看章节历史"
+				title="章节历史"
+				onClick={() => setSectionHistoryOpen(true)}
+			>
+				<BookOpen />
+			</button>
+			<button
+				type="button"
+				className="project-header-icon"
 				aria-label={showComments ? "收起批注" : "展开批注"}
 				title={showComments ? "收起批注" : "展开批注"}
 				aria-pressed={showComments}
@@ -79,6 +90,12 @@ export const DocumentHeaderActions = ({ projectId }: { projectId: string }) => {
 			<DocumentHistoryPanel
 				open={historyOpen}
 				onOpenChange={setHistoryOpen}
+				projectId={projectId}
+				document={activeDocument}
+			/>
+			<DocumentSectionHistoryDialog
+				open={sectionHistoryOpen}
+				onOpenChange={setSectionHistoryOpen}
 				projectId={projectId}
 				document={activeDocument}
 			/>

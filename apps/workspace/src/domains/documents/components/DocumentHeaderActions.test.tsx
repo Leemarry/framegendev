@@ -30,6 +30,11 @@ vi.mock("./DocumentHistoryPanel", () => ({
 		) : null,
 }));
 
+vi.mock("./DocumentSectionHistoryDialog", () => ({
+	DocumentSectionHistoryDialog: ({ open, document }: { open: boolean; document: { id: string } }) =>
+		open ? <div data-testid="section-history">{document.id}</div> : null,
+}));
+
 describe("DocumentHeaderActions", () => {
 	afterEach(() => {
 		cleanup();
@@ -68,6 +73,8 @@ describe("DocumentHeaderActions", () => {
 		expect(useDocumentsStore.getState().showComments).toBe(true);
 		fireEvent.click(screen.getByRole("button", { name: "查看变更记录" }));
 		expect(screen.getByTestId("history")).toHaveTextContent("p:d");
+		fireEvent.click(screen.getByRole("button", { name: "查看章节历史" }));
+		expect(screen.getByTestId("section-history")).toHaveTextContent("d");
 		expect(useDocumentsStore.getState().documents[0]).toMatchObject({
 			content: "正文",
 			version: 4,
