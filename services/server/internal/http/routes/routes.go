@@ -124,6 +124,7 @@ func registerCoreRoutes(apiRoutes *gin.RouterGroup, handlers Handlers) {
 	apiRoutes.POST("/agent/backends/active", handlers.AgentBackends.HandleSelectBackend)
 	apiRoutes.GET("/media-assets", handlers.MediaAssets.HandleMediaAssets)
 	apiRoutes.GET("/asset-catalog/assets", handlers.MediaAssets.HandleAssetCatalogAssets)
+	apiRoutes.GET("/asset-catalog/facets", handlers.MediaAssets.HandleAssetCatalogFacets)
 	apiRoutes.GET("/asset-catalog/assets/:assetId", handlers.MediaAssets.HandleGetAssetCatalogAsset)
 	apiRoutes.GET("/asset-catalog/assets/:assetId/analysis", handlers.MediaAssets.HandleGetAssetCatalogAnalysis)
 	apiRoutes.PATCH("/asset-catalog/assets/:assetId", handlers.MediaAssets.HandlePatchAssetCatalogAsset)

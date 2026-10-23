@@ -105,6 +105,25 @@ type assetCatalogCursor struct {
 	ID        string `json:"id"`
 }
 
+// HandleAssetCatalogFacets godoc
+// @Summary List asset-catalog facets
+// @Description Returns tag facets for the global or project catalog scope.
+// @Tags Asset Catalog
+// @Produce json
+// @Param projectId query string false "Project ID"
+// @Param q query string false "Tag search text"
+// @Success 200 {object} SwaggerEnvelope
+// @Failure 500 {object} SwaggerEnvelope
+// @Router /api/v1/asset-catalog/facets [get]
+func (handler MediaAssets) HandleAssetCatalogFacets(context *gin.Context) {
+	facets, err := handler.service.CatalogFacets(optionalProjectID(context), context.Query("q"))
+	if err != nil {
+		httpresponse.Fail(context, http.StatusInternalServerError, "internal error", err)
+		return
+	}
+	httpresponse.OK(context, facets)
+}
+
 // HandleAssetCatalogAssets godoc
 // @Summary List asset-catalog assets
 // @Description Returns a filtered cursor page of global or project media assets.
