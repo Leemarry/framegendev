@@ -87,6 +87,16 @@ vi.mock("@/domains/settings/components/RuntimeInstallSettingsPanel", () => ({
 	),
 }));
 
+vi.mock("@/domains/browser/api/browser", () => ({
+	browserSettingsKey: "/settings/browser",
+	getBrowserSettings: vi.fn().mockResolvedValue({
+		schemaVersion: 1,
+		defaultEngineId: "baidu",
+		customEngines: [],
+	}),
+	saveBrowserSettings: vi.fn(),
+}));
+
 vi.mock("@/shared/desktop/actions", () => ({
 	getDesktopCacheStatistics: vi.fn(),
 	openExternalUrl: vi.fn(),
@@ -108,7 +118,6 @@ describe("Settings model access page", () => {
 
 	it.each([
 		"account",
-		"browser",
 		"comfyui-local",
 		"comfyui-cloud",
 		"mg-animation",
@@ -138,6 +147,21 @@ describe("Settings model access page", () => {
 		);
 		expect(screen.getByRole("heading", { name: "本地安装设置" })).toBeInTheDocument();
 		expect(screen.queryByText(/【待(开发|接入)】/)).not.toBeInTheDocument();
+	});
+
+	it("opens browser settings with search engine configuration", async () => {
+		useSettingsNavigationStore.setState({ activeTab: "browser" });
+		render(
+			<MemoryRouter>
+				<SWRConfig value={{ provider: () => new Map() }}>
+					<Settings />
+				</SWRConfig>
+			</MemoryRouter>,
+		);
+		expect(await screen.findByRole("heading", { name: "浏览器设置" })).toBeInTheDocument();
+		expect(screen.getByLabelText("地址栏搜索使用")).toBeInTheDocument();
+		expect(screen.getByRole("heading", { name: "自定义搜索引擎" })).toBeInTheDocument();
+		expect(screen.getByText("Profile 管理")).toBeInTheDocument();
 	});
 
 	it("renders the four consolidated sections and no review placeholder", async () => {

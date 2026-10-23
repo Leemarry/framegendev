@@ -27,6 +27,7 @@ import { isDesktopRuntime, openProjectDirectory } from "@/domains/projects/lib/p
 import { pickDesktopDirectory } from "@/shared/desktop/actions";
 import { UpdatesPanel } from "@/domains/settings/components/UpdatesPanel";
 import { BasicSettingsPanel } from "@/domains/settings/components/BasicSettingsPanel";
+import { BrowserSettingsPanel } from "@/domains/settings/components/BrowserSettingsPanel";
 import { AccountPanel } from "@/domains/settings/components/AccountPanel";
 import { StoragePanel } from "@/domains/settings/components/StoragePanel";
 import { PendingSettingsPanel } from "@/domains/settings/components/PendingSettingsPanel";
@@ -43,6 +44,7 @@ type SettingsTabValue =
 	| "model-access"
 	| "appearance"
 	| "account"
+	| "browser"
 	| "storage"
 	| "billing"
 	| "codex-skills"
@@ -58,6 +60,7 @@ const isSettingsTabValue = (value: string): value is SettingsTabValue =>
 	value === "model-access" ||
 	value === "appearance" ||
 	value === "account" ||
+	value === "browser" ||
 	value === "storage" ||
 	value === "billing" ||
 	value === "codex-skills" ||
@@ -94,6 +97,7 @@ export const Settings: React.FC = () => {
 		<div className="h-full min-h-0 overflow-hidden bg-ide-editor text-ide-editor-foreground">
 			{visibleTab === "appearance" ? <BasicSettingsPanel /> : null}
 			{visibleTab === "account" ? <AccountPanel /> : null}
+			{visibleTab === "browser" ? <BrowserSettingsPanel /> : null}
 
 			{jianyingDraftSettingsEnabled && visibleTab === "jianying-draft" ? (
 				<JianyingDraftPanel />

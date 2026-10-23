@@ -27,6 +27,7 @@ import (
 	serviceagent "github.com/mediago-dev/mediago-drama/services/server/internal/service/agent"
 	serviceattention "github.com/mediago-dev/mediago-drama/services/server/internal/service/attention"
 	servicebilling "github.com/mediago-dev/mediago-drama/services/server/internal/service/billing"
+	servicebrowser "github.com/mediago-dev/mediago-drama/services/server/internal/service/browserdata"
 	servicecapability "github.com/mediago-dev/mediago-drama/services/server/internal/service/capability"
 	servicecodexskill "github.com/mediago-dev/mediago-drama/services/server/internal/service/codexskill"
 	servicegeneration "github.com/mediago-dev/mediago-drama/services/server/internal/service/generation"
@@ -264,6 +265,8 @@ func newAPIHandler(config Config) *apiHandler {
 	})
 	mediaAssets := servicemedia.NewMediaAssetsFromRepository(workspaceRepos.MediaAssets, mediaDir, workspaceState.Dir(), workspaceRepos.Workspace, workspaceReposErr)
 	mediaAssets.SetMediaToolPaths(config.FFmpegPath, config.FFmpegBinDir)
+	browserData := servicebrowser.NewService(settingsRepos.AppSettings)
+	browserData.SetAssetImporter(browserAssetImporter{media: mediaAssets})
 	previewStreamer := servicemedia.NewFFmpegPreviewStreamer(config.FFmpegPath, config.FFmpegBinDir)
 	jianyingDraft := servicejianyingdraft.NewService(
 		workspaceState,
@@ -387,6 +390,7 @@ func newAPIHandler(config Config) *apiHandler {
 		agentBridgeToken:  agentBridgeToken,
 		settings:          settings,
 		runtimeSettings:   runtimeSettings,
+		browserData:       browserData,
 		capability:        capabilityService,
 		billing:           billingService,
 		backendService:    backendService,

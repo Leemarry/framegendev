@@ -16,6 +16,7 @@ type Handlers struct {
 	Billing               httphandlers.Billing
 	Storage               httphandlers.Storage
 	MediaAssets           httphandlers.MediaAssets
+	Browser               httphandlers.Browser
 	ProjectAssets         httphandlers.ProjectAssets
 	AgentBackends         httphandlers.AgentBackends
 	Projects              httphandlers.Projects
@@ -143,6 +144,16 @@ func registerCoreRoutes(apiRoutes *gin.RouterGroup, handlers Handlers) {
 	apiRoutes.POST("/media-assets/:assetId/restore", handlers.MediaAssets.HandleRestoreMediaAsset)
 	apiRoutes.GET("/media-assets/:assetId/references", handlers.MediaAssets.HandleMediaAssetReferences)
 	apiRoutes.POST("/asset-catalog/use", handlers.MediaAssets.HandleAssetCatalogUse)
+	apiRoutes.GET("/browser-bookmarks", handlers.Browser.HandleListBrowserBookmarks)
+	apiRoutes.POST("/browser-bookmarks", handlers.Browser.HandleCreateBrowserBookmark)
+	apiRoutes.PUT("/browser-bookmarks/order", handlers.Browser.HandleReorderBrowserBookmarks)
+	apiRoutes.PATCH("/browser-bookmarks/:id", handlers.Browser.HandleUpdateBrowserBookmark)
+	apiRoutes.DELETE("/browser-bookmarks/:id", handlers.Browser.HandleDeleteBrowserBookmark)
+	apiRoutes.GET("/browser-downloads", handlers.Browser.HandleListBrowserDownloads)
+	apiRoutes.POST("/browser-downloads", handlers.Browser.HandleCreateBrowserDownload)
+	apiRoutes.PUT("/browser-downloads/:id", handlers.Browser.HandleUpdateBrowserDownloadTarget)
+	apiRoutes.POST("/browser-downloads/:id/import", handlers.Browser.HandleImportBrowserDownload)
+	apiRoutes.DELETE("/browser-downloads/:id", handlers.Browser.HandleDeleteBrowserDownload)
 	apiRoutes.Any("/internal/agent/document-mcp", handlers.MCP.HandleInternalDocumentMCP)
 	apiRoutes.Any("/internal/agent/generation-mcp", handlers.MCP.HandleInternalGenerationMCP)
 	apiRoutes.Any(
@@ -160,6 +171,8 @@ func registerCoreRoutes(apiRoutes *gin.RouterGroup, handlers Handlers) {
 }
 
 func registerSettingsRoutes(apiRoutes *gin.RouterGroup, handlers Handlers) {
+	apiRoutes.GET("/settings/browser", handlers.Browser.HandleGetBrowserSettings)
+	apiRoutes.PUT("/settings/browser", handlers.Browser.HandlePutBrowserSettings)
 	apiRoutes.GET("/settings/jianying-draft", handlers.Settings.HandleJianyingDraftSettings)
 	apiRoutes.PUT("/settings/jianying-draft", handlers.Settings.HandlePutJianyingDraftSettings)
 	apiRoutes.GET("/settings/codex-account", handlers.Settings.HandleCodexAccount)

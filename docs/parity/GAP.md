@@ -41,7 +41,7 @@
 | [generation：生成与生成历史](#generation) | 16 | 1 L / 8 M / 5 S | 🟡 |
 | [agent：Drami](#agent) | 19 | 3 L / 11 M / 5 S | 🟡 |
 | [settings：设置](#settings) | 25 | 7 L / 9 M / 7 S | 🟡 |
-| [newtools：工作流/浏览器/运行时](#newtools) | 15 | 6 L / 7 M / 2 S | ❌ |
+| [newtools：工作流/浏览器/运行时](#newtools) | 15 | 6 L / 7 M / 2 S | 🟡 |
 | [electron：桌面壳](#electron) | 16 | 3 L / 4 M / 9 S | 🅿 |
 | **合计** | **163** | — | — |
 
@@ -289,7 +289,7 @@ Tab 从 URL `?tab=` 读取并经 `Hf` 归一化：`runtime` → `local-models`�
 | settings | 侧栏分组、顺序、tab 值 | `X_`；value 用 `api-keys`/`agent-extensions`/`local-models`/`cloud-comfyui`/`runtime-source-settings`/`account-usage`/`feishu`/`agent-core-motion` | `lib/settings-navigation.ts` 的 `officialSettingsGroups`；`ProjectNavigatorPanels.tsx` 的 `settingsNavGroups()` | 四组顺序已对齐，但 value 不同（我们是 `model-access`/`extensions`/`comfyui-local`/`comfyui-cloud`/`installation`/`billing`/`feishu-agent`/`drami-motion`）；"生成配置"多挂了 Codex 技能和智能体指令；缺"调试"组；`normalizeSettingsTab` 缺 `Hf` 映射 | S | 🟡 |
 | settings | 账户/用量门控 | `ma('account.settings@1')`、`ma('account.usage@1')` | 两项常驻 | 改成按 capability 显示，商业部分 🅿 | S | 🟡 |
 | settings | 基础设置 | `AppearancePanel`：外观（浅色/深色/跟随系统）、语言（zh-CN/en + "跟随系统语言，当前为 {{language}}"）、工作区目录、使用偏好（匿名使用数据、调试模式开关）；`/settings/ui-preferences` | `BasicSettingsPanel.tsx`：语言只有简体中文【待开发】，匿名统计与调试模式都是占位 | 接 ui-preferences 读写；调试开关驱动侧栏"调试"组；英文语言包（i18n 是 L） | M | 🟡 |
-| settings | 浏览器设置 | `BrowserSettingsPanel`：默认搜索引擎（百度/Google）、自定义搜索引擎增删改（最多 20 个，模板 `%s`）、弹窗表单 | `PendingSettingsPanel` 占位 | 整页缺失，后端缺偏好存储 | M | ❌ |
+| settings | 浏览器设置 | `BrowserSettingsPanel`：默认搜索引擎（百度/Google）、自定义搜索引擎增删改（最多 20 个，模板 `%s`）、弹窗表单 | `BrowserSettingsPanel` + `/settings/browser`：默认/自定义引擎 CRUD、`%s` 校验，见[说明](../dev/browser-local-data.md) | 内联表单替代弹窗 | M | ✅ |
 | settings | 存储管理 | `StorageSettings`：当前工作区、预览缓存总预算、按分类预览清理、候选清理量、保留、legacyNotice；`GET /settings/storage`、`POST /settings/storage/preview`、`POST /settings/storage/cleanup` | `StoragePanel.tsx` 调 `/storage/statistics` 和 `/storage/poster-cache/*` | 改成官方分类预览/清理协议（previewId）并重写文案 | M | 🟡 |
 | settings | 应用更新 | `UpdatesPanel`：软件版本 + 运行时版本两行、更新策略、更新通道（"由安装包决定"）、校验中、回滚（"已恢复上一运行时版本"） | `UpdatesPanel.tsx` 只有桌面端（GitHub Releases） | 补运行时版本行、通道/策略行、校验和回滚状态 | M | 🟡 |
 | settings | 快捷键 | 23 条文案 | `ShortcutKeysPanel.tsx`（另收画布四组，键位由 `lib/workflow-canvas-shortcuts.ts` 派生，与画布内「画布操作」面板同源） | 无 | - | ✅ |
@@ -346,10 +346,10 @@ Tab 从 URL `?tab=` 读取并经 `Hf` 归一化：`runtime` → `local-models`�
 | newtools | 技能包里的 flow 条目 | `PromptPackEditor-DH8viDnV.js`：`kind==='flow'` 用 `FlowEntryEditor-Bapm6Lin.js` 编辑（内嵌 WorkflowCanvas）；`PromptPacksPanel`："工作流目录""此技能包尚未添加工作流""新建空白工作流""手动创建工作流"；`/packs/:id/resources` | 后端 `domain/pack_models.go` 的 `Kind` 是自由字符串，服务层没有 flow 校验；前端技能包编辑器没有 flow 分支 | 前端缺 flow 条目的列表/编辑/新建；后端缺 `/packs/:id/resources`（常量媒体资源） | M | 🟡 |
 | newtools | 工作流文档/运行 API | `/flows?projectId`、`/flow-runs`（GET 查询 / POST）、`/flow-runs/:id`、`/flow-snapshots`(POST)、`/flow-snapshots/:id`；`/workflow-documents`（GET ?projectId&scopeType&scopeId / POST）、`/workflow-documents/:id`(GET/PUT)、`/workflow-documents/:id/task-links`(GET/POST) | 已实现 `GET/POST /api/v1/flow-runs`、`GET /api/v1/flow-runs/:runId`、`POST /api/v1/flow-runs/:runId/stages/:stageId/{report,confirm,reroll}`、`POST /api/v1/flow-runs/:runId/cancel`（`report` 为自定义扩展：画布回报真实生成结果与候选数）；另有 `/api/v1/workflows`（GET/POST）、`/api/v1/workflows/:id`（GET/PUT/DELETE）、`/api/v1/workflow-templates`（GET） | 缺 `/flows` 技能包 flow 路径映射、`/flow-snapshots` 快照、`/workflow-documents`、`/workflow-documents/:id/task-links` | L | 🟡 |
 | newtools | 内嵌浏览器主体 | `EmbeddedBrowser-DwScvRl_.js` 调桥接 createTab/closeTab/activateTab/reorderTabs/navigate/goBack/goForward/reload/stop/showTabMenu；能力 `embedded-browser.native@2`、`.tools@1`、`.workspace@1`；"输入网址或搜索内容""在网页中查找""新建标签页""在外部浏览器打开""收藏当前页面" | `shared/desktop/actions.ts` 只有 openPath/openProjectWindow/notification/update | 页面结构（标签栏、地址栏、查找栏、收藏栏）可本地实现；真实网页渲染依赖 Electron WebContentsView → 🅿 | M（UI）+ 🅿 | 🅿 |
-| newtools | 浏览器子窗口 | `desktop-browser-C80jxvl5.js`：`/embedded-browser/import`（网页截图/导入到 Drama）、`/profiles`（浏览器 Profile）、`/upload`（选择文件/Drama 素材选择器）、`/bookmark`、`/download`（保存到 Drama 素材库）、`/downloads`、`/prompt`（插入提示词） | 无路由 | 7 个窗口页都缺；截图框选、素材选择器、提示词插入可本地做 | M | ❌ |
-| newtools | 收藏夹 | `bookmarks-BFG73xp-.js`：`/browser-bookmarks` GET/POST、`/:id` PATCH/DELETE、`/order` PUT（"所有项目共享的常用网页"） | 无 | 后端 CRUD + 排序，全本地可做 | S | ❌ |
-| newtools | 浏览器下载入库 | `/browser-downloads` GET、`/:id` PUT{projectId,target}、`/:id/import` POST、`/:id` DELETE；"文件将由 Drama 下载并直接进入所选素材库""全局素材库" | 无 | 后端 API + 导入素材库本地可做；下载事件来源依赖桌面壳 | M | 🟡 |
-| newtools | 浏览器设置 | `BrowserSettingsPanel-B-JYYFoe.js`：默认搜索引擎、添加/编辑自定义搜索引擎、Profile 管理（新建/删除/清除浏览数据） | `settings-navigation.ts` 的 `browser` 是"待开发"占位 | 搜索引擎配置本地可做；Profile 隔离依赖桌面壳 | S | 🟡 |
+| newtools | 浏览器子窗口 | `desktop-browser-C80jxvl5.js`：`/embedded-browser/import`（网页截图/导入到 Drama）、`/profiles`（浏览器 Profile）、`/upload`（选择文件/Drama 素材选择器）、`/bookmark`、`/download`（保存到 Drama 素材库）、`/downloads`、`/prompt`（插入提示词） | 7 个 `/embedded-browser/*` 路由 + `/browser`；bookmark/downloads 可用，见[说明](../dev/browser-local-data.md) | 截图/选文件/提示词注入待 Electron | M | 🟡 |
+| newtools | 收藏夹 | `bookmarks-BFG73xp-.js`：`/browser-bookmarks` GET/POST、`/:id` PATCH/DELETE、`/order` PUT（"所有项目共享的常用网页"） | `browserdata` 收藏夹 CRUD/排序 + `BookmarksPanel`，见[说明](../dev/browser-local-data.md) | 按钮排序替代拖拽 | S | ✅ |
+| newtools | 浏览器下载入库 | `/browser-downloads` GET、`/:id` PUT{projectId,target}、`/:id/import` POST、`/:id` DELETE；"文件将由 Drama 下载并直接进入所选素材库""全局素材库" | `browserdata` 下载列表/目标/导入/删除 + 工作台下载页，见[说明](../dev/browser-local-data.md) | 下载事件待桌面壳；目标选择仅全局 | M | 🟡 |
+| newtools | 浏览器设置 | `BrowserSettingsPanel-B-JYYFoe.js`：默认搜索引擎、添加/编辑自定义搜索引擎、Profile 管理（新建/删除/清除浏览数据） | `BrowserSettingsPanel` 默认/自定义引擎 + Profile 占位，见[说明](../dev/browser-local-data.md) | Profile 管理待 Electron | S | 🟡 |
 | newtools | 运行时项目框架 | `RuntimeProjectPanel/Card/Operation`、`RuntimeWorkspaceAvailability`：`/settings/runtime/projects`、`/:id/install`(POST/DELETE)、`/:id/install/cancel`、`/:id/service`(POST/DELETE)、`/:id/workflows/prepare`、`/settings/runtime/workspace` GET/PUT；`runtime.project.toasts.*`；starting 状态每 1500ms 轮询 | 无 | 缺统一的"安装→启停→日志→卸载"框架与进度轮询（本地进程管理可在 Go 侧做） | L | ❌ |
 | newtools | 运行时下载源 | `RuntimeSourceSettingsPanel`：`/settings/runtime/source-settings` GET/PUT、`/active-profile`、`/official-fallback`、`/reset`；字段 python/uv/node/npm/git/mise/chromium/ffmpeg/process-compose，分组 comfyui/hyperframes/playwrightMcp/runtime | 后端 `runtimeinstall` 已实现 source-settings GET/PUT、active-profile、official-fallback、reset 与 workspace GET/PUT/DELETE；前端安装设置页可编辑四组下载源（[说明](../dev/runtime-install-settings.md)） | 安装器尚未消费配置；默认镜像地址需按官方后端校准；未做真实下载验证 | M | 🟡 |
 | newtools | 本地 ComfyUI | `ComfyUIRuntimePanel-RcsOaJVS.js`（复用运行时项目） | `comfyui-local` 占位（TASK-120） | 依赖运行时框架；安装 Python/ComfyUI 是重活 | L | 🚧 |
@@ -371,8 +371,6 @@ Tab 从 URL `?tab=` 读取并经 `Hf` 归一化：`runtime` → `local-models`�
 - `/workflow-documents`(GET/POST)、`/workflow-documents/:id`(GET/PUT)、`/workflow-documents/:id/task-links`(GET/POST)
   已有自有 v4 等价接口 `/api/v1/workflows` 与 `/api/v1/workflow-templates`，但官方路径尚未映射。
 - `/packs/:id/resources`
-- `/browser-bookmarks`(GET/POST)、`/:id`(PATCH/DELETE)、`/order`(PUT)
-- `/browser-downloads`(GET)、`/:id`(PUT/DELETE)、`/:id/import`(POST)
 - `/settings/runtime/projects`、`/:id/install`、`/:id/install/cancel`、`/:id/service`、`/:id/workflows/prepare`
 - `/settings/runtime/workspace`、`/settings/runtime/source-settings`（含 `/active-profile`、`/official-fallback`、`/reset`）
 - `/settings/generation/comfyui/connections`（含 `/:id`、`/:id/check`）、`/settings/generation/comfyui/bridge/prepare`

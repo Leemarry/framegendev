@@ -159,6 +159,7 @@ func NewHandlerWithConfig(staticFS fs.FS, config Config) http.Handler {
 	)
 	settingsHandler := httphandlers.NewSettings(api.settings)
 	runtimeSettingsHandler := httphandlers.NewRuntimeSettings(api.runtimeSettings)
+	browserHandler := httphandlers.NewBrowser(api.browserData)
 	capabilityHandler := httphandlers.NewCapabilities(api.capability)
 	billingHandler := httphandlers.NewBilling(api.billing)
 	mediaHandler := httphandlers.NewMediaAssets(api.mediaAssets)
@@ -233,6 +234,7 @@ func NewHandlerWithConfig(staticFS fs.FS, config Config) http.Handler {
 		Billing:               billingHandler,
 		Storage:               httphandlers.NewStorage(api.workspaceState),
 		MediaAssets:           mediaHandler,
+		Browser:               browserHandler,
 		ProjectAssets:         projectAssetHandler,
 		AgentBackends:         backendsHandler,
 		Projects:              projectHandler,

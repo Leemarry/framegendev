@@ -12,6 +12,7 @@ import (
 	serviceagent "github.com/mediago-dev/mediago-drama/services/server/internal/service/agent"
 	serviceattention "github.com/mediago-dev/mediago-drama/services/server/internal/service/attention"
 	servicebilling "github.com/mediago-dev/mediago-drama/services/server/internal/service/billing"
+	servicebrowser "github.com/mediago-dev/mediago-drama/services/server/internal/service/browserdata"
 	servicecapability "github.com/mediago-dev/mediago-drama/services/server/internal/service/capability"
 	servicecodexskill "github.com/mediago-dev/mediago-drama/services/server/internal/service/codexskill"
 	servicedocument "github.com/mediago-dev/mediago-drama/services/server/internal/service/document"
@@ -46,6 +47,7 @@ type apiHandler struct {
 	backendService    *serviceagent.AgentBackendService
 	settings          *servicesettings.Settings
 	runtimeSettings   *serviceruntimeinstall.Service
+	browserData       *servicebrowser.Service
 	capability        *servicecapability.Service
 	billing           *servicebilling.Service
 	generation        *servicegeneration.GenerationService

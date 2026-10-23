@@ -453,6 +453,23 @@ func (store *MediaAssets) SaveReader(ctx context.Context, reader io.Reader, file
 	return store.saveBytesForProject(data, filename, contentType, sourceURL, "", MediaSourceUpload)
 }
 
+// SaveFileWithOptions stores a reader with explicit project, folder, and source
+// metadata. It is used by local importers that already have a file on disk.
+func (store *MediaAssets) SaveFileWithOptions(ctx context.Context, reader io.Reader, filename string, contentType string, sourceURL string, options MediaAssetSaveOptions) (MediaAsset, error) {
+	_ = ctx
+	if store.initErr != nil {
+		return MediaAsset{}, store.initErr
+	}
+	data, err := shared.ReadLimited(reader, MaxMediaAssetUploadSize)
+	if err != nil {
+		return MediaAsset{}, err
+	}
+	if strings.TrimSpace(contentType) == "" {
+		contentType = http.DetectContentType(data)
+	}
+	return store.saveBytesWithKind(data, mediaKindOf(contentType, filename), filename, contentType, sourceURL, options)
+}
+
 func (store *MediaAssets) SaveBase64(kind string, mimeType string, value string, sourceURL string, projectID string) (MediaAsset, error) {
 	return store.SaveBase64WithOptions(kind, mimeType, value, sourceURL, MediaAssetSaveOptions{
 		ProjectID: projectID,

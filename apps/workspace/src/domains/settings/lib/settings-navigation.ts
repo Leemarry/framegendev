@@ -17,12 +17,6 @@ import {
 } from "lucide-react";
 
 export const pendingSettingsPages = {
-	browser: {
-		title: "浏览器设置",
-		status: "待开发",
-		task: "TASK-090",
-		description: "内置浏览器与搜索引擎配置尚未连接桌面服务。现有授权链接继续由系统浏览器打开。",
-	},
 	"comfyui-local": {
 		title: "本地 ComfyUI",
 		status: "待开发",

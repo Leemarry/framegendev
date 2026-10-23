@@ -17,6 +17,12 @@ const AssetLibrary = lazy(() =>
 const Settings = lazy(() =>
 	import("@/pages/Settings").then((module) => ({ default: module.Settings })),
 );
+const BrowserWorkspace = lazy(() =>
+	import("@/pages/Browser").then((module) => ({ default: module.BrowserWorkspace })),
+);
+const EmbeddedBrowserWindow = lazy(() =>
+	import("@/pages/Browser").then((module) => ({ default: module.EmbeddedBrowserWindow })),
+);
 const ProjectSettings = lazy(() =>
 	import("@/pages/ProjectSettings").then((module) => ({ default: module.ProjectSettings })),
 );
@@ -127,6 +133,9 @@ const routes: RouteObject[] = [
 	{ path: "/agent/archived", element: <GlobalAgent archived /> },
 	{ path: "/studio/*", element: <LegacyWorkspaceRouteRedirect /> },
 	{ path: "/settings", element: <SettingsRoute fallback={<Settings />} /> },
+	{ path: "/browser", element: <BrowserWorkspace /> },
+	{ path: "/embedded-browser", element: <Navigate to="/browser" replace /> },
+	{ path: "/embedded-browser/:window", element: <EmbeddedBrowserWindow /> },
 	{ path: "/project-settings", element: <ProjectSettings /> },
 	{ path: "/prompt-pack-editor", element: <PromptPackEditor /> },
 	{ path: "*", element: <div>404 - 页面未找到</div> },
