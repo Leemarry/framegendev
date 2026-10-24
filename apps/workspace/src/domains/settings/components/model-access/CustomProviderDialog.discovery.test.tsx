@@ -89,4 +89,32 @@ describe("custom provider dialog", () => {
 		expect(screen.queryByText(/GPT Image 2/)).not.toBeInTheDocument();
 		expect(screen.queryByText(/GPT-5.4/)).not.toBeInTheDocument();
 	});
+
+	// 用户要求：重新获取不要全选。这里锁死“重取即清空”，
+	// 避免以后有人为了“方便”改成沿用上次勾选或默认全选。
+	it("重新获取模型列表清空勾选，不保留也不全选", async () => {
+		mocks.discover
+			.mockResolvedValueOnce({
+				models: [
+					{ id: "kling-v3", name: "Kling V3", kind: "video" },
+					{ id: "gpt-5.4", name: "GPT-5.4", kind: "text" },
+				],
+			})
+			.mockResolvedValueOnce({
+				models: [
+					{ id: "kling-v3", name: "Kling V3", kind: "video" },
+					{ id: "gpt-5.4", name: "GPT-5.4", kind: "text" },
+					{ id: "veo-4-omni", name: "Veo 4 Omni", kind: "video" },
+				],
+			});
+		await openDialog();
+		fireEvent.click(screen.getByRole("button", { name: "获取模型列表" }));
+		expect(await screen.findByText(/已获取 2 个候选模型，已选 0 个/)).toBeInTheDocument();
+
+		// 勾选一个后重新获取：新列表必须是 0 选中，否则一保存就把没确认的模型写进配置。
+		fireEvent.click(screen.getByRole("checkbox", { name: /Kling V3/ }));
+		expect(screen.getByText(/已获取 2 个候选模型，已选 1 个/)).toBeInTheDocument();
+		fireEvent.click(screen.getByRole("button", { name: "获取模型列表" }));
+		expect(await screen.findByText(/已获取 3 个候选模型，已选 0 个/)).toBeInTheDocument();
+	});
 });
