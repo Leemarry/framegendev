@@ -1,5 +1,6 @@
 import {
 	customModelKindLabels,
+	protocolKinds,
 	type CustomModel,
 	type CustomProtocol,
 } from "../api/custom-providers";
@@ -56,8 +57,37 @@ const imageTokens = new Set([
 	"banana",
 ]);
 
+/** 命中任一 token 即视为视频生成模型（仅在上游未给 kind 时兜底）。 */
+const videoTokens = new Set([
+	"video",
+	"kling",
+	"veo",
+	"sora",
+	"seedance",
+	"wan",
+	"pixverse",
+	"hailuo",
+	"vidu",
+	"cvk",
+]);
+
 /** 命中任一 token 即视为支持参考图改图。 */
 const editingTokens = new Set(["edit", "edits", "kontext", "seedream", "remix", "inpaint"]);
+
+/**
+ * 关键词命中用**子串**而不是分词结果。
+ *
+ * 与后端 `classifyDiscoveredKind`（`strings.Contains(lowerID, hint)`）保持一致：
+ * 像 `viduq3`、`seedance2` 这类把关键词嵌在词中间的 id，分词后是一个整体词，
+ * 只按 token 比对会漏掉，而这正是用户实际遇到的「seedance 显示成图片」的场景。
+ */
+const matchesAnyKeyword = (value: string, keywords: Set<string>) => {
+	const lower = value.toLowerCase();
+	for (const keyword of keywords) {
+		if (lower.includes(keyword)) return true;
+	}
+	return false;
+};
 
 /** 命中任一 token 即视为可读图，用于文本模型的多模态标记。 */
 const visionTokens = new Set(["vision", "vl", "omni", "gemini", "4o", "multimodal"]);
@@ -76,23 +106,54 @@ export const isUnsupportedAggregateModel = (id: string): boolean =>
 /**
  * 推断单个模型的能力。
  *
- * `baseProtocol` 是用户在「获取模型列表」时选择的协议。图片协议下所有模型都当图片；
- * 其余协议下再按模型名区分「其实是图片模型」的那些。
+ * `kindHint` 是服务端 `/discover-models` 返回的 `kind`（来自上游的 category /
+ * capabilities / supported_endpoint_types，含名字兜底，见 docs/dev/custom-provider-video-import.md）。
+ * **有服务端结论时一律以它为准**，下面的按名字推断只在旧服务端（不返回 kind）时兜底，
+ * 避免同一套判定在前后端各写一遍却漂移。
+ *
+ * `baseProtocol` 是用户在「获取模型列表」时选择的协议，只决定文本模型走哪个协议；
+ * 图片/视频模型各自固定到能产出对应素材的协议，否则保存时会被
+ * `custom.Definition.Validate` 以「协议与模型能力不匹配」拒绝。
  */
 export const inferCustomModel = (
 	id: string,
 	name: string,
 	baseProtocol: CustomProtocol,
+	kindHint?: CustomModel["kind"],
 ): CustomModel => {
 	const tokens = modelIdTokens(id);
 	// 后端要求模型名称非空，这里统一兜底，保证产出的定义一定合法。
 	const label = name.trim() || id;
+	const nameTokens = modelIdTokens(label);
+	const looksVideo = matchesAnyKeyword(id, videoTokens) || matchesAnyKeyword(label, videoTokens);
 	const looksImage =
 		baseProtocol === "openai-images" ||
 		tokens.some((token) => imageTokens.has(token)) ||
-		modelIdTokens(label).some((token) => imageTokens.has(token));
+		nameTokens.some((token) => imageTokens.has(token));
 
-	if (looksImage) {
+	// 服务端明确给出 video 时，即使协议下拉选的是图片也不能改判成图片：
+	// seedance / kling 这类模型在聚合站里就是视频，判成图片会出现在图片模型下拉里。
+	const kind = kindHint === "video" || (!kindHint && looksVideo) ? "video" : undefined;
+
+	if (kind === "video") {
+		// 视频协议要求 generation 为真、streaming/tools/vision/editing 全为假；
+		// 参考素材上限无法从 /models 得知，保守设为 0，避免替用户承诺不存在的首尾帧能力。
+		return {
+			id,
+			name: label,
+			kind: "video",
+			protocol: "openai-video",
+			streaming: false,
+			tools: false,
+			vision: false,
+			generation: true,
+			editing: false,
+			maxReferenceImages: 0,
+		};
+	}
+
+	const imageKind = kindHint === "image" || (!kindHint && looksImage);
+	if (imageKind) {
 		// `editing` 决定是否允许带参考图改图；无法确认时保守设为不允许。
 		const editing = tokens.some((token) => editingTokens.has(token));
 		return {
@@ -113,8 +174,9 @@ export const inferCustomModel = (
 		id,
 		name: label,
 		kind: "text",
-		// 走到这里说明 baseProtocol 不是 openai-images（否则上面已判为图片模型）。
-		protocol: baseProtocol,
+		// 走到这里说明该模型按文本处理；若用户选的协议产出别的素材（图片/视频），
+		// 文本模型必须回落到文本协议，否则后端会因为协议与能力不匹配拒绝保存。
+		protocol: protocolKinds[baseProtocol] === "text" ? baseProtocol : "openai-completions",
 		streaming: true,
 		tools: true,
 		vision: tokens.some((token) => visionTokens.has(token)),
@@ -126,6 +188,8 @@ export const inferCustomModel = (
 export interface DiscoveredModelLike {
 	id: string;
 	name: string;
+	/** 服务端推断的类别，优先于按名字推断，见 `inferCustomModel`。 */
+	kind?: CustomModel["kind"];
 }
 
 export interface AggregateInferenceResult {
@@ -149,7 +213,7 @@ export const inferAggregateModels = (
 			skipped.push(id);
 			continue;
 		}
-		const model = inferCustomModel(id, item.name, baseProtocol);
+		const model = inferCustomModel(id, item.name, baseProtocol, item.kind);
 		// 后端按「协议 + 模型 id」查重，这里提前去重，避免点保存才报错。
 		const key = `${model.protocol}:${model.id}`;
 		if (seen.has(key)) continue;

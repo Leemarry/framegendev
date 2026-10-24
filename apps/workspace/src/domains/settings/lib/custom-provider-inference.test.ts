@@ -35,6 +35,19 @@ const assertSatisfiesBackendRules = (model: CustomModel) => {
 	expect(model.editing).toBe(false);
 };
 
+/** 视频协议的额外约束，见 `custom.asyncMediaProblem`。 */
+const assertSatisfiesVideoRules = (model: CustomModel) => {
+	expect(model.kind).toBe("video");
+	expect(model.protocol).toBe("openai-video");
+	expect(model.generation).toBe(true);
+	expect(model.streaming).toBe(false);
+	expect(model.tools).toBe(false);
+	expect(model.vision).toBe(false);
+	expect(model.editing).toBe(false);
+	expect(model.maxReferenceImages ?? 0).toBeGreaterThanOrEqual(0);
+	expect(model.maxReferenceImages ?? 0).toBeLessThanOrEqual(30);
+};
+
 describe("modelIdTokens", () => {
 	it("按非字母数字切分并小写", () => {
 		expect(modelIdTokens("gpt-image-1")).toEqual(["gpt", "image", "1"]);
@@ -94,10 +107,12 @@ describe("inferCustomModel", () => {
 		assertSatisfiesBackendRules(model);
 	});
 
-	it("视频模型不会被误判成图片", () => {
+	it("视频模型不会被误判成图片，而是识别为视频", () => {
 		const model = inferCustomModel("kling-video-v1", "Kling Video", "openai-completions");
-		expect(model.kind).toBe("text");
-		assertSatisfiesBackendRules(model);
+		// 旧实现在这里只能退化成 text（当时没有 video 类别），
+		// 现在应识别为 video 并落到 openai-video 协议。
+		expect(model.kind).toBe("video");
+		assertSatisfiesVideoRules(model);
 	});
 
 	it("显示名为空时回退到 id", () => {
@@ -168,5 +183,66 @@ describe("aggregateModelKindLabel", () => {
 		expect(
 			aggregateModelKindLabel(inferCustomModel("flux-kontext-pro", "", "openai-completions")),
 		).toBe("图片 · 可改图");
+	});
+});
+
+describe("视频模型的推断", () => {
+	// 用户实测：seedance 系列在上游是 category:"video"，聚合弹窗却标成「图片」。
+	// 根因是聚合弹窗只看名字、且选了图片协议就无脑判图片，见 docs/dev/custom-provider-video-import.md。
+	it("服务端给出 kind=video 时优先采纳，不被 baseProtocol 改判成图片", () => {
+		const model = inferCustomModel(
+			"seedance-2-0-promo",
+			"Seedance 2.0 Promo",
+			"openai-images",
+			"video",
+		);
+		expect(model.kind).toBe("video");
+		assertSatisfiesVideoRules(model);
+	});
+
+	it("服务端没给 kind 时按名字兜底识别视频模型", () => {
+		for (const id of [
+			"seedance-2-5",
+			"kling-v3",
+			"veo-4-omni",
+			"sora-2-official",
+			"wan-3-0",
+			"pixverse-v6",
+			"minimax-hailuo-2-3",
+			"viduq3",
+		]) {
+			const model = inferCustomModel(id, id, "openai-completions");
+			expect(model.kind, id).toBe("video");
+			assertSatisfiesVideoRules(model);
+		}
+	});
+
+	it("普通文本模型不会被名字兜底误判成视频", () => {
+		const model = inferCustomModel("gpt-5.4", "GPT-5.4", "openai-completions", "text");
+		expect(model.kind).toBe("text");
+		assertSatisfiesBackendRules(model);
+	});
+
+	it("图片协议下遇到文本模型时回落到文本协议，避免后端拒绝保存", () => {
+		const model = inferCustomModel("gpt-5.4", "GPT-5.4", "openai-images", "text");
+		expect(model.kind).toBe("text");
+		expect(model.protocol).toBe("openai-completions");
+		assertSatisfiesBackendRules(model);
+	});
+
+	it("全量推断把视频模型与文本模型分到各自协议", () => {
+		const { models } = inferAggregateModels(
+			[
+				{ id: "seedance-2-0-promo", name: "Seedance 2.0 Promo", kind: "video" },
+				{ id: "gpt-5.4", name: "GPT-5.4", kind: "text" },
+				{ id: "gpt-image-2", name: "GPT Image 2", kind: "image" },
+			],
+			"openai-completions",
+		);
+		const byID = new Map(models.map((model) => [model.id, model]));
+		expect(byID.get("seedance-2-0-promo")?.protocol).toBe("openai-video");
+		expect(byID.get("gpt-5.4")?.protocol).toBe("openai-completions");
+		expect(byID.get("gpt-image-2")?.protocol).toBe("openai-images");
+		expect(aggregateModelKindLabel(byID.get("seedance-2-0-promo")!)).toBe("视频");
 	});
 });
