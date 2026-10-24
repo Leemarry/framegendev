@@ -19,6 +19,7 @@ import {
 	LockedHeading,
 } from "@/domains/documents/components/extensions/locked-heading";
 import { SectionIdAnchor } from "@/domains/documents/components/extensions/section-id-anchor";
+import { SectionHeadingAnchor } from "@/domains/documents/components/extensions/section-heading-anchor";
 import { SectionMediaPreview } from "@/domains/documents/components/extensions/section-media-preview";
 import {
 	commentAnchorExtension,
@@ -122,6 +123,7 @@ const createMarkdownSchemaExtensions = (
 	LockedHeading.configure({ levels: [1, 2, 3, 4] }),
 	TextAlign.configure({ types: ["heading", "paragraph"] }),
 	SectionIdAnchor,
+	SectionHeadingAnchor,
 	SectionMediaPreview,
 	MarkdownImage.configure({
 		allowBase64: true,
