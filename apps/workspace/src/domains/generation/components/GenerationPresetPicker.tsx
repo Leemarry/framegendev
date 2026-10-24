@@ -1,4 +1,4 @@
-import { Check, Plus, Sparkles, Trash2 } from "lucide-react";
+import { Check, Play, Plus, Sparkles, Trash2 } from "lucide-react";
 import { useState } from "react";
 import type { GenerationPresetView } from "@/domains/generation/lib/generation-presets";
 import { Button } from "@/shared/components/ui/button";
@@ -69,7 +69,7 @@ export function GenerationPresetPicker({
 			<PopoverContent align="end" className="w-72 p-2">
 				<div className="mb-2 flex items-center justify-between gap-2">
 					<span className="text-xs font-semibold">生成预设</span>
-					<span className="text-2xs text-muted-foreground">{presets.length} 条 · 点击应用</span>
+					<span className="text-2xs text-muted-foreground">{presets.length} 条 · 点 ▶ 应用</span>
 				</div>
 				<div className="max-h-56 space-y-1 overflow-y-auto">
 					{presets.length === 0 ? (
@@ -79,25 +79,31 @@ export function GenerationPresetPicker({
 					) : (
 						presets.map((preset) => (
 							<div key={preset.id} className="flex items-center gap-1">
-								<button
-									type="button"
-									disabled={!preset.available}
+								<div
 									className={cn(
-										"flex min-w-0 flex-1 items-center gap-2 rounded-sm px-2 py-1.5 text-left text-xs",
-										"hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-										!preset.available && "cursor-not-allowed opacity-50",
+										"flex min-w-0 flex-1 items-center gap-2 px-2 py-1.5 text-left text-xs",
+										!preset.available && "opacity-50",
 									)}
-									onClick={() => {
-										setName(preset.name);
-										onApply(preset.id);
-										setOpen(false);
-									}}
 								>
 									<Check className="size-3.5 shrink-0 text-primary" />
 									<span className="min-w-0 flex-1 truncate">{preset.name}</span>
 									{!preset.available ? (
 										<span className="shrink-0 text-2xs text-warning-foreground">预设不可用</span>
 									) : null}
+								</div>
+								<button
+									type="button"
+									aria-label={`应用预设 ${preset.name}`}
+									title="应用预设"
+									disabled={!preset.available}
+									className="flex size-7 shrink-0 items-center justify-center rounded-sm text-primary hover:bg-muted disabled:cursor-not-allowed disabled:opacity-40"
+									onClick={() => {
+										setName(preset.name);
+										onApply(preset.id);
+										setOpen(false);
+									}}
+								>
+									<Play className="size-3.5" />
 								</button>
 								<button
 									type="button"

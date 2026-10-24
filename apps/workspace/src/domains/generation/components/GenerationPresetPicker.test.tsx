@@ -20,9 +20,9 @@ describe("GenerationPresetPicker", () => {
 			/>,
 		);
 		fireEvent.click(screen.getByRole("button", { name: "生成预设" }));
-		expect(screen.getByRole("button", { name: /^旧预设/ })).toBeDisabled();
+		expect(screen.getByRole("button", { name: "应用预设 旧预设" })).toBeDisabled();
 		expect(screen.getByText("预设不可用")).toBeTruthy();
-		fireEvent.click(screen.getByRole("button", { name: /^快速草图$/ }));
+		fireEvent.click(screen.getByRole("button", { name: "应用预设 快速草图" }));
 		expect(onApply).toHaveBeenCalledWith("a");
 	});
 	it("saves the current settings under a name and prefills the name on apply", async () => {
@@ -38,7 +38,7 @@ describe("GenerationPresetPicker", () => {
 			/>,
 		);
 		fireEvent.click(screen.getByRole("button", { name: "生成预设" }));
-		fireEvent.click(screen.getByRole("button", { name: /^我的预设$/ }));
+		fireEvent.click(screen.getByRole("button", { name: "应用预设 我的预设" }));
 		expect(onApply).toHaveBeenCalledWith("a");
 		// 应用后名称回填，再次保存即更新同一条预设。
 		fireEvent.click(screen.getByRole("button", { name: "生成预设" }));

@@ -1,6 +1,6 @@
 import { Check, Sparkles } from "lucide-react";
 import type React from "react";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import type {
 	GenerationFamily,
 	GenerationModelsResponse,
@@ -17,6 +17,7 @@ import {
 import { useGenerationSettingsForm } from "@/domains/generation/hooks/useGenerationSettingsForm";
 import type { GenerationPreferenceCategory } from "@/domains/generation/lib/generation-preference-category";
 import type { BatchGenerationDialogKind } from "@/domains/generation/stores/batch-generation-settings";
+import { useBatchGenerationSettingsPreferenceStore } from "@/domains/generation/stores/batch-generation-settings";
 import { Badge } from "@/shared/components/ui/badge";
 import { DialogDismissButton } from "@/shared/components/ui/dialog-dismiss";
 import { GenerationSettingsForm } from "./GenerationSettingsForm";
@@ -111,10 +112,18 @@ const BatchGenerationSettingsDialogContent: React.FC<{
 		projectId,
 		uploadIdPrefix: `batch-generation-settings-${kind}`,
 	});
+	// 出图规范只在某类型第一次配置时作为默认值；已有保存设置时不再自动增删，
+	// 否则同一份设置从不同入口打开会出现「一会 2 个、一会 3 个」。
+	const [hadStoredSettings] = useState(() => {
+		const state = useBatchGenerationSettingsPreferenceStore.getState();
+		return preferenceCategory
+			? Boolean(state.settingsByCategory[preferenceCategory]?.[kind])
+			: Boolean(state.settingsByKind[kind]);
+	});
 	// 按文档类别默认勾选对应的出图规范提示词，用户仍可在弹窗里取消或换成别的条目。
 	const appliedImageSpecRef = useRef(false);
 	useEffect(() => {
-		if (!imageSpecPromptId || appliedImageSpecRef.current) return;
+		if (!imageSpecPromptId || hadStoredSettings || appliedImageSpecRef.current) return;
 		if (!controller.promptInsertItems.some((item) => item.id === imageSpecPromptId)) return;
 		appliedImageSpecRef.current = true;
 		if (controller.selectedPromptSupplementItems.some((item) => item.id === imageSpecPromptId)) {
@@ -122,7 +131,7 @@ const BatchGenerationSettingsDialogContent: React.FC<{
 		}
 		controller.setPromptSupplementEnabled(true);
 		controller.togglePromptSupplementItem(imageSpecPromptId);
-	}, [controller, imageSpecPromptId]);
+	}, [controller, hadStoredSettings, imageSpecPromptId]);
 	const optimizePrompt = controller.value.promptOptimization.enabled;
 	const confirmDisabled =
 		(!settingsOnly && selectedCount === 0) || controller.isBusy || !controller.isValid;
