@@ -122,7 +122,7 @@ export const DocumentGenerationResult = ({
 						className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-background/70 text-foreground backdrop-blur-sm"
 					>
 						<Loader2 className="size-7 animate-spin" />
-						<span className="text-xs">正在生成新版本</span>
+						<span className="text-xs">{versions.length === 0 ? "正在生成" : "正在生成新版本"}</span>
 					</div>
 				)}
 			</div>
