@@ -1,0 +1,164 @@
+package custom
+
+import (
+	"encoding/json"
+	"testing"
+
+	"github.com/mediago-dev/mediago-drama/packages/core/pkg/generation"
+)
+
+// 三家中转的实测写法（文档见 docs/dev/custom-provider-video-import.md）：
+//
+//	KOKO      POST /videos             ratio         images        mode
+//	lingdong  POST /video/generations  ratio         images        —
+//	token6688 POST /videos/generations aspect_ratio  images        mode
+//
+// 这里断言「只改 Wire、不改代码」就能覆盖三种方言。
+func videoModelWithWire(wire *Wire) Model {
+	return Model{
+		ID:                 "seedance-2-0-promo",
+		Name:               "Seedance 2.0 Promo",
+		Kind:               generation.KindVideo,
+		Protocol:           Videos,
+		Generation:         true,
+		MaxReferenceImages: 9,
+		Wire:               wire,
+	}
+}
+
+func TestPayloadUsesWireFieldNames(t *testing.T) {
+	request := generation.Request{
+		Prompt:        "镜01 …",
+		ReferenceURLs: []string{"https://cdn.example.com/character.jpg"},
+		Params: map[string]any{
+			"duration":    "5",
+			"aspectRatio": "9:16",
+			"resolution":  "720p",
+			"quality":     "standard",
+			"videoMode":   "reference",
+		},
+	}
+
+	cases := []struct {
+		name     string
+		wire     *Wire
+		ratioKey string
+		refKey   string
+		modeKey  string
+		modeVal  string
+	}{
+		{
+			name:     "KOKO 方言",
+			wire:     &Wire{RatioField: "ratio", ReferenceField: "images", ModeField: "mode", ModeValues: map[string]string{"reference": "reference"}, Extra: map[string]any{"count": 1}},
+			ratioKey: "ratio", refKey: "images", modeKey: "mode", modeVal: "reference",
+		},
+		{
+			name:     "lingdong 方言",
+			wire:     &Wire{RatioField: "ratio", ReferenceField: "images"},
+			ratioKey: "ratio", refKey: "images",
+		},
+		{
+			name:     "token6688 方言",
+			wire:     &Wire{RatioField: "aspect_ratio", ReferenceField: "images", ModeField: "mode"},
+			ratioKey: "aspect_ratio", refKey: "images", modeKey: "mode", modeVal: "reference",
+		},
+	}
+
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			provider := &AsyncMediaProvider{Model: videoModelWithWire(test.wire)}
+			payload, err := provider.payload(request)
+			if err != nil {
+				t.Fatalf("payload 失败: %v", err)
+			}
+			if payload[test.ratioKey] != "9:16" {
+				t.Fatalf("比例应写在 %q，实际 payload=%v", test.ratioKey, payload)
+			}
+			if _, ok := payload["aspect_ratio"]; ok && test.ratioKey != "aspect_ratio" {
+				t.Fatalf("不应再写默认字段 aspect_ratio: %v", payload)
+			}
+			refs, ok := payload[test.refKey].([]string)
+			if !ok || len(refs) != 1 {
+				t.Fatalf("参考图应写在 %q: %v", test.refKey, payload)
+			}
+			if payload["quality"] != "standard" {
+				t.Fatalf("画质应透传: %v", payload)
+			}
+			if test.modeKey != "" && payload[test.modeKey] != test.modeVal {
+				t.Fatalf("模式应写在 %q: %v", test.modeKey, payload)
+			}
+		})
+	}
+}
+
+// 零值 Wire 必须与改动前完全一致，否则会破坏已有供应商。
+func TestPayloadWithoutWireKeepsDefaults(t *testing.T) {
+	provider := &AsyncMediaProvider{Model: videoModelWithWire(nil)}
+	payload, err := provider.payload(generation.Request{
+		Prompt:        "hello",
+		ReferenceURLs: []string{"https://cdn.example.com/a.jpg"},
+		Params:        map[string]any{"aspectRatio": "16:9"},
+	})
+	if err != nil {
+		t.Fatalf("payload 失败: %v", err)
+	}
+	if payload["model"] != "seedance-2-0-promo" || payload["prompt"] != "hello" {
+		t.Fatalf("默认字段名被改动: %v", payload)
+	}
+	if payload["aspect_ratio"] != "16:9" {
+		t.Fatalf("默认比例字段应为 aspect_ratio: %v", payload)
+	}
+	if _, ok := payload["image_urls"]; !ok {
+		t.Fatalf("默认参考图字段应为 image_urls: %v", payload)
+	}
+	if _, ok := payload["mode"]; ok {
+		t.Fatalf("未声明 ModeField 时不应发 mode: %v", payload)
+	}
+}
+
+func TestNormalizeStatusUsesWireValues(t *testing.T) {
+	provider := &AsyncMediaProvider{Model: videoModelWithWire(&Wire{
+		StatusKeys:   []string{"status"},
+		StatusValues: map[string]string{"submitting": "submitted", "queued": "submitted"},
+	})}
+	if got := provider.normalizeStatus(map[string]any{"status": "submitting"}); got != "submitted" {
+		t.Fatalf("submitting 应归一为 submitted，实际 %q", got)
+	}
+	if got := provider.normalizeStatus(map[string]any{"status": "completed"}); got != "completed" {
+		t.Fatalf("completed 应保持，实际 %q", got)
+	}
+}
+
+func TestAssetURLUsesWireResultPaths(t *testing.T) {
+	provider := &AsyncMediaProvider{Model: videoModelWithWire(&Wire{
+		ResultPaths: []string{"data.video_url"},
+	})}
+	payload := map[string]any{"data": map[string]any{"video_url": "https://cdn.example.com/out.mp4"}}
+	if got := provider.assetURL(payload); got != "https://cdn.example.com/out.mp4" {
+		t.Fatalf("应按 data.video_url 取到地址，实际 %q", got)
+	}
+}
+
+// Wire 必须能原样往返 JSON，否则配置保存一次就丢。
+func TestWireRoundTripsJSON(t *testing.T) {
+	original := videoModelWithWire(&Wire{
+		RatioField:     "ratio",
+		ReferenceField: "images",
+		ModeField:      "mode",
+		ModeValues:     map[string]string{"reference": "reference"},
+		Extra:          map[string]any{"count": float64(1)},
+		StatusValues:   map[string]string{"submitting": "submitted"},
+		ResultPaths:    []string{"video_url"},
+	})
+	encoded, err := json.Marshal(original)
+	if err != nil {
+		t.Fatalf("序列化失败: %v", err)
+	}
+	var decoded Model
+	if err := json.Unmarshal(encoded, &decoded); err != nil {
+		t.Fatalf("反序列化失败: %v", err)
+	}
+	if decoded.Wire == nil || decoded.Wire.ReferenceField != "images" || decoded.Wire.ModeValues["reference"] != "reference" {
+		t.Fatalf("Wire 往返丢失: %+v", decoded.Wire)
+	}
+}

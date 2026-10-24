@@ -90,8 +90,8 @@ func (p *AsyncMediaProvider) Generate(ctx context.Context, request generation.Re
 	if message := taskFailure(result); message != "" {
 		return generation.Response{}, fmt.Errorf("%s接口错误: %s", p.noun(), SafeError(message, p.APIKey))
 	}
-	status := adapterutil.NormalizeVideoStatus(taskStatus(result))
-	if asset := firstAssetURL(result); asset != "" && status == "completed" {
+	status := p.normalizeStatus(result)
+	if asset := p.assetURL(result); asset != "" && status == "completed" {
 		return generation.Response{Model: p.Model.ID, Status: "completed", Assets: []generation.Asset{{Kind: p.Model.Kind, URL: asset}}}, nil
 	}
 	taskID := adapterutil.FirstNonEmpty(lookupStrings(result, taskIDKeys)...)
@@ -133,7 +133,7 @@ func (p *AsyncMediaProvider) Get(ctx context.Context, id string) (generation.Res
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 8<<20)).Decode(&result); err != nil {
 		return generation.Response{}, fmt.Errorf("任务状态返回了无效 JSON")
 	}
-	status := adapterutil.NormalizeVideoStatus(taskStatus(result))
+	status := p.normalizeStatus(result)
 	if status == "failed" {
 		message := adapterutil.FirstNonEmpty(taskFailure(result), p.noun()+"生成失败")
 		return generation.Response{}, fmt.Errorf("%s", SafeError(message, p.APIKey))
@@ -146,7 +146,7 @@ func (p *AsyncMediaProvider) Get(ctx context.Context, id string) (generation.Res
 	if status != "completed" {
 		return response, nil
 	}
-	if asset := firstAssetURL(result); asset != "" {
+	if asset := p.assetURL(result); asset != "" {
 		response.Assets = []generation.Asset{{Kind: p.Model.Kind, URL: asset}}
 		return response, nil
 	}
@@ -186,17 +186,33 @@ func (p *AsyncMediaProvider) payload(request generation.Request) (map[string]any
 	if err != nil {
 		return nil, err
 	}
-	payload := map[string]any{"model": p.Model.ID, "prompt": request.Prompt}
+	wire := p.Model.wire()
+	payload := map[string]any{
+		fieldOr(wire.ModelField, "model"):   p.Model.ID,
+		fieldOr(wire.PromptField, "prompt"): request.Prompt,
+	}
 	if duration := adapterutil.ParamString(request.Params, "duration"); duration != "" {
 		if value, err := strconv.Atoi(duration); err == nil && value > 0 {
-			payload["duration"] = value
+			payload[fieldOr(wire.DurationField, "duration")] = value
 		}
 	}
 	if ratio := adapterutil.ParamString(request.Params, "aspectRatio"); ratio != "" {
-		payload["aspect_ratio"] = ratio
+		payload[fieldOr(wire.RatioField, "aspect_ratio")] = ratio
 	}
 	if resolution := adapterutil.ParamString(request.Params, "resolution"); resolution != "" {
-		payload["resolution"] = resolution
+		payload[fieldOr(wire.ResolutionField, "resolution")] = resolution
+	}
+	// 画质档位（标准/FAST/MINI 之类）各家叫法不同，字段名由方言决定。
+	if quality := adapterutil.ParamString(request.Params, "quality"); quality != "" {
+		payload[fieldOr(wire.QualityField, "quality")] = quality
+	}
+	// 模式：只有对方有这个概念时才发，并把我们的取值翻成它的取值。
+	if mode := adapterutil.ParamString(request.Params, "videoMode"); mode != "" && wire.ModeField != "" {
+		payload[wire.ModeField] = fieldOr(wire.ModeValues[mode], mode)
+	}
+	// 每家固定要带、与我们无关的字段（例如 KOKO 的 count=1）。
+	for key, value := range wire.Extra {
+		payload[key] = value
 	}
 	if negative := adapterutil.ParamString(request.Params, "negativePrompt"); negative != "" {
 		payload["negative_prompt"] = negative
@@ -218,7 +234,7 @@ func (p *AsyncMediaProvider) payload(request generation.Request) (map[string]any
 		if len(references) > p.Model.MaxReferenceImages {
 			return nil, fmt.Errorf("模型最多 %d 个参考素材", p.Model.MaxReferenceImages)
 		}
-		payload["image_urls"] = references
+		payload[fieldOr(wire.ReferenceField, "image_urls")] = references
 	}
 	return payload, nil
 }
@@ -294,6 +310,44 @@ func lookupStrings(payload map[string]any, keys []string) []string {
 
 func taskStatus(payload map[string]any) string {
 	return adapterutil.FirstNonEmpty(lookupStrings(payload, taskStatusKeys)...)
+}
+
+// fieldOr 返回方言声明的字段名，留空时用协议默认名。
+func fieldOr(configured, fallback string) string {
+	if value := strings.TrimSpace(configured); value != "" {
+		return value
+	}
+	return fallback
+}
+
+// normalizeStatus 先按模型声明的方言归一，再回落到内置词表。
+//
+// 方言存在的理由：各家中转的状态词不一样（KOKO 有 submitting/queued，
+// lingdong 只有 processing/completed/failed，token6688 用 processing），
+// 内置词表覆盖了常见写法，剩下的由 wire.statusValues 补。
+func (p *AsyncMediaProvider) normalizeStatus(payload map[string]any) string {
+	wire := p.Model.wire()
+	keys := taskStatusKeys
+	if len(wire.StatusKeys) > 0 {
+		// 方言声明的键优先，内置键兜底，避免对方换字段名时整条链路失联。
+		keys = append(append([]string{}, wire.StatusKeys...), taskStatusKeys...)
+	}
+	raw := strings.ToLower(strings.TrimSpace(adapterutil.FirstNonEmpty(lookupStrings(payload, keys)...)))
+	if mapped, ok := wire.StatusValues[raw]; ok {
+		return mapped
+	}
+	return adapterutil.NormalizeVideoStatus(raw)
+}
+
+// assetURL 先按方言声明的路径找结果地址，再回落到内置路径表。
+func (p *AsyncMediaProvider) assetURL(payload map[string]any) string {
+	for _, path := range p.Model.wire().ResultPaths {
+		value := digPath(payload, path)
+		if strings.HasPrefix(value, "https://") || strings.HasPrefix(value, "http://") {
+			return value
+		}
+	}
+	return firstAssetURL(payload)
 }
 
 func taskFailure(payload map[string]any) string {

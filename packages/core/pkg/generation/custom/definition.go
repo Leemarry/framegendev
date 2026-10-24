@@ -134,6 +134,53 @@ type Model struct {
 	// Pixels is the resolution × ratio table for local workflows. It is separate
 	// from Sizes above, which is the image-model aspect list.
 	Pixels Pixels `json:"pixels,omitempty"`
+	// Wire 是这条模型的「方言表」：只描述字段名和取值映射，不含任何厂商分支。
+	// 新增一家中转 = 填一段 Wire，不改代码。
+	Wire *Wire `json:"wire,omitempty"`
+}
+
+// Wire describes how a canonical generation request is spelled on the wire.
+//
+// 背景：每个中转的骨架都一样（POST 建任务 → 拿 id → GET 轮询 → 取 URL），
+// 但字段名各家不同。实测三家：
+//
+//	KOKO      POST /videos             ratio         images
+//	lingdong  POST /video/generations  ratio         images
+//	token6688 POST /videos/generations aspect_ratio  images
+//
+// 所以抽象只做一件事：把「我们的字段」映射成「对方的字段」。
+// 所有字段留空即使用协议默认值，零值 Wire 等价于改动前的行为。
+type Wire struct {
+	// 请求体字段名。留空用协议默认（model / prompt / duration / aspect_ratio / resolution）。
+	ModelField      string `json:"modelField,omitempty"`
+	PromptField     string `json:"promptField,omitempty"`
+	DurationField   string `json:"durationField,omitempty"`
+	RatioField      string `json:"ratioField,omitempty"`
+	ResolutionField string `json:"resolutionField,omitempty"`
+	QualityField    string `json:"qualityField,omitempty"`
+	ReferenceField  string `json:"referenceField,omitempty"`
+	// ModeField 为空表示对方没有模式概念（如 lingdong，靠有没有参考图区分）。
+	ModeField string `json:"modeField,omitempty"`
+	// ModeValues 把我们的生成模式映射成对方取值，例如
+	// {"text":"text-to-video","reference":"reference","startEndRequired":"first-frame"}。
+	ModeValues map[string]string `json:"modeValues,omitempty"`
+	// Extra 是每家固定要带、但与我们无关的字段，例如 {"count":1}。
+	Extra map[string]any `json:"extra,omitempty"`
+	// 状态归一：额外的状态字段名与取值映射。内置的 NormalizeVideoStatus
+	// 已覆盖 completed/failed/running/submitted，这里只补对方特有的词。
+	StatusKeys   []string          `json:"statusKeys,omitempty"`
+	StatusValues map[string]string `json:"statusValues,omitempty"`
+	// 结果地址的键路径，支持点号下钻，例如 "data.video_url"。
+	ResultPaths []string `json:"resultPaths,omitempty"`
+}
+
+// wire returns the declared dialect, or an empty one when the model keeps the
+// protocol defaults.
+func (m Model) wire() Wire {
+	if m.Wire == nil {
+		return Wire{}
+	}
+	return *m.Wire
 }
 
 // FrameGrid converts a requested duration into the frame count a workflow expects,
