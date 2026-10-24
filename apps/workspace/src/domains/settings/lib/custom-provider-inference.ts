@@ -136,8 +136,13 @@ export const inferCustomModel = (
 	const kind = kindHint === "video" || (!kindHint && looksVideo) ? "video" : undefined;
 
 	if (kind === "video") {
-		// 视频协议要求 generation 为真、streaming/tools/vision/editing 全为假；
-		// 参考素材上限无法从 /models 得知，保守设为 0，避免替用户承诺不存在的首尾帧能力。
+		// 视频协议要求 generation 为真、streaming/tools/vision/editing 全为假。
+		//
+		// maxReferenceImages 必须 > 0：这个字段是参考图链路的开关，为 0 时
+		// 界面直接显示「当前供应商不使用参考媒体」，请求里也不会带图片，
+		// 于是人物一致性彻底失效（实测 seedance 出片和参考人物完全不像）。
+		// 1 是保底值——只开一张参考图的入口；首尾帧仍然受 comfyui 协议限制，
+		// 这里给的是图生视频的单图参考能力。
 		return {
 			id,
 			name: label,
@@ -148,7 +153,7 @@ export const inferCustomModel = (
 			vision: false,
 			generation: true,
 			editing: false,
-			maxReferenceImages: 0,
+			maxReferenceImages: 1,
 		};
 	}
 

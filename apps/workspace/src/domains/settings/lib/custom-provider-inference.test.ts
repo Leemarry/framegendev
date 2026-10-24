@@ -44,7 +44,9 @@ const assertSatisfiesVideoRules = (model: CustomModel) => {
 	expect(model.tools).toBe(false);
 	expect(model.vision).toBe(false);
 	expect(model.editing).toBe(false);
-	expect(model.maxReferenceImages ?? 0).toBeGreaterThanOrEqual(0);
+	// 参考图通道必须打开：为 0 时界面显示「当前供应商不使用参考媒体」，
+	// 请求里也不会带图，人物一致性直接失效。
+	expect(model.maxReferenceImages ?? 0).toBeGreaterThanOrEqual(1);
 	expect(model.maxReferenceImages ?? 0).toBeLessThanOrEqual(30);
 };
 
