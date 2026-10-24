@@ -136,8 +136,10 @@ export const discoverCustomModels = async (
 	},
 	signal?: AbortSignal,
 ) =>
+	// kind 是服务端从上游 category / capabilities / supported_endpoint_types
+	// 推断出来的提示值，仅供候选列表预选与标注，不代表能力已验证。
 	(
-		await http.post<{ models: { id: string; name: string }[] }>(
+		await http.post<{ models: { id: string; name: string; kind?: CustomModel["kind"] }[] }>(
 			`${customProvidersKey}/discover-models`,
 			input,
 			{ timeout: 35000, signal },
