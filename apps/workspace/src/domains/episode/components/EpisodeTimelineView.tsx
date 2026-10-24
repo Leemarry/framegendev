@@ -1010,7 +1010,9 @@ const isPendingGenerationTaskStatus = (status: string) =>
 	);
 
 const isFailedGenerationTaskStatus = (status: string) =>
-	["failed", "error", "cancelled", "canceled"].includes(status.toLowerCase());
+	// timeout 是「软超时」：上游迟迟不回，界面按失败提示，但后台仍在查询，
+	// 成片晚到会自动补上，所以不能引导用户重新生成（会重复扣费）。
+	["failed", "error", "cancelled", "canceled", "timeout"].includes(status.toLowerCase());
 
 const generationTaskTime = (task: Pick<GenerationTask, "createdAt" | "updatedAt">) => {
 	const time = Date.parse(task.updatedAt || task.createdAt || "");

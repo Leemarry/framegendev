@@ -31,6 +31,28 @@ var errSelectedAssetMediaProject = errors.New("selected media source was not fou
 // return a slow result without letting a lost task spin forever.
 const maxBackgroundImageGenerationAge = 15 * time.Minute
 
+// 视频任务的超时分两档，原因是上游出片时间不可控（实测 seedance 480p/4 秒
+// 也能跑 7 分钟以上），一次超时判断就把任务判死等于让用户白付钱。
+//
+//	软超时 10 分钟：状态变 timeout，界面明确告诉用户「超时，仍在后台查询」，
+//	                任务继续留在轮询队列里，上游晚到也能把成片补回来。
+//	硬超时 90 分钟：才真正停止轮询，状态落 failed。
+const (
+	videoGenerationSoftTimeout = 10 * time.Minute
+	videoGenerationHardTimeout = 90 * time.Minute
+)
+
+// backgroundVideoGenerationExpired 报告视频任务是否已越过软/硬超时。
+// 两者都按提交时间算，返回 (软超时, 硬超时)。
+func backgroundVideoGenerationExpired(task GenerationTaskRecord, now time.Time) (bool, bool) {
+	createdAt, err := timestamp.ParseRFC3339Nano(task.CreatedAt)
+	if err != nil {
+		return false, false
+	}
+	age := now.Sub(createdAt)
+	return age >= videoGenerationSoftTimeout, age >= videoGenerationHardTimeout
+}
+
 // GenerationTaskPaths supplies the configured roots used by media projections.
 type GenerationTaskPaths struct {
 	WorkspaceRoot string
@@ -285,7 +307,7 @@ func (service *GenerationTaskService) ListPending(limit int) ([]GenerationTaskRe
 	service.mu.RLock()
 	defer service.mu.RUnlock()
 
-	videoModels, err := service.repo.ListPendingGenerationTasks("video", []string{"submitting", "submitted", "running", "pending", "processing", "queued"}, limit*2)
+	videoModels, err := service.repo.ListPendingGenerationTasks("video", []string{"submitting", "submitted", "running", "pending", "processing", "queued", "timeout"}, limit*2)
 	if err != nil {
 		return nil, err
 	}

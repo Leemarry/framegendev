@@ -777,6 +777,19 @@ func (workflow *GenerationService) PollGenerationTask(ctx context.Context, task 
 		isExpiredBackgroundImageGeneration(task, time.Now().UTC()) {
 		messageResponse = FailedGenerationResponse(task.ID, backgroundImageGenerationTimeoutError())
 	}
+	// 视频软超时：状态改成 timeout 让界面停止转圈，但任务不判死——它仍留在
+	// 轮询队列里（ListPending 收 timeout），上游晚几分钟出片也能在这里被接住，
+	// 下一轮拿到 completed 会直接覆盖。只有硬超时才真正落 failed 停止查询。
+	if route.Kind == coregeneration.KindVideo && IsActiveGenerationStatus(messageResponse.Status) {
+		softExpired, hardExpired := backgroundVideoGenerationExpired(task, time.Now().UTC())
+		switch {
+		case hardExpired:
+			messageResponse = FailedGenerationResponse(task.ID, backgroundVideoGenerationTimeoutError())
+		case softExpired:
+			messageResponse.Status = "timeout"
+			messageResponse.Message = videoGenerationSoftTimeoutMessage
+		}
+	}
 	task = GenerationTaskWithMessage(task, messageResponse)
 	existed, err := workflow.generationTasks.UpsertExisting(task)
 	if err != nil {
@@ -991,6 +1004,17 @@ func backgroundImageGenerationTimeoutError() error {
 	return fmt.Errorf(
 		"图片生成超时：超过 %d 分钟仍未返回结果，请重试。",
 		int(maxBackgroundImageGenerationAge/time.Minute),
+	)
+}
+
+// videoGenerationSoftTimeoutMessage 是软超时状态下给用户看的说明。
+// 关键在最后一句：任务还在查，成片晚到会自动补上。
+const videoGenerationSoftTimeoutMessage = "上游响应超时（已超过 10 分钟）：任务仍在后台继续查询，上游稍后出片会自动补上，不会重复扣费。"
+
+func backgroundVideoGenerationTimeoutError() error {
+	return fmt.Errorf(
+		"视频生成超时：超过 %d 分钟仍未返回结果，已停止查询，请重试。",
+		int(videoGenerationHardTimeout/time.Minute),
 	)
 }
 
