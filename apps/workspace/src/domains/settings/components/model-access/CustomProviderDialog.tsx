@@ -14,6 +14,7 @@ import {
 	validateCustomProvider,
 	type CustomFrameGrid,
 	type CustomModel,
+	type CustomModelWire,
 	type CustomProtocol,
 	type CustomProvider,
 	type CustomProviderDefinition,
@@ -154,6 +155,8 @@ function AsyncMediaFields({
 	patch: (value: Partial<CustomModel>) => void;
 }) {
 	const isAudio = model.kind === "audio";
+	// 方言字段是嵌套对象，单独合并，避免上层 patch 用旧快照覆盖另一个输入框的改动。
+	const patchWire = (next: Partial<CustomModelWire>) => patch({ wire: { ...model.wire, ...next } });
 	const listFields: {
 		key: "durations" | "ratios" | "resolutions";
 		title: string;
@@ -219,8 +222,46 @@ function AsyncMediaFields({
 			<p className="text-xs text-muted-foreground">
 				{isAudio
 					? "音频接口没有统一布局，提交与查询路径需按接口文档填写。任务提交后由后台轮询，生成结果出现在对话里。"
-					: "已声明参考素材时，参考图会放进请求的 image_urls。任务提交后由后台轮询，生成结果出现在对话里。"}
+					: "已声明参考素材时，参考图会放进下面「参考图字段」指定的字段（默认 image_urls）。任务提交后由后台轮询，生成结果出现在对话里。"}
 			</p>
+			{!isAudio && (
+				<>
+					<div className="grid gap-3 md:grid-cols-4">
+						<CustomField title="参考图字段">
+							<Input
+								value={model.wire?.referenceField ?? ""}
+								onChange={(e) => patchWire({ referenceField: e.target.value })}
+								placeholder="image_urls"
+							/>
+						</CustomField>
+						<CustomField title="比例字段">
+							<Input
+								value={model.wire?.ratioField ?? ""}
+								onChange={(e) => patchWire({ ratioField: e.target.value })}
+								placeholder="aspect_ratio"
+							/>
+						</CustomField>
+						<CustomField title="画质字段">
+							<Input
+								value={model.wire?.qualityField ?? ""}
+								onChange={(e) => patchWire({ qualityField: e.target.value })}
+								placeholder="quality"
+							/>
+						</CustomField>
+						<CustomField title="模式字段（可留空）">
+							<Input
+								value={model.wire?.modeField ?? ""}
+								onChange={(e) => patchWire({ modeField: e.target.value })}
+								placeholder="mode"
+							/>
+						</CustomField>
+					</div>
+					<p className="text-xs text-muted-foreground">
+						各家字段名不同，留空即用协议默认。实测：KOKO 用 ratio + images；lingdong 用 ratio +
+						images；token6688 用 aspect_ratio + images。填错会导致参考图被上游忽略。
+					</p>
+				</>
+			)}
 		</>
 	);
 }

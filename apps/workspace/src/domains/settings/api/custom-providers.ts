@@ -51,6 +51,14 @@ export interface CustomModel {
 	pollPath?: string;
 	contentPath?: string;
 	/**
+	 * 异步媒体协议：这条模型的「方言表」。
+	 *
+	 * 各家中转骨架相同（POST 建任务 → GET 查状态 → 取 URL），但字段名不同：
+	 * 参考图有 `image_urls` / `images` / `image`，比例有 `aspect_ratio` / `ratio`。
+	 * 留空即用协议默认值，所以老数据完全不受影响；新增一家中转只填这里，不改代码。
+	 */
+	wire?: CustomModelWire;
+	/**
 	 * ComfyUI 协议：用「保存（API 格式）」导出的工作流 JSON。
 	 * 提交时替换 {{prompt}} / {{negative_prompt}} / {{seed}} / {{width}} /
 	 * {{height}} / {{length}} / {{image}} / {{image_N}} 这些占位符。
@@ -72,6 +80,25 @@ export interface CustomFrameGrid {
 	fps: number;
 	step: number;
 	offset: number;
+}
+
+/**
+ * 一条模型的「方言表」：只描述字段名，不含任何厂商分支。
+ *
+ * 实测三家中转的写法差异：
+ *
+ *	KOKO      POST /videos              ratio         images        mode
+ *	lingdong  POST /video/generations   ratio         images        —
+ *	token6688 POST /videos/generations  aspect_ratio  images        mode
+ *
+ * 留空一律走协议默认值（image_urls / aspect_ratio / quality / 不发 mode），
+ * 因此老数据零影响。
+ */
+export interface CustomModelWire {
+	referenceField?: string;
+	ratioField?: string;
+	qualityField?: string;
+	modeField?: string;
 }
 export interface CustomProviderDefinition {
 	schemaVersion: 1;
