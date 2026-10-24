@@ -6,6 +6,7 @@ import { Input } from "@/shared/components/ui/input";
 import { DialogDismissButton } from "@/shared/components/ui/dialog-dismiss";
 import { confirmDialog } from "@/shared/components/callable/ConfirmDialog";
 import {
+	customModelKindLabels,
 	customProviderError,
 	discoverCustomModels,
 	emptyCustomModel,
@@ -581,8 +582,12 @@ export function CustomProviderDialog({
 	const [busy, setBusy] = useState(false);
 	const [discovering, setDiscovering] = useState(false);
 	const [protocol, setProtocol] = useState<CustomProtocol>("openai-completions");
-	const [discovered, setDiscovered] = useState<{ id: string; name: string }[]>([]);
+	const [discovered, setDiscovered] = useState<
+		{ id: string; name: string; kind?: CustomModel["kind"] }[]
+	>([]);
 	const [selected, setSelected] = useState<string[]>([]);
+	// 候选列表的搜索词。聚合平台一次能返回上百个模型，没有筛选只能靠滚动找。
+	const [query, setQuery] = useState("");
 	const [invalidModelIndex, setInvalidModelIndex] = useState<number>();
 	const formRef = useRef<HTMLFormElement>(null);
 	const request = useRef<AbortController | null>(null);
@@ -639,7 +644,10 @@ export function CustomProviderDialog({
 			);
 			if (!controller.signal.aborted) {
 				setDiscovered(result.models);
+				// 重新获取列表必须清空勾选：沿用上一轮的勾选会让用户以为新列表已被选中，
+				// 一旦保存就把没确认过的模型写进配置。这里不做“记忆上次选择”。
 				setSelected([]);
+				setQuery("");
 				if (!result.models.length) setError("未返回模型，可手动添加。");
 			}
 		} catch (err) {
@@ -648,6 +656,13 @@ export function CustomProviderDialog({
 			if (request.current === controller) setDiscovering(false);
 		}
 	};
+	// 候选列表的可见子集：按 ID 或显示名匹配搜索词。
+	// 聚合平台一次能返回上百个模型，没有筛选只能靠滚动翻找。
+	const normalizedQuery = query.trim().toLowerCase();
+	const visibleDiscovered = normalizedQuery
+		? discovered.filter((m) => `${m.id} ${m.name}`.toLowerCase().includes(normalizedQuery))
+		: discovered;
+	const filtering = normalizedQuery.length > 0;
 	const save = async () => {
 		setInvalidModelIndex(undefined);
 		if (selected.length) {
@@ -862,18 +877,46 @@ export function CustomProviderDialog({
 						</div>
 						{discovered.length > 0 && (
 							<div className="space-y-2 rounded border border-border p-3">
-								<p className="text-sm">
-									已获取 {discovered.length}{" "}
-									个候选模型。请勾选后点击「添加所选模型」，获取列表不会自动添加。
-								</p>
+								<div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+									<span>
+										已获取 {discovered.length} 个候选模型，已选 {selected.length} 个
+									</span>
+									<div className="flex gap-1">
+										<Button
+											type="button"
+											size="sm"
+											variant="ghost"
+											onClick={() =>
+												setSelected((current) => [
+													...current,
+													...visibleDiscovered
+														.map((m) => m.id)
+														.filter((id) => !current.includes(id)),
+												])
+											}
+										>
+											{filtering ? "全选筛出的" : "全选"}
+										</Button>
+										<Button type="button" size="sm" variant="ghost" onClick={() => setSelected([])}>
+											清空
+										</Button>
+									</div>
+								</div>
 								<p className="text-xs text-muted-foreground">
-									所选协议将用于新增模型。图片模型需使用服务支持的图片协议；获取列表不代表支持该协议或能力。
+									请勾选后点击「添加所选模型」，获取列表不会自动添加。所选协议将用于新增模型；获取列表不代表支持该协议或能力。
 								</p>
+								<Input
+									aria-label="搜索候选模型"
+									className="h-8 text-sm"
+									placeholder="搜索模型名称或 ID"
+									value={query}
+									onChange={(event) => setQuery(event.target.value)}
+								/>
 								<div className="max-h-44 space-y-2 overflow-auto">
-									{discovered.map((m) => (
+									{visibleDiscovered.map((m) => (
 										<Flag
 											key={m.id}
-											label={m.name}
+											label={m.kind ? `${m.name} · ${customModelKindLabels[m.kind]}` : m.name}
 											checked={selected.includes(m.id)}
 											onChange={(checked) =>
 												setSelected((current) =>
@@ -882,6 +925,11 @@ export function CustomProviderDialog({
 											}
 										/>
 									))}
+									{!visibleDiscovered.length && (
+										<p className="text-sm text-muted-foreground">
+											没有匹配「{query.trim()}」的模型。
+										</p>
+									)}
 								</div>
 								<Button
 									type="button"
@@ -897,12 +945,15 @@ export function CustomProviderDialog({
 															existingModel.id === m.id && existingModel.protocol === protocol,
 													),
 											)
-											.map((m) => ({ ...emptyCustomModel(protocol), ...m }));
+											// kind 由所选协议决定（见 protocolKinds），这里剥掉上游推断值，
+											// 避免出现「协议是图片、种类是视频」的自相矛盾模型。
+											.map(({ id, name }) => ({ ...emptyCustomModel(protocol), id, name }));
 										patch({
 											models: [...draft.models, ...additions],
 										});
 										setDiscovered([]);
 										setSelected([]);
+										setQuery("");
 										setError("");
 									}}
 								>
