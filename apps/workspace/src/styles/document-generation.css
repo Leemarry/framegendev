@@ -50,14 +50,11 @@
 .document-resource-panel {
 	flex-shrink: 0;
 	align-self: flex-start;
-	position: sticky;
-	top: 0;
 	width: 356px;
 	min-width: 0;
 	max-height: 100dvh;
 	padding: 16px;
 	overflow-y: auto;
-	overscroll-behavior: contain;
 	border-left: 1px solid var(--border);
 	background: var(--ide-sidebar);
 }
