@@ -162,3 +162,42 @@ func TestWireRoundTripsJSON(t *testing.T) {
 		t.Fatalf("Wire 往返丢失: %+v", decoded.Wire)
 	}
 }
+// 画质、分辨率、比例必须出现在视频路由参数里，否则界面上没有入口，
+// 用户只能吃对方默认档位——这正是「生成出来形状不对」的直接原因。
+func TestVideoRouteParamsExposeQualityResolutionRatio(t *testing.T) {
+	model := videoModelWithWire(nil)
+	model.Qualities = []string{"standard", "fast", "mini"}
+	model.Resolutions = []string{"480p", "720p", "1080p"}
+	model.Ratios = []string{"16:9", "9:16"}
+	model.Durations = []string{"4", "5", "10"}
+
+	names := map[string]generation.ParamSpec{}
+	for _, param := range routeParams(model) {
+		names[param.Name] = param
+	}
+	for _, want := range []string{"duration", "aspectRatio", "resolution", "quality"} {
+		if _, ok := names[want]; !ok {
+			t.Fatalf("视频参数缺少 %q，实际有 %v", want, names)
+		}
+	}
+	if len(names["quality"].Options) != 3 {
+		t.Fatalf("画质应有 3 个选项，实际 %v", names["quality"].Options)
+	}
+	if len(names["resolution"].Options) != 3 {
+		t.Fatalf("分辨率应有 3 个选项，实际 %v", names["resolution"].Options)
+	}
+	if len(names["aspectRatio"].Options) != 2 {
+		t.Fatalf("比例应有 2 个选项，实际 %v", names["aspectRatio"].Options)
+	}
+}
+
+// 没声明画质时不能凭空造一个下拉，避免给用户看到对方不支持的档位。
+func TestVideoRouteParamsOmitUndeclaredQuality(t *testing.T) {
+	model := videoModelWithWire(nil)
+	model.Resolutions = []string{"720p"}
+	for _, param := range routeParams(model) {
+		if param.Name == "quality" {
+			t.Fatalf("未声明 Qualities 时不应有画质参数")
+		}
+	}
+}

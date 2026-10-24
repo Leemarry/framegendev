@@ -466,6 +466,9 @@ func routeParams(m Model) []generation.ParamSpec {
 			{"duration", "时长", m.Durations},
 			{"aspectRatio", "画面比例", ratios},
 			{"resolution", "分辨率", resolutions},
+			// 画质档位（标准 / FAST / MINI 之类）。中转的档位直接决定单价，
+			// 不声明就没有这个下拉，用户只能按对方默认档位付费。
+			{"quality", "画质", m.Qualities},
 			{"videoMode", "生成模式", m.VideoModes},
 		}
 	}
