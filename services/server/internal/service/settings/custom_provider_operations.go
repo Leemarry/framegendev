@@ -25,9 +25,59 @@ type CustomModelDiscovery struct {
 }
 
 // DiscoveredCustomModel deliberately excludes unverified capability claims.
+// Kind 只是从上游字段推断出的“可能类别”，用于给候选列表预选协议，
+// 不代表该模型真的支持对应能力；保存后仍需用户确认协议。
 type DiscoveredCustomModel struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
+	Kind generation.Kind `json:"kind,omitempty"`
+}
+
+// discoveryVideoNameHints 是判定视频模型的名字兜底关键词。
+//
+// 为什么需要兜底：上游聚合平台常把视频模型标成 category:"chat"，
+// 例如 token6688 返回里的 kling-v3 / minimax-h3 / pixverse-v6 / wan-3-0 /
+// happyhorse-1-1，它们的 capabilities 只有 ["text"]，只看官方字段会漏掉整批
+// 视频模型，用户就会遇到“配了供应商却选不到视频模型”。
+// 判定规则与取舍见 docs/dev/custom-provider-video-import.md。
+var discoveryVideoNameHints = []string{
+	"video", "kling", "veo", "sora", "seedance",
+	"wan", "pixverse", "hailuo", "cvk", "vidu",
+}
+
+// classifyDiscoveredKind 把上游模型的类别线索收敛成一个 generation.Kind。
+//
+// 判定顺序：category → group_name → capabilities → supported_endpoint_types →
+// 名字兜底。前四步命中即返回；"chat"/"text" 不作为最终结论，因为上游会用它
+// 标记实际是视频的模型，交给名字兜底再判一次。
+func classifyDiscoveredKind(id, category string, capabilities, supportedEndpointTypes []string, groupName string) generation.Kind {
+	// 官方显式字段优先，顺序固定，避免同一模型因字段顺序不同得到不同结论。
+	signals := make([]string, 0, 2+len(capabilities)+len(supportedEndpointTypes))
+	signals = append(signals, category, groupName)
+	signals = append(signals, capabilities...)
+	signals = append(signals, supportedEndpointTypes...)
+
+	for _, signal := range signals {
+		switch generation.Kind(strings.ToLower(strings.TrimSpace(signal))) {
+		case generation.KindVideo:
+			return generation.KindVideo
+		case generation.KindImage:
+			return generation.KindImage
+		case generation.KindAudio:
+			return generation.KindAudio
+		case generation.KindText, "chat":
+			// 继续看后面的字段与名字兜底，别急着定性。
+			continue
+		}
+	}
+
+	lowerID := strings.ToLower(id)
+	for _, hint := range discoveryVideoNameHints {
+		if strings.Contains(lowerID, hint) {
+			return generation.KindVideo
+		}
+	}
+	return generation.KindText
 }
 
 // DiscoverCustomModels fetches protocol model listings without saving a definition.
@@ -78,6 +128,13 @@ func (service *Settings) DiscoverCustomModels(ctx context.Context, input CustomM
 			Data []struct {
 				ID          string `json:"id"`
 				DisplayName string `json:"display_name"`
+				// 以下四个字段是各家聚合平台标类别的不同写法，缺一不可：
+				// category 见 token6688，supported_endpoint_types / group_name
+				// 见 lingdongapi，capabilities 见兼容 OpenAI 的聚合网关。
+				Category              string   `json:"category"`
+				Capabilities          []string `json:"capabilities"`
+				SupportedEndpointType []string `json:"supported_endpoint_types"`
+				GroupName             string   `json:"group_name"`
 			} `json:"data"`
 			HasMore bool   `json:"has_more"`
 			LastID  string `json:"last_id"`
@@ -96,7 +153,11 @@ func (service *Settings) DiscoverCustomModels(ctx context.Context, input CustomM
 			if name == "" {
 				name = item.ID
 			}
-			result = append(result, DiscoveredCustomModel{ID: item.ID, Name: name})
+			result = append(result, DiscoveredCustomModel{
+				ID:   item.ID,
+				Name: name,
+				Kind: classifyDiscoveredKind(item.ID, item.Category, item.Capabilities, item.SupportedEndpointType, item.GroupName),
+			})
 		}
 		if input.Protocol != custom.Anthropic || !payload.HasMore {
 			return result, nil
