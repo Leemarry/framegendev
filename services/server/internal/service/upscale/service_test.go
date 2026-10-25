@@ -1,0 +1,404 @@
+package upscale
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/mediago-dev/mediago-drama/services/server/internal/domain"
+	"github.com/mediago-dev/mediago-drama/services/server/internal/repository"
+	servicemedia "github.com/mediago-dev/mediago-drama/services/server/internal/service/media"
+)
+
+type fakeRepo struct {
+	mu   sync.Mutex
+	jobs map[string]domain.UpscaleJobModel
+}
+
+func newFakeRepo() *fakeRepo { return &fakeRepo{jobs: map[string]domain.UpscaleJobModel{}} }
+
+func (repo *fakeRepo) CreateUpscaleJob(model domain.UpscaleJobModel) error {
+	repo.mu.Lock()
+	defer repo.mu.Unlock()
+	repo.jobs[model.ID] = model
+	return nil
+}
+
+func (repo *fakeRepo) GetUpscaleJob(projectID, id string) (domain.UpscaleJobModel, error) {
+	repo.mu.Lock()
+	defer repo.mu.Unlock()
+	model, ok := repo.jobs[id]
+	if !ok || model.ProjectID != projectID {
+		return domain.UpscaleJobModel{}, repository.ErrRecordNotFound
+	}
+	return model, nil
+}
+
+func (repo *fakeRepo) UpdateUpscaleJob(model domain.UpscaleJobModel) error {
+	repo.mu.Lock()
+	defer repo.mu.Unlock()
+	if _, ok := repo.jobs[model.ID]; !ok {
+		return repository.ErrRecordNotFound
+	}
+	repo.jobs[model.ID] = model
+	return nil
+}
+
+type fakeMedia struct {
+	assets  map[string]servicemedia.MediaAsset
+	inputs  map[string]string
+	saved   []string
+	content []byte
+}
+
+func newFakeMedia() *fakeMedia {
+	return &fakeMedia{assets: map[string]servicemedia.MediaAsset{}, inputs: map[string]string{}}
+}
+
+func (media *fakeMedia) Get(id string) (servicemedia.MediaAsset, bool, error) {
+	asset, ok := media.assets[id]
+	return asset, ok, nil
+}
+
+func (media *fakeMedia) ServeFilePath(asset servicemedia.MediaAsset) (string, error) {
+	return media.inputs[asset.ID], nil
+}
+
+func (media *fakeMedia) SaveFileWithOptions(_ context.Context, reader io.Reader, filename string, contentType string, _ string, options servicemedia.MediaAssetSaveOptions) (servicemedia.MediaAsset, error) {
+	data, _ := io.ReadAll(reader)
+	media.content = data
+	media.saved = append(media.saved, filename)
+	asset := servicemedia.MediaAsset{
+		ID:        "asset-result",
+		Kind:      servicemedia.MediaKindVideo,
+		Filename:  filename,
+		ProjectID: options.ProjectID,
+		Source:    options.Source,
+	}
+	media.assets[asset.ID] = asset
+	return asset, nil
+}
+
+// newTestService builds a Service pointed at a stub upscale microservice.
+func newTestService(t *testing.T, handler http.HandlerFunc) (*Service, *fakeRepo, *fakeMedia) {
+	t.Helper()
+	server := httptest.NewServer(handler)
+	t.Cleanup(server.Close)
+	repo := newFakeRepo()
+	media := newFakeMedia()
+	service := NewService(Config{
+		Enabled:        true,
+		BaseURL:        server.URL,
+		Provider:       "local",
+		VideoModel:     "flashvsr",
+		ImageModel:     "realesrgan-anime",
+		Dtype:          "fp8",
+		Scale:          2,
+		LocalRange:     11,
+		RequestTimeout: 5 * time.Second,
+		JobTimeout:     time.Minute,
+	}, repo, media, func() string { return "job-1" })
+	return service, repo, media
+}
+
+func videoAsset() servicemedia.MediaAsset {
+	return servicemedia.MediaAsset{ID: "asset-src", Kind: servicemedia.MediaKindVideo, Filename: "clip.mp4", ProjectID: "p1"}
+}
+
+func TestStartStoresResolvedParams(t *testing.T) {
+	service, repo, media := newTestService(t, func(writer http.ResponseWriter, request *http.Request) {
+		if request.URL.Path != "/v1/jobs" {
+			t.Errorf("path = %s", request.URL.Path)
+		}
+		if err := request.ParseMultipartForm(8 << 20); err != nil {
+			t.Errorf("parse multipart: %v", err)
+		}
+		if got := request.FormValue("model"); got != "flashvsr" {
+			t.Errorf("model = %q, want config model", got)
+		}
+		if got := request.FormValue("scale"); got != "4" {
+			t.Errorf("scale = %q", got)
+		}
+		_ = json.NewEncoder(writer).Encode(remoteJob{ID: "remote-1", Status: remoteQueued})
+	})
+	media.assets["asset-src"] = videoAsset()
+	media.inputs["asset-src"] = writeTempFile(t, "clip")
+
+	job, err := service.Start(context.Background(), "p1", "asset-src", StartRequest{Scale: 4, Dtype: "bf16"})
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	if job.ID != "job-1" || job.Status != "queued" {
+		t.Fatalf("job = %+v", job)
+	}
+	record, err := repo.GetUpscaleJob("p1", "job-1")
+	if err != nil {
+		t.Fatalf("GetUpscaleJob: %v", err)
+	}
+	var params domain.UpscaleParams
+	if err := json.Unmarshal([]byte(record.ParamsJSON), &params); err != nil {
+		t.Fatalf("params: %v", err)
+	}
+	if params.Scale != 4 || params.Dtype != "bf16" || params.Model != "flashvsr" || params.LocalRange != 11 {
+		t.Fatalf("params = %+v", params)
+	}
+}
+
+func TestStartRejectsBorrowedAsset(t *testing.T) {
+	service, _, media := newTestService(t, func(writer http.ResponseWriter, _ *http.Request) {
+		t.Error("should not reach the microservice")
+	})
+	asset := videoAsset()
+	asset.ProjectID = "other"
+	media.assets[asset.ID] = asset
+
+	_, err := service.Start(context.Background(), "p1", "asset-src", StartRequest{})
+	if err == nil || !strings.Contains(err.Error(), "素材不存在") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestGetImportsResultOnce(t *testing.T) {
+	var downloads int
+	service, _, media := newTestService(t, func(writer http.ResponseWriter, request *http.Request) {
+		switch {
+		case request.URL.Path == "/v1/jobs":
+			_ = json.NewEncoder(writer).Encode(remoteJob{ID: "remote-1", Status: remoteRunning})
+		case strings.HasSuffix(request.URL.Path, "/result"):
+			downloads++
+			writer.Header().Set("Content-Type", "video/mp4")
+			_, _ = writer.Write([]byte("upscaled-bytes"))
+		default:
+			_ = json.NewEncoder(writer).Encode(remoteJob{ID: "remote-1", Status: remoteDone, Progress: 1, Width: 2560, Height: 1440})
+		}
+	})
+	media.assets["asset-src"] = videoAsset()
+	media.inputs["asset-src"] = writeTempFile(t, "clip")
+
+	if _, err := service.Start(context.Background(), "p1", "asset-src", StartRequest{}); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	job, err := service.Get(context.Background(), "p1", "job-1")
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+	if job.Status != "succeeded" || job.AssetID != "asset-result" {
+		t.Fatalf("job = %+v", job)
+	}
+	if downloads != 1 || len(media.saved) != 1 {
+		t.Fatalf("downloads = %d, saved = %v", downloads, media.saved)
+	}
+	if media.saved[0] != "clip-upscale-2x-2560x1440.mp4" {
+		t.Fatalf("saved name = %q", media.saved[0])
+	}
+	again, err := service.Get(context.Background(), "p1", "job-1")
+	if err != nil {
+		t.Fatalf("second Get: %v", err)
+	}
+	if again.AssetID != "asset-result" || downloads != 1 {
+		t.Fatalf("result imported twice: downloads=%d job=%+v", downloads, again)
+	}
+}
+
+func TestGetSurfacesRemoteFailure(t *testing.T) {
+	service, _, media := newTestService(t, func(writer http.ResponseWriter, request *http.Request) {
+		if request.URL.Path == "/v1/jobs" {
+			_ = json.NewEncoder(writer).Encode(remoteJob{ID: "remote-1", Status: remoteQueued})
+			return
+		}
+		_ = json.NewEncoder(writer).Encode(remoteJob{
+			ID:     "remote-1",
+			Status: remoteFailed,
+			Error:  &remoteError{Code: "OOM", Message: "显存不足"},
+		})
+	})
+	media.assets["asset-src"] = videoAsset()
+	media.inputs["asset-src"] = writeTempFile(t, "clip")
+
+	if _, err := service.Start(context.Background(), "p1", "asset-src", StartRequest{}); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	job, err := service.Get(context.Background(), "p1", "job-1")
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+	if job.Status != "failed" || job.Error != "显存不足" {
+		t.Fatalf("job = %+v", job)
+	}
+}
+
+func TestGetTimesOutStaleJob(t *testing.T) {
+	var canceled int
+	service, repo, media := newTestService(t, func(writer http.ResponseWriter, request *http.Request) {
+		switch request.Method {
+		case http.MethodPost:
+			_ = json.NewEncoder(writer).Encode(remoteJob{ID: "remote-1", Status: remoteQueued})
+		case http.MethodDelete:
+			canceled++
+			writer.WriteHeader(http.StatusNoContent)
+		}
+	})
+	media.assets["asset-src"] = videoAsset()
+	media.inputs["asset-src"] = writeTempFile(t, "clip")
+
+	if _, err := service.Start(context.Background(), "p1", "asset-src", StartRequest{}); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	record, err := repo.GetUpscaleJob("p1", "job-1")
+	if err != nil {
+		t.Fatalf("GetUpscaleJob: %v", err)
+	}
+	// 模拟任务卡在排队：超过 job_timeout 后必须主动取消并标记失败。
+	record.CreatedAt = time.Now().Add(-2 * time.Minute)
+	if err := repo.UpdateUpscaleJob(record); err != nil {
+		t.Fatalf("UpdateUpscaleJob: %v", err)
+	}
+
+	job, err := service.Get(context.Background(), "p1", "job-1")
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+	if job.Status != "failed" || !strings.Contains(job.Error, "超时") || canceled != 1 {
+		t.Fatalf("job = %+v, canceled = %d", job, canceled)
+	}
+}
+
+func TestGetUnknownJob(t *testing.T) {
+	service, _, _ := newTestService(t, func(http.ResponseWriter, *http.Request) {})
+	if _, err := service.Get(context.Background(), "p1", "missing"); !errors.Is(err, ErrJobNotFound) {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestCancelMarksJobCanceled(t *testing.T) {
+	var canceled int
+	service, repo, media := newTestService(t, func(writer http.ResponseWriter, request *http.Request) {
+		switch request.Method {
+		case http.MethodPost:
+			_ = json.NewEncoder(writer).Encode(remoteJob{ID: "remote-1", Status: remoteQueued})
+		case http.MethodDelete:
+			canceled++
+			writer.WriteHeader(http.StatusNoContent)
+		}
+	})
+	media.assets["asset-src"] = videoAsset()
+	media.inputs["asset-src"] = writeTempFile(t, "clip")
+
+	if _, err := service.Start(context.Background(), "p1", "asset-src", StartRequest{}); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	job, err := service.Cancel(context.Background(), "p1", "job-1")
+	if err != nil {
+		t.Fatalf("Cancel: %v", err)
+	}
+	if job.Status != "canceled" || canceled != 1 {
+		t.Fatalf("job = %+v, canceled = %d", job, canceled)
+	}
+	record, _ := repo.GetUpscaleJob("p1", "job-1")
+	if record.Status != "canceled" {
+		t.Fatalf("record status = %s", record.Status)
+	}
+}
+
+func TestHealthReportsUnreachable(t *testing.T) {
+	service, _, _ := newTestService(t, func(writer http.ResponseWriter, _ *http.Request) {
+		writer.WriteHeader(http.StatusInternalServerError)
+	})
+	health := service.Health(context.Background())
+	if health.Reachable || health.Message == "" {
+		t.Fatalf("health = %+v", health)
+	}
+}
+
+func TestResolveParamsDefaultsAndValidation(t *testing.T) {
+	service, _, _ := newTestService(t, func(http.ResponseWriter, *http.Request) {})
+	cases := []struct {
+		name    string
+		kind    string
+		request StartRequest
+		wantErr bool
+	}{
+		{name: "video default", kind: "video", request: StartRequest{}},
+		{name: "image ignores dtype", kind: "image", request: StartRequest{Dtype: "bf16"}},
+		{name: "bad scale", kind: "video", request: StartRequest{Scale: 3}, wantErr: true},
+		{name: "bad dtype", kind: "video", request: StartRequest{Dtype: "fp16"}, wantErr: true},
+		{name: "audio rejected", kind: "audio", request: StartRequest{}, wantErr: true},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			params, err := service.resolveParams(testCase.kind, testCase.request)
+			if testCase.wantErr {
+				if err == nil {
+					t.Fatalf("expected error, got %+v", params)
+				}
+				var invalid InvalidRequestError
+				if !asInvalid(err, &invalid) {
+					t.Fatalf("error type = %T", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if params.Scale != 2 {
+				t.Fatalf("scale = %d", params.Scale)
+			}
+		})
+	}
+}
+
+func TestResultFilenameAddsResolution(t *testing.T) {
+	cases := []struct {
+		name       string
+		sourceName string
+		sourceID   string
+		params     domain.UpscaleParams
+		width      int
+		height     int
+		want       string
+	}{
+		{
+			name: "video with dimensions", sourceName: "clip.mp4", sourceID: "asset-src",
+			params: domain.UpscaleParams{Kind: "video", Scale: 2}, width: 2560, height: 1440,
+			want: "clip-upscale-2x-2560x1440.mp4",
+		},
+		{
+			name: "image with dimensions", sourceName: "帧 01.png", sourceID: "asset-src",
+			params: domain.UpscaleParams{Kind: "image", Scale: 4}, width: 5120, height: 2880,
+			want: "帧 01-upscale-4x-5120x2880.png",
+		},
+		{
+			name: "missing dimensions falls back", sourceName: "clip.mp4", sourceID: "asset-src",
+			params: domain.UpscaleParams{Kind: "video", Scale: 2},
+			want:   "clip-upscale-2x.mp4",
+		},
+		{
+			name: "empty name uses asset id", sourceName: "   ", sourceID: "asset-9",
+			params: domain.UpscaleParams{Kind: "image", Scale: 2}, width: 10, height: 20,
+			want: "asset-9-upscale-2x-10x20.png",
+		},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			got := resultFilename(testCase.sourceName, testCase.sourceID, testCase.params, testCase.width, testCase.height)
+			if got != testCase.want {
+				t.Fatalf("name = %q, want %q", got, testCase.want)
+			}
+		})
+	}
+}
+
+func asInvalid(err error, target *InvalidRequestError) bool {
+	value, ok := err.(InvalidRequestError)
+	if ok {
+		*target = value
+	}
+	return ok
+}

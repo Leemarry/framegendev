@@ -1,0 +1,223 @@
+# 超分（画布后置增强）
+
+- 日期：2026-10-25
+- 状态：前后端与服务均已实现；微服务 `services/upscale`（FastAPI，:8010）已接真实 ComfyUI 并完成实测，数据见 §9。服务不可达时画布仍显示「服务不可达」而不是假成功。
+- 事实源：本文件记录设计与接口约定；功能进度只写在 [GAP.md](GAP.md) 的 `newtools` 行。
+
+## 1. 定位
+
+官方 0.1.17 没有超分节点，这是用户 2026-10-25 明确要求新增的能力。落地方式遵守画布节点架构：
+
+- **不新增节点类型**。超分是 `nodeTools.upscale`，由能力表挂到图片/视频素材节点与图片/视频生成节点上。
+- 结果用既有 `insertAssets(..., { outputOf: node.id })` 变成普通 `imageNode` / `videoNode`，源节点、候选、连线一个字节都不改。
+- 超分不是生成器：`settingsKind` 为空，`isWorkflowGenerator` 返回 false，`workflowRunPlan` 不会把它排进付费步骤。
+- 与 DAG 执行链路无关：第一阶段是手动后置动作，`workflow-run-plan.ts`、`workflow-executor.ts` 未改。
+
+## 2. 低显存默认值
+
+目标机器是 4060 8G，按「不吃显存、质量优先」定默认：
+
+| 素材 | 模型 | 精度 | 默认倍数 | 说明 |
+|---|---|---|---|---|
+| 视频 | FlashVSR（Wan2.1 1.3B 主干） | `fp8` + 分块 | 2×（720P→1080P） | 时序模型读前后帧，抑制闪烁与五官漂移；逐帧 Real-ESRGAN 会闪，禁止 |
+| 图片 | Real-ESRGAN Anime | 无（单帧） | 2× | 立绘/三视图/分镜帧，权重小、几乎不占显存 |
+
+**不要照抄的旧数字**：网上「FP8 版约 85MB」是错的；FlashVSR 权重按仓库实际是 5.67GB（主干）+575MB（LQ_proj）+181MB（TCDecoder）+254MB（VAE）。模型外置存放，不随仓库提交。4060 8G 的实际耗时是分钟级，**必须实测后**再写进任何承诺。
+
+## 3. 服务契约（超分微服务，独立进程）
+
+地址只配在 `services/server/configs/server.yaml` 的 `upscale.base_url`，节点不存地址。
+
+```
+GET    /v1/health            → {status, model, dtype, device, vram_total_mb, queue_depth, version}
+POST   /v1/jobs               multipart: file, kind=video|image, scale=2|4, dtype=fp8|bf16,
+                              model, local_range
+                              → 200/202 {job_id, status, progress}
+GET    /v1/jobs/{id}         → {job_id, status: queued|running|succeeded|failed|canceled,
+                                progress, width, height, fps, frames, cost_ms,
+                                error: {code, message}}
+GET    /v1/jobs/{id}/result  → 二进制（Content-Type 决定入库扩展名）
+DELETE /v1/jobs/{id}         → 204；任务已结束时允许 409
+```
+
+服务端并发 1（8G 显存只够跑一个任务），其余排队。
+
+## 4. 我方接口（前端只认这层）
+
+```
+GET    /api/v1/upscale/health                             → {enabled, reachable, provider, model, dtype, ...}
+POST   /api/v1/projects/{projectId}/media-assets/{assetId}/upscale
+       {scale, dtype}                                      → {id, status, progress}
+GET    /api/v1/projects/{projectId}/upscale-jobs/{jobId}   → {id, status, progress, assetId?, asset?, error?}
+DELETE /api/v1/projects/{projectId}/upscale-jobs/{jobId}   → 取消
+```
+
+- 源素材必须是该项目的正常素材；结果另存为新 `MediaAsset`（`source=toolbox`），源文件不动。
+- `upscale_jobs` 表记录 `remote_job_id`、`status`、`params_json`、`result_asset_id`；结果入库用 `result_asset_id` 幂等，重复轮询返回同一份素材。
+- 参数校验在后端：`scale` 只能 2/4，`dtype` 只能 fp8/bf16，模型只取配置值，前端传什么模型名都不透传。
+
+## 5. 开关怎么存
+
+| 层级 | 位置 | 作用 |
+|---|---|---|
+| 服务级 | `server.yaml` → `upscale.enabled` / `base_url` / `provider` / 默认模型与精度 | 这台机器有没有超分能力；`MEDIAGO_UPSCALE_ENABLED` / `MEDIAGO_UPSCALE_BASE_URL` / `MEDIAGO_UPSCALE_PROVIDER` 可覆盖 |
+| 单次动作 | 弹窗里的 `scale` / `dtype` | 只进本次请求体，不落库；取消即 `DELETE` |
+| 节点级 | 暂不写入 | 没有需求前不新增可选字段，避免出现没有读取方的死配置 |
+
+## 6. 已实现文件
+
+后端：
+
+- `services/server/internal/domain/upscale_models.go`
+- `services/server/internal/repository/upscale_job_repo.go`（表 `upscale_jobs`，随 `EnsureWorkspaceSchema` 迁移）
+- `services/server/internal/service/upscale/{client.go,service.go,service_test.go}`
+- `services/server/internal/http/handlers/upscale.go`
+- `services/server/internal/http/routes/routes.go`（health + 素材超分 + 任务查询/取消）
+- `services/server/internal/config/config.go`、`configs/server.yaml`、`cmd/mediago-server/main.go`（YAML + 环境变量）
+
+前端：
+
+- `apps/workspace/src/domains/generation/lib/workflow-node-capabilities.ts`（`nodeTools.upscale`，四类节点挂载）
+- `apps/workspace/src/domains/generation/api/upscale.ts`
+- `apps/workspace/src/domains/generation/components/canvas/WorkflowUpscaleDialog.tsx`
+- `WorkflowNodeView.tsx`（`runTool` 分发 + 结果节点插入）
+- `canvasIcons.ts`（`upscale` 图标）
+
+微服务（2026-10-25 新增，按 §3 契约独立进程，默认 `127.0.0.1:8010`）：
+
+- `services/upscale/app/settings.py`（`UPSCALE_*` 环境变量）
+- `services/upscale/app/schemas.py`（与 Go 侧 `client.go` 字段同名）
+- `services/upscale/app/comfy.py`（ComfyUI HTTP 客户端）
+- `services/upscale/app/pipelines.py`（视频/图片两条工作流图构造）
+- `services/upscale/app/jobs.py`（单并发队列、轮询、显存采样、ffprobe 元数据）
+- `services/upscale/app/main.py`（五个 `/v1` 接口）
+- `services/upscale/tests/test_api.py`、`README.md`、`pyproject.toml`
+
+## 7. 测试与联调状态
+
+- 服务层单测：参数补齐/校验、越权素材拒绝、结果只入库一次、远端失败透传、取消、超时收敛、健康检查不可达，见 `service/upscale/service_test.go`。
+- 路由级端到端：`internal/app/upscale_api_test.go` 用 httptest 起一个按本契约实现的桩服务，走真实路由「上传素材 → 提交超分 → 轮询 → 结果入库」，断言新素材文件名带 `upscale-2x`、来源项目正确、只上传一次。
+- 前端：能力表专项（超分只出现在图片/视频节点、无输出时置灰）、弹窗专项（健康状态、图片无精度选项、缺 assetId 先入库、成功回调、失败保留弹窗、节点默认值、记住与不记住、自动超分判据），见 `WorkflowUpscaleDialog.test.tsx` 与 `lib/workflow-node-upscale.test.ts`（7 个用例）。
+- 命名与对齐（2026-10-26）：`resultFilename` 4 个表驱动用例（视频/图片带尺寸、缺尺寸回退、空名字回退素材 ID）；`align_video_frames` 用 40 帧样本验证补齐到源帧数。
+- 微服务（2026-10-25）：`services/upscale` 自带 11 个用例，覆盖工作流图结构（视频帧/帧率/音轨连线、图片 2× 走 `ImageScaleBy` 而 4× 直出）、帧率解析、健康检查降级、非法 kind/scale 拒绝，`pytest -q` 全绿。端到端另跑过真实任务，见 §9。
+
+## 8. 未完成 / 联调清单
+
+1. 真实微服务接入：用本项目接口契约起 FastAPI 服务后，验证 720P→1080P 的耗时、显存峰值和音轨直通。当前桩服务只证明链路，不代表模型效果。**（2026-10-25 已完成，服务与实测数据见 §9；音轨直通由 `CreateVideo` 的 audio 输入保证，输出帧数与源一致）**
+2. 首帧/尾帧对齐：FlashVSR 输出帧数与源不一致时，需要用 ffmpeg 对齐时长，否则视频生成引用会错位。**（2026-10-26 已完成，见 §10.1）**
+3. 结果命名目前是 `原名-upscale-2x.mp4`，未写入分辨率信息。**（2026-10-26 已完成，见 §10.2）**
+4. 节点级开关与「生成完自动超分」未做；后者要改运行完成回调，单独评估。**（2026-10-26 已完成，见 §10.3）**
+
+## 9. 实测记录（2026-10-25，RTX 4060 Laptop 8G）
+
+测试机：RTX 4060 Laptop，ComfyUI 报告显存 8187MB；ComfyUI 0.39.0 / torch 2.14.1+cu130；
+启动参数沿用 `--lowvram --reserve-vram 1 --cache-none --preview-method none`。
+所有数字都从微服务 `GET /v1/jobs/{id}` 读出：`cost_ms` 是提交到出结果的墙钟时间，
+峰值显存由服务每 0.5 秒采样 `/system_stats` 取 `vram_total - vram_free` 的最大值。
+
+**测试素材是合成的**：`ffmpeg testsrc2` 生成 1280×720 / 24fps / 2 秒 / 48 帧的
+`probe720.mp4`，以及它的第 0 帧 `probe720.png`。合成彩条的运动复杂度低于真实漫剧画面，
+所以下面的耗时是**乐观值**，真实素材只会更慢。
+
+### 9.1 视频：FlashVSR v1.1，720P → 1440P（2×）
+
+| 轮次 | 模型档位 | 输入 | 输出 | 耗时 | 显存峰值 |
+|---|---|---|---|---|---|
+| 冷态（含加载 6.5GB 权重） | tiny-long，chunk 16，tiled VAE+DiT | 1280×720 / 48 帧 / 24fps | 2560×1440 / 48 帧 / 24fps | **1216 秒（约 20 分 16 秒）** | **6144MB** |
+| 热态（模型已在显存/内存） | 同上 | 同上 | 同上 | **1210 秒（约 20 分 10 秒）** | **6144MB** |
+
+- 帧数守恒：输入 48 帧、输出 48 帧，帧率 24fps 不变，音轨由 `CreateVideo` 的 `audio` 输入直通。
+- 换算：**约 25 秒 / 帧**（1216s ÷ 48 帧），即 1 秒 24fps 成片约 10 分钟。
+- 显存峰值 6144MB，占 8187MB 的 75%；`--reserve-vram 1` 下的余量够跑，但没有余量再叠任务，
+  这也是服务端并发固定为 1 的原因。
+- 日志可见 tiled VAE 解码按 18 个 tile 逐块推进，是主要耗时来源之一；`tiny-long` 已是最省显存的档位。
+
+**关于「720P→1080P」**：FlashVSR 只提供 2×/4× 两档，没有 1.5×。要正好 1080P，需要在
+2× 出 1440P 之后再用 ffmpeg 缩到 1920×1080（或改节点换成 `resize_factor`）。
+这条链路已用实测产物验证过：把上面 2× 的输出 `scale=1920:1080:flags=lanczos` 转一次，
+得到 1920×1080 / 24fps / 48 帧 / 2.000 秒，帧数与时长都不变，缩放本身是秒级。
+所以「720P→1080P」的耗时 = 上表 2× 耗时（1216 秒）+ 一次秒级转码，
+1080P 直出（省掉 1440P 中间态）属于后续参数项，未实测。
+
+### 9.2 图片：Real-ESRGAN Anime 6B
+
+源图为上面那段视频的第 0 帧（1280×720 PNG）。
+
+| 轮次 | 倍数 | 输出 | 耗时 | 显存峰值 |
+|---|---|---|---|---|
+| 冷态（含加载模型） | 4× | 5120×2880 | 6.0 秒 | 1345MB |
+| 热态 | 4× | 5120×2880 | 4.5 秒 | 1425MB |
+| 热态 | 2×（4× 后 `ImageScaleBy` 缩到 0.5） | 2560×1440 | 4.4 秒 | 1193MB |
+
+图片路径几乎不吃显存（峰值 1.2–1.4GB），瓶颈在 CPU 侧的 PNG 编解码与落盘，不在 GPU。
+
+### 9.3 热态复测
+
+同素材、同参数连跑第二轮：**1210 秒 / 6144MB**，与冷态 1216 秒只差 6 秒（0.5%）。
+结论：权重加载不是瓶颈，20 分钟基本全是推理与 tiled VAE 解码；这也意味着
+「第一次跑会慢」不能作为解释，漫剧一集 3 分钟 24fps 的镜头按此速率约需 30 小时，
+必须先在服务层做**按镜头分段 + 只对需要的片段超分**，否则单机不可用。
+
+### 9.4 环境要求（踩过的坑）
+
+- **ComfyUI 必须用 UTF-8 启动**：FlashVSR 节点会打印 emoji，Windows 默认 GBK 控制台直接抛
+  `'gbk' codec can't encode character '\U0001f50d'` 并让整个任务失败。启动前设
+  `PYTHONUTF8=1`（或 `PYTHONIOENCODING=utf-8`），否则任何视频超分都会秒失败。
+- **权重目录**：`E:\AI\ComfyUI\models\FlashVSR-v1.1`，实际 5 个文件共 6.47GB
+  （主干 5413.1MB、LQ_proj_in 549.0MB、Wan2.1_VAE 484.1MB、TCDecoder 180.3MB、两个 json）。
+  §2 里写的「5.67GB + 575MB + 181MB + 254MB」是仓库标称值，以本节实测文件大小为准。
+- **FlashVSR 节点硬依赖 triton**（`from .sparse_sage.core import sparse_sageattn`），
+  Windows 上装 `triton-windows 3.6.0` 才 import 得通。
+- 图片模型：`models/upscale_models/RealESRGAN_x4plus_anime_6B.pth`（17.11MB），原生 4×，
+  2× 是 4× 后缩放，不是原生 2×。
+
+## 10. §8 三项的落地（2026-10-26）
+
+### 10.1 首尾帧对齐
+
+微服务收完结果后，如果是视频就先探源素材帧数，再探产物帧数：
+
+- 帧数相同：不动文件；
+- 产物多了：`ffmpeg -frames:v <源帧数>` 裁掉多余帧；
+- 产物少了：先 `tpad=stop_mode=clone` 克隆末帧补齐，再按源帧数截断；
+- 音轨一律 `-c:a copy` 直通，不重新编码。
+
+实现是 `services/upscale/app/jobs.py` 的 `align_video_frames()`，跑在结果落盘之后、
+`probe_media` 之前，所以对外回报的 `frames` 已经是校准后的值。
+用 40 帧样本验证过：对齐后 `probe_media` 读到 48 帧，与源一致。
+没有 ffmpeg 的机器上该函数直接返回 false，不阻断任务（宁可帧数不齐，也不让超分失败）。
+
+### 10.2 结果命名带分辨率
+
+`resultFilename()` 现在按 `原名-upscale-<倍数>x-<宽>x<高>.<扩展名>` 命名，例如
+`开场-upscale-2x-2560x1440.mp4`。尺寸来自微服务回报的 `width`/`height`，落库在
+`upscale_jobs.width` / `upscale_jobs.height`（两列是新增的可空列，旧记录为 0）。
+
+- 微服务没回报尺寸（老版本服务、或图片解码失败）时退回 `原名-upscale-2x.mp4`，
+  **不编造分辨率**。
+- 源名字为空时仍用素材 ID 兜底，行为和之前一致。
+- 表结构只增不改，`result_asset_id` 的幂等语义不变。
+
+### 10.3 节点级开关与生成后自动超分
+
+节点数据新增可选字段（只增不改，旧文档没有这个字段照常加载）：
+
+```ts
+data.upscale?: { scale: 2 | 4; dtype?: "fp8" | "bf16"; auto?: boolean }
+```
+
+入口都在超分弹窗里，不新开面板：
+
+- **记住这组参数**：勾了才写回节点，下次这个节点打开弹窗就是这组值；不勾保持一次性。
+- **该节点生成成功后自动超分**：写 `auto: true`。触发条件是
+  「本次会话里该节点从 `generating` 变成 `succeeded`」+ 已有 `assetId` + 开关为真，
+  三者缺一不可；本次会话按 `节点:素材` 去重，刷新页面重放历史状态不会重复提交。
+  判据抽在 `lib/workflow-node-upscale.ts` 的 `resolveAutoUpscale()`，有 7 个用例覆盖。
+- 自动跑出来的结果同样走 `insertAssets(..., { outputOf: node.id })`，源节点不动；
+  成功 toast「自动超分完成」，失败 toast「自动超分失败」并带原因。
+
+轮询逻辑抽成 `hooks/useUpscaleRun.ts`，弹窗和自动触发共用一份，避免取消/失败/成功
+三条路径在两个地方走岔。
+
+**刻意没做的**：默认值仍是关闭。8G 卡上一条 2 秒镜头要 20 分钟，批量分镜默认自动跑会把
+队列排到几小时，属于要用户按项目自己决定的事，所以只提供开关不默认开启。

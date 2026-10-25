@@ -1,0 +1,370 @@
+"""任务队列：同一时刻只跑一个超分任务，串行使用 ComfyUI 与显存。
+
+任务状态只在内存里，进程重启即丢失；持久化由调用方（Go 后端）负责，
+这里只保证一次请求内的状态自洽和结果可重复下载。
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import shutil
+import subprocess
+import tempfile
+import time
+import uuid
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from .comfy import ComfyClient, ComfyError
+from .pipelines import image_graph, output_node_id, video_graph
+from .schemas import JobError, JobView
+from .settings import Settings
+
+
+@dataclass
+class JobRecord:
+    """一次任务的全部运行时状态。"""
+
+    job_id: str
+    kind: str
+    scale: int
+    source_name: str
+    source: bytes
+    dtype: str
+    status: str = "queued"
+    progress: float = 0.0
+    width: int = 0
+    height: int = 0
+    fps: float = 0.0
+    frames: int = 0
+    source_frames: int = 0
+    cost_ms: int = 0
+    peak_vram_mb: int = 0
+    error: JobError | None = None
+    result_path: Path | None = None
+    content_type: str = "application/octet-stream"
+    cancel_requested: bool = False
+    started_at: float = 0.0
+    finished_at: float = 0.0
+
+    def view(self) -> JobView:
+        """转成对外响应体。"""
+        return JobView(
+            job_id=self.job_id,
+            status=self.status,  # type: ignore[arg-type]
+            progress=self.progress,
+            width=self.width,
+            height=self.height,
+            fps=self.fps,
+            frames=self.frames,
+            cost_ms=self.cost_ms,
+            peak_vram_mb=self.peak_vram_mb,
+            error=self.error,
+        )
+
+
+class InvalidJobError(ValueError):
+    """请求参数不合法。"""
+
+
+class JobNotFoundError(KeyError):
+    """任务不存在。"""
+
+
+class JobFinishedError(RuntimeError):
+    """任务已结束，不能再取消。"""
+
+
+@dataclass
+class JobManager:
+    """串行执行超分任务，并在执行期间采样显存峰值。"""
+
+    settings: Settings
+    client: ComfyClient
+    work_dir: Path
+    _jobs: dict[str, JobRecord] = field(default_factory=dict)
+    _queue: asyncio.Queue[str] = field(default_factory=asyncio.Queue)
+    _worker: asyncio.Task[None] | None = None
+
+    async def start_worker(self) -> None:
+        """随应用启动后台消费者。"""
+        self.work_dir.mkdir(parents=True, exist_ok=True)
+        if self._worker is None:
+            self._worker = asyncio.create_task(self._consume())
+
+    async def stop_worker(self) -> None:
+        """应用关闭时停掉消费者。"""
+        if self._worker is not None:
+            self._worker.cancel()
+            self._worker = None
+
+    @property
+    def queue_depth(self) -> int:
+        """排队中的任务数。"""
+        return sum(1 for job in self._jobs.values() if job.status == "queued")
+
+    def get(self, job_id: str) -> JobRecord:
+        """按 id 取任务。"""
+        job = self._jobs.get(job_id)
+        if job is None:
+            raise JobNotFoundError(job_id)
+        return job
+
+    async def submit(
+        self,
+        *,
+        kind: str,
+        scale: int,
+        source_name: str,
+        source: bytes,
+        dtype: str,
+    ) -> JobRecord:
+        """登记任务并排进队列。"""
+        if kind not in {"video", "image"}:
+            raise InvalidJobError("kind must be video or image")
+        if scale not in {2, 4}:
+            raise InvalidJobError("scale must be 2 or 4")
+        if not source:
+            raise InvalidJobError("uploaded file is empty")
+        job = JobRecord(
+            job_id=uuid.uuid4().hex,
+            kind=kind,
+            scale=scale,
+            source_name=source_name,
+            source=source,
+            dtype=dtype,
+        )
+        self._jobs[job.job_id] = job
+        await self._queue.put(job.job_id)
+        return job
+
+    async def cancel(self, job_id: str) -> None:
+        """取消任务；已结束的任务返回 409 语义。"""
+        job = self.get(job_id)
+        if job.status in {"succeeded", "failed", "canceled"}:
+            raise JobFinishedError(job_id)
+        job.cancel_requested = True
+        if job.status == "queued":
+            job.status = "canceled"
+            job.finished_at = time.time()
+            return
+        await self.client.interrupt()
+
+    async def _consume(self) -> None:
+        while True:
+            job_id = await self._queue.get()
+            job = self._jobs.get(job_id)
+            if job is None or job.status == "canceled":
+                continue
+            await self._run(job)
+
+    async def _run(self, job: JobRecord) -> None:
+        job.status = "running"
+        job.started_at = time.time()
+        job.progress = 0.1
+        sampler = asyncio.create_task(self._sample_vram(job))
+        try:
+            if job.kind == "video":
+                job.source_frames = probe_media_bytes(job.source, job.source_name)
+            uploaded = await self.client.upload(
+                job.source_name, job.source, "application/octet-stream"
+            )
+            job.progress = 0.2
+            graph = self._graph(job, uploaded)
+            prompt_id = await self.client.submit(graph, job.job_id)
+            entry = await self._wait(job, prompt_id)
+            job.progress = 0.9
+            await self._collect(job, graph, entry)
+            job.status = "succeeded"
+            job.progress = 1.0
+        except ComfyError as error:
+            job.status = "failed"
+            job.error = JobError(code="comfy_error", message=str(error))
+        except asyncio.CancelledError:
+            raise
+        except Exception as error:  # noqa: BLE001 - 任何失败都要落成任务状态
+            job.status = "failed"
+            job.error = JobError(code="internal_error", message=str(error))
+        finally:
+            sampler.cancel()
+            job.finished_at = time.time()
+            job.cost_ms = int((job.finished_at - job.started_at) * 1000)
+            job.source = b""
+
+    def _graph(self, job: JobRecord, uploaded: str) -> dict[str, Any]:
+        if job.kind == "video":
+            return video_graph(
+                uploaded=uploaded,
+                scale=job.scale,
+                model=self.settings.video_model,
+                mode=self.settings.video_mode,
+                vae=self.settings.video_vae,
+                attention=self.settings.video_attention,
+                chunk_size=self.settings.video_chunk_size,
+            )
+        return image_graph(
+            uploaded=uploaded,
+            model_name=self.settings.image_model,
+            scale=job.scale,
+        )
+
+    async def _wait(self, job: JobRecord, prompt_id: str) -> dict[str, Any]:
+        deadline = time.time() + self.settings.job_timeout
+        while time.time() < deadline:
+            if job.cancel_requested:
+                job.status = "canceled"
+                job.finished_at = time.time()
+                raise ComfyError("job canceled")
+            entry = await self.client.history(prompt_id)
+            if entry is not None:
+                status = entry.get("status", {})
+                if status.get("status_str") == "error":
+                    raise ComfyError(_error_message(status))
+                return entry
+            job.progress = min(0.85, job.progress + 0.01)
+            await asyncio.sleep(1)
+        raise ComfyError("job timed out")
+
+    async def _collect(self, job: JobRecord, graph: dict[str, Any], entry: dict[str, Any]) -> None:
+        node_id = output_node_id(graph)
+        images = (entry.get("outputs", {}).get(node_id) or {}).get("images") or []
+        if not images:
+            raise ComfyError("comfyui returned no output file")
+        first = images[0]
+        content, content_type = await self.client.fetch(
+            first["filename"], first.get("subfolder", ""), first.get("type", "output")
+        )
+        suffix = Path(first["filename"]).suffix or (".mp4" if job.kind == "video" else ".png")
+        target = self.work_dir / f"{job.job_id}{suffix}"
+        target.write_bytes(content)
+        if job.kind == "video" and job.source_frames > 0:
+            await asyncio.to_thread(align_video_frames, target, job.source_frames)
+        job.result_path = target
+        job.content_type = content_type
+        job.width, job.height, job.fps, job.frames = probe_media(target)
+
+    async def _sample_vram(self, job: JobRecord) -> None:
+        while True:
+            try:
+                stats = await self.client.system_stats()
+                device = (stats.get("devices") or [{}])[0]
+                used = int(device.get("vram_total", 0)) - int(device.get("vram_free", 0))
+                job.peak_vram_mb = max(job.peak_vram_mb, used // (1024 * 1024))
+            except Exception:  # noqa: BLE001 - 采样失败不能影响主流程
+                pass
+            await asyncio.sleep(0.5)
+
+
+def probe_media(path: Path) -> tuple[int, int, float, int]:
+    """用 ffprobe 读产物尺寸、帧率和帧数；没有 ffprobe 时返回全零。"""
+    binary = shutil.which("ffprobe")
+    if binary is None:
+        return 0, 0, 0.0, 0
+    result = subprocess.run(
+        [
+            binary, "-v", "error",
+            "-select_streams", "v:0",
+            "-show_entries", "stream=width,height,r_frame_rate,nb_frames",
+            "-show_entries", "format=duration",
+            "-of", "json",
+            str(path),
+        ],
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    if result.returncode != 0:
+        return 0, 0, 0.0, 0
+    try:
+        payload = json.loads(result.stdout)
+        stream = (payload.get("streams") or [{}])[0]
+        width = int(stream.get("width") or 0)
+        height = int(stream.get("height") or 0)
+        fps = _parse_rate(stream.get("r_frame_rate") or "0/0")
+        frames = int(stream.get("nb_frames") or 0)
+        if frames == 0:
+            duration = float((payload.get("format") or {}).get("duration") or 0)
+            frames = int(round(duration * fps)) if fps else 0
+        return width, height, round(fps, 3), frames
+    except (ValueError, KeyError, json.JSONDecodeError):
+        return 0, 0, 0.0, 0
+
+
+def probe_media_bytes(data: bytes, name: str) -> int:
+    """把上传的源素材临时落盘再探帧数，探完即删。"""
+    suffix = Path(name).suffix or ".mp4"
+    handle, raw = tempfile.mkstemp(suffix=suffix)
+    os.close(handle)
+    path = Path(raw)
+    try:
+        path.write_bytes(data)
+        return probe_media(path)[3]
+    finally:
+        path.unlink(missing_ok=True)
+
+
+def align_video_frames(path: Path, target_frames: int) -> bool:
+    """把视频帧数对齐到源素材的帧数，返回是否真的改写。
+
+    FlashVSR 的分块解码在片尾可能多吐或少吐几帧，帧数不一致会让后续
+    「引用首帧/尾帧」错位，所以这里用 ffmpeg 收敛到源帧数：多的裁掉、
+    少的复制末帧补齐，音轨原样 copy。
+    """
+    if target_frames <= 0:
+        return False
+    binary = shutil.which("ffmpeg")
+    if binary is None:
+        return False
+    _, _, _, frames = probe_media(path)
+    if frames == 0 or frames == target_frames:
+        return False
+    aligned = path.with_name(f"{path.stem}.aligned{path.suffix}")
+    args = [binary, "-y", "-v", "error", "-i", str(path)]
+    if frames < target_frames:
+        args += ["-vf", "tpad=stop_mode=clone:stop_duration=600"]
+    args += [
+        "-frames:v", str(target_frames),
+        "-c:v", "libx264", "-crf", "16", "-pix_fmt", "yuv420p",
+        "-c:a", "copy",
+        str(aligned),
+    ]
+    result = subprocess.run(args, capture_output=True, text=True, timeout=1800)
+    if result.returncode != 0 or not aligned.exists():
+        aligned.unlink(missing_ok=True)
+        return False
+    aligned.replace(path)
+    return True
+
+
+def _parse_rate(raw: str) -> float:
+    """把 ffprobe 的 "24000/1001" 形式转成浮点帧率。"""
+    if "/" not in raw:
+        try:
+            return float(raw)
+        except ValueError:
+            return 0.0
+    numerator, _, denominator = raw.partition("/")
+    try:
+        value = float(numerator) / float(denominator or 1)
+    except (ValueError, ZeroDivisionError):
+        return 0.0
+    return value
+
+
+def _error_message(status: dict[str, Any]) -> str:
+    """从 ComfyUI 的 status.messages 里抽出可读错误。"""
+    for kind, payload in status.get("messages") or []:
+        if kind == "execution_error":
+            text = payload.get("exception_message") or payload.get("exception_type")
+            if text:
+                return str(text)
+    return "comfyui execution failed"
+
+
+def cleanup(work_dir: Path) -> None:
+    """删除历史产物文件。"""
+    if work_dir.exists():
+        shutil.rmtree(work_dir, ignore_errors=True)

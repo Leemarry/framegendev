@@ -10,6 +10,7 @@ packages/server/internal/app/docs/
 /services/server/mediago-server*.exe
 /services/server/server.log
 __pycache__/
+.venv/
 *.py[cod]
 
 # local media workspace state
