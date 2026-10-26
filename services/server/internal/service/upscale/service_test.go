@@ -152,6 +152,10 @@ func TestStartStoresResolvedParams(t *testing.T) {
 		if got := request.FormValue("scale"); got != "4" {
 			t.Errorf("scale = %q", got)
 		}
+		// 视频默认档必须真的发给微服务，否则档位选择等于没生效。
+		if got := request.FormValue("mode"); got != "fast" {
+			t.Errorf("mode = %q, want fast", got)
+		}
 		_ = json.NewEncoder(writer).Encode(remoteJob{ID: "remote-1", Status: remoteQueued})
 	})
 	media.assets["asset-src"] = videoAsset()
@@ -174,6 +178,9 @@ func TestStartStoresResolvedParams(t *testing.T) {
 	}
 	if params.Scale != 4 || params.Dtype != "bf16" || params.Model != "flashvsr" || params.LocalRange != 11 {
 		t.Fatalf("params = %+v", params)
+	}
+	if params.Mode != upscaleModeFast {
+		t.Fatalf("params.Mode = %q, want fast", params.Mode)
 	}
 }
 
