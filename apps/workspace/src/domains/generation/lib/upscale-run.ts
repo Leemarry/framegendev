@@ -89,11 +89,11 @@ export function isSettled(job: UpscaleJob): boolean {
  *
  * quality（FlashVSR）：真实 720P 素材 97 帧 3377 秒 ≈ 34.8 秒/帧（§11.1）；
  *   2026-10-26 复测 8 帧 720P→1440P 单块不搬权重 44.7 秒/帧，取后者更保守。
- * fast（逐帧 Real-ESRGAN）：同素材通用模型 9.3 秒/帧、anime 模型 3.5 秒/帧。
- * 4× 按像素量和大图分块估 2.4 倍，宁可把话说重一点。
+ * fast（逐帧 Real-ESRGAN）：端到端实测 2× 9.1 秒/帧、4× 8.7 秒/帧——
+ *   权重本来就是 4×，2× 多一步缩小，所以两档几乎同价。
  */
 const secondsPerFrame: Record<UpscaleVideoMode, { 2: number; 4: number }> = {
-	fast: { 2: 9.3, 4: 22 },
+	fast: { 2: 9.3, 4: 9 },
 	quality: { 2: 44.7, 4: 107 },
 };
 

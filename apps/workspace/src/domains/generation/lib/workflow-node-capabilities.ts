@@ -279,14 +279,16 @@ export const nodeTools = {
 			{ id: "2x", label: "2× 超分", factor: 2 },
 			{ id: "4x", label: "4× 超分", factor: 4 },
 		],
-		// 视频按实测成本分档（720P→1440P，8G 卡）：
-		//   逐帧 Real-ESRGAN 3.5–9.3 秒/帧；FlashVSR 44.7–51.8 秒/帧。
+		// 视频按实测成本分档（720P，8G 卡，含上传与回传的完整链路）：
+		//   逐帧 Real-ESRGAN 2× 9.1 秒/帧、4× 8.7 秒/帧——模型本身是 4×，2× 反而多一步缩小；
+		//   FlashVSR 44.7–51.8 秒/帧。
 		// 默认给快速档；高质量档仍然保留，但要用户明确选，并照实说贵在哪。
-		// 视频 4× 只留快速档：FlashVSR 的 4× 实测跑不完且 interrupt 无效，会一直占显卡。
+		// 4× 只给快速档：逐帧可中断，实测 5120×2880 正常出片；
+		// FlashVSR 的 4× 实测跑不完且 interrupt 无效，会一直占显卡。
 		choicesByKind: {
 			video: [
 				{ id: "fast-2x", label: "2× 快速（逐帧，约 9 秒/帧）", factor: 2, mode: "fast" },
-				{ id: "fast-4x", label: "4× 快速（逐帧，约 22 秒/帧）", factor: 4, mode: "fast" },
+				{ id: "fast-4x", label: "4× 快速（逐帧，约 9 秒/帧）", factor: 4, mode: "fast" },
 				{
 					id: "quality-2x",
 					label: "2× 高质量（FlashVSR，约 45 秒/帧）",
