@@ -437,7 +437,18 @@ data.upscale?: { scale: 2 | 4; dtype?: "fp8" | "bf16"; auto?: boolean }
 `media.ProcessRequest`，长期失败并复用旧缓存，新增路由永远进不了 `openapi.json`
 （`TestDevelopmentDocsRoutes` 因此红）。加 `--parseDependency` 后恢复正常。
 
-尚未验证的部分要写明白：视频 4× 只确认了参数确实进到 FlashVSRNode 并开始跑，
-没有跑完的产物（4060 8G 上 12 帧跑了一小时以上仍未结束），所以「视频 4K」目前仍是**能跑但没有实测完成记录**。
+尚未验证的部分要写明白：视频 4× 实测跑不完，也不可控。
+
+1280×720 只放 2 帧、`scale=4`（输出应为 5120×2880）：42 分钟仍未出结果，GPU 全程 100%，
+`peak_vram_mb` 7606。更糟的是**停不下来**：
+
+- 微服务的 `DELETE /v1/jobs/{id}` 只改自己的状态，不清 ComfyUI 队列（`queue_running` 仍在）；
+- `POST /interrupt` 连续调用 4 次无效，FlashVSR 的 4× 循环不检查中断标志；
+- 最后只能重启 ComfyUI（原样参数）才把显卡放开。
+
+所以这一档不是「慢」而是「跑不完且停不下来」。处置：能力表按输出种类收口
+（`choicesByKind`），视频只给 2×（2560×1440 实测正常），图片保留 2×/4×。
+等换卡或模型支持再放开，届时删掉 `choicesByKind.video` 即可。
+
 
 
