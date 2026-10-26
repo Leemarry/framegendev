@@ -925,8 +925,10 @@ function WorkflowCanvasEditorInner({ workflow, onUpdate }: WorkflowCanvasEditorP
 	);
 	const resumedUpscale = useRef(new Set<string>());
 	// 超分的排队/进度只在内存里：data 是落库的，不该为了转圈状态不停写盘。
+	// startedAt 用于显示「已用 X 分」——微服务的进度在等 ComfyUI 时封顶 0.85，
+	// 只报百分比的话，长视频会一直停在 85% 像是卡死。
 	const [upscaleStatus, setUpscaleStatus] = useState<
-		Record<string, { status: string; progress: number }>
+		Record<string, { status: string; progress: number; startedAt: number }>
 	>({});
 	const upscaleCanceled = useRef(new Set<string>());
 	useEffect(() => {
@@ -991,7 +993,11 @@ function WorkflowCanvasEditorInner({ workflow, onUpdate }: WorkflowCanvasEditorP
 				// 排队和进度只放在内存里：写进 data 会让 2 秒一次的轮询不停触发保存。
 				setUpscaleStatus((previous) => ({
 					...previous,
-					[target.id]: { status: job.status, progress: job.progress },
+					[target.id]: {
+						status: job.status,
+						progress: job.progress,
+						startedAt: previous[target.id]?.startedAt ?? Date.now(),
+					},
 				}));
 			},
 			// 微服务并发为 1，长任务会排很久；用户要能中途放弃，而不是只能干等。

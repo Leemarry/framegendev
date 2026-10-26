@@ -118,6 +118,21 @@ export function formatUpscaleEstimate(estimate: UpscaleEstimate): string {
 	return `约 ${hours} 小时`;
 }
 
+/**
+ * 已经跑了多久。
+ *
+ * 微服务的进度在等 ComfyUI 时封顶 85%，长视频会一直停在同一个百分比；
+ * 到顶之后改报时长，用户才知道它确实在动。
+ */
+export function elapsedLabel(startedAt: number, now = Date.now()): string {
+	const seconds = Math.max(0, Math.round((now - startedAt) / 1000));
+	if (seconds < 60) return `${seconds} 秒`;
+	const minutes = Math.round(seconds / 60);
+	if (minutes < 60) return `${minutes} 分钟`;
+	const hours = Math.round((minutes / 60) * 10) / 10;
+	return `${hours} 小时`;
+}
+
 const delay = (ms: number) => new Promise<void>((resolve) => window.setTimeout(resolve, ms));
 
 function failedJob(cause: unknown, id = ""): UpscaleJob {

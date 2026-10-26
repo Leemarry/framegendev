@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { estimateUpscale, formatUpscaleEstimate, isSettled, runUpscaleJob } from "./upscale-run";
+import {
+	elapsedLabel,
+	estimateUpscale,
+	formatUpscaleEstimate,
+	isSettled,
+	runUpscaleJob,
+} from "./upscale-run";
 
 vi.mock("@/domains/generation/api/upscale", () => ({
 	startUpscale: vi.fn(),
@@ -128,5 +134,21 @@ describe("estimateUpscale", () => {
 	it("超过一小时按小时表达", () => {
 		expect(formatUpscaleEstimate({ frames: 97, minutes: 57 })).toBe("约 57 分钟");
 		expect(formatUpscaleEstimate({ frames: 600, minutes: 120 })).toBe("约 2 小时");
+	});
+});
+
+describe("elapsedLabel", () => {
+	// 微服务的进度在等 ComfyUI 时封顶 85%，长视频只报百分比会显得卡死，
+	// 到顶后改报已用时长；这里固定做时间，避免用例随运行时长漂移。
+	it("按秒、分、小时三档表达已用时长", () => {
+		const start = 1_000_000;
+		expect(elapsedLabel(start, start + 12_000)).toBe("12 秒");
+		expect(elapsedLabel(start, start + 11 * 60_000)).toBe("11 分钟");
+		expect(elapsedLabel(start, start + 150 * 60_000)).toBe("2.5 小时");
+	});
+
+	it("开始时间在未来也不显示负数", () => {
+		const start = 1_000_000;
+		expect(elapsedLabel(start, start - 5_000)).toBe("0 秒");
 	});
 });

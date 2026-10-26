@@ -79,7 +79,11 @@ import { directorPanoramasOf } from "../../lib/director-panorama";
 import { apiResourceURL } from "@/shared/lib/api-base";
 import { cn } from "@/shared/lib/utils";
 import { useToast } from "@/hooks/useToast";
-import { estimateUpscale, formatUpscaleEstimate } from "@/domains/generation/lib/upscale-run";
+import {
+	elapsedLabel,
+	estimateUpscale,
+	formatUpscaleEstimate,
+} from "@/domains/generation/lib/upscale-run";
 import { probeMediaDuration } from "@/domains/generation/lib/workflow-media-probe";
 import { useCanvasCapabilitySettings } from "@/domains/generation/lib/canvas-capability-settings";
 import type { StartUpscaleRequest } from "@/domains/generation/api/upscale";
@@ -134,7 +138,9 @@ export const NodeConfigContext = createContext<{
 	 */
 	upscaleNode?: (sourceId: string, params: StartUpscaleRequest) => void;
 	/** 超分的排队/进度；只在内存里，刷新后由轮询恢复。 */
-	upscaleStatus?: (nodeId: string) => { status: string; progress: number } | undefined;
+	upscaleStatus?: (
+		nodeId: string,
+	) => { status: string; progress: number; startedAt: number } | undefined;
 	/** 取消正在跑的超分。 */
 	cancelUpscale?: (nodeId: string) => void;
 } | null>(null);
@@ -347,9 +353,11 @@ export function WorkflowNodeView({ data, selected }: NodeProps<CanvasNode>) {
 	const upscaleRunText = (current: typeof node) => {
 		const run = upscaleStatus?.(current.id);
 		if (run?.status === "queued") return "排队中…";
-		if (run?.status === "running")
-			return `生成中 ${Math.round(Math.min(1, Math.max(0, run.progress)) * 100)}%`;
-		return "生成中…";
+		if (run?.status !== "running") return "生成中…";
+		// 微服务等 ComfyUI 时进度封顶 85%，只报百分比的话长视频会一直停在 85%。
+		// 到顶之后改报已用时长，比一个不动的数字有用。
+		if (run.progress >= 0.85) return `生成中 · 已用 ${elapsedLabel(run.startedAt)}`;
+		return `生成中 ${Math.round(Math.min(1, Math.max(0, run.progress)) * 100)}%`;
 	};
 	/** 该节点是否带导演台工具（决定内容区能否直接点开全屏）。 */
 	const opensDirector = capabilities.tools.some(
