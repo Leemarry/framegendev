@@ -313,3 +313,23 @@ describe("导演台端口", () => {
 		expect(targets.map((handle) => handle.id)).toEqual(["in"]);
 	});
 });
+
+describe("超分档位", () => {
+	const upscaleChoices = (kind: "image" | "video") =>
+		resolveNodeCapabilities({
+			type: kind === "video" ? "videoNode" : "imageNode",
+			outputKind: kind,
+		})
+			.tools.find((tool) => tool.id === "upscale")
+			?.choices?.map((choice) => choice.factor);
+
+	it("图片两档都可用", () => {
+		expect(upscaleChoices("image")).toEqual([2, 4]);
+	});
+
+	// 视频 4× 在 4060 8G 上实测跑不完（2 帧 42 分钟未出结果），且取消后 interrupt 无效，
+	// 会一直占着显卡。档位收在能力表里，视图不判断节点类型。
+	it("视频只给 2×，避免用户点进一个停不下来的任务", () => {
+		expect(upscaleChoices("video")).toEqual([2]);
+	});
+});

@@ -105,6 +105,15 @@ export interface NodeToolDefinition {
 	 * 视图拿它按节点实际分辨率算出目标尺寸一起显示，避免用户猜。
 	 */
 	choices?: readonly { id: string; label: string; factor?: number }[];
+	/**
+	 * 按输出种类覆盖 `choices`。
+	 *
+	 * 有些档位只对一种媒体成立：图片 4× 实测可用，视频 4× 在 8G 卡上跑不完也停不下来，
+	 * 那就不该摆在视频节点上让用户点。规则写在这里，视图不判断节点类型。
+	 */
+	choicesByKind?: Partial<
+		Record<NodeOutputKind, readonly { id: string; label: string; factor?: number }[]>
+	>;
 }
 
 /**
@@ -266,11 +275,17 @@ export const nodeTools = {
 		group: "inline",
 		side: "left",
 		appliesTo: ["image", "video"],
-		// 两档倍率：视频 4× 在 8G 卡上是 2× 的两倍多耗时，必须让用户自己选。
+		// 图片两档都实测可用：2×→3072×2048、4×→6144×4096（另有一次 1312×1199→5248×4796）。
 		choices: [
 			{ id: "2x", label: "2× 超分", factor: 2 },
 			{ id: "4x", label: "4× 超分", factor: 4 },
 		],
+		// 视频 4× 在本机（4060 8G）实测不可用：1280×720 只放 2 帧，跑 42 分钟仍未出结果，
+		// 而且 FlashVSR 的 4× 循环不响应 ComfyUI 的 interrupt，取消后仍占着显卡。
+		// 与其让用户点下去卡住，不如只给 2×；等换卡或模型支持再放开。
+		choicesByKind: {
+			video: [{ id: "2x", label: "2× 超分（视频目前只支持 2×）", factor: 2 }],
+		},
 	},
 	openDirector: {
 		id: "openDirector",
@@ -786,7 +801,7 @@ export function resolveNodeCapabilities({
 				side: tool.side,
 				enabled:
 					tool.appliesTo.length === 0 || (outputKind ? tool.appliesTo.includes(outputKind) : false),
-				choices: tool.choices,
+				choices: (outputKind ? tool.choicesByKind?.[outputKind] : undefined) ?? tool.choices,
 			};
 		});
 	return {
