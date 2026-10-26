@@ -51,6 +51,28 @@ func (repo *fakeRepo) UpdateUpscaleJob(model domain.UpscaleJobModel) error {
 	return nil
 }
 
+// ListUnfinishedUpscaleJobs 供服务端推进器使用；语义要和 SQL 版一致：
+// 只返回还在等进行中的任务，按创建时间正序。
+func (repo *fakeRepo) ListUnfinishedUpscaleJobs(createdAfter time.Time, limit int) ([]domain.UpscaleJobModel, error) {
+	repo.mu.Lock()
+	defer repo.mu.Unlock()
+	models := make([]domain.UpscaleJobModel, 0, len(repo.jobs))
+	for _, model := range repo.jobs {
+		if model.CreatedAt.Before(createdAfter) {
+			continue
+		}
+		status := domain.UpscaleJobStatus(model.Status)
+		if status != domain.UpscaleJobQueued && status != domain.UpscaleJobRunning {
+			continue
+		}
+		models = append(models, model)
+	}
+	if limit > 0 && len(models) > limit {
+		models = models[:limit]
+	}
+	return models, nil
+}
+
 type fakeMedia struct {
 	assets  map[string]servicemedia.MediaAsset
 	inputs  map[string]string
@@ -110,6 +132,10 @@ func newTestService(t *testing.T, handler http.HandlerFunc) (*Service, *fakeRepo
 
 func videoAsset() servicemedia.MediaAsset {
 	return servicemedia.MediaAsset{ID: "asset-src", Kind: servicemedia.MediaKindVideo, Filename: "clip.mp4", ProjectID: "p1"}
+}
+
+func imageAsset() servicemedia.MediaAsset {
+	return servicemedia.MediaAsset{ID: "asset-src", Kind: servicemedia.MediaKindImage, Filename: "board.png", ProjectID: "p1"}
 }
 
 func TestStartStoresResolvedParams(t *testing.T) {
@@ -204,6 +230,50 @@ func TestGetImportsResultOnce(t *testing.T) {
 	}
 	if again.AssetID != "asset-result" || downloads != 1 {
 		t.Fatalf("result imported twice: downloads=%d job=%+v", downloads, again)
+	}
+}
+
+func TestResumeUnfinishedImportsWithoutClientPolling(t *testing.T) {
+	// 用户点了超分就切走页面：前端不再轮询 Get，任务也得自己跑到终态并入库，
+	// 否则画布节点永远停在「生成中」，微服务算完的图也没人下载。
+	var downloads int
+	service, repo, media := newTestService(t, func(writer http.ResponseWriter, request *http.Request) {
+		switch {
+		case request.URL.Path == "/v1/jobs":
+			_ = json.NewEncoder(writer).Encode(remoteJob{ID: "remote-1", Status: remoteQueued})
+		case strings.HasSuffix(request.URL.Path, "/result"):
+			downloads++
+			writer.Header().Set("Content-Type", "image/png")
+			_, _ = writer.Write([]byte("upscaled-bytes"))
+		default:
+			_ = json.NewEncoder(writer).Encode(remoteJob{ID: "remote-1", Status: remoteDone, Progress: 1, Width: 6144, Height: 4096})
+		}
+	})
+	media.assets["asset-src"] = imageAsset()
+	media.inputs["asset-src"] = writeTempFile(t, "board")
+
+	if _, err := service.Start(context.Background(), "p1", "asset-src", StartRequest{Scale: 4}); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	if done := service.ResumeUnfinished(context.Background(), 5); done != 1 {
+		t.Fatalf("ResumeUnfinished advanced %d jobs, want 1", done)
+	}
+	record, err := repo.GetUpscaleJob("p1", "job-1")
+	if err != nil {
+		t.Fatalf("GetUpscaleJob: %v", err)
+	}
+	if record.Status != string(domain.UpscaleJobSucceeded) || record.ResultAssetID != "asset-result" {
+		t.Fatalf("record = %+v", record)
+	}
+	if record.Width != 6144 || record.Height != 4096 {
+		t.Fatalf("size = %dx%d", record.Width, record.Height)
+	}
+	if downloads != 1 {
+		t.Fatalf("downloads = %d, want 1", downloads)
+	}
+	// 已经终态的任务不该被反复推进（否则会重复下载入库）。
+	if done := service.ResumeUnfinished(context.Background(), 5); done != 0 {
+		t.Fatalf("ResumeUnfinished re-ran settled job: %d", done)
 	}
 }
 

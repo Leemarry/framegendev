@@ -924,6 +924,11 @@ function WorkflowCanvasEditorInner({ workflow, onUpdate }: WorkflowCanvasEditorP
 		[workflow.projectId],
 	);
 	const resumedUpscale = useRef(new Set<string>());
+	// 超分的排队/进度只在内存里：data 是落库的，不该为了转圈状态不停写盘。
+	const [upscaleStatus, setUpscaleStatus] = useState<
+		Record<string, { status: string; progress: number }>
+	>({});
+	const upscaleCanceled = useRef(new Set<string>());
 	useEffect(() => {
 		for (const node of graphRef.current.nodes) {
 			const jobId = node.data.upscaleJobId;
@@ -983,9 +988,26 @@ function WorkflowCanvasEditorInner({ workflow, onUpdate }: WorkflowCanvasEditorP
 				if (job.id && current && current.data.upscaleJobId !== job.id) {
 					updateNodeData(target.id, { upscaleJobId: job.id });
 				}
+				// 排队和进度只放在内存里：写进 data 会让 2 秒一次的轮询不停触发保存。
+				setUpscaleStatus((previous) => ({
+					...previous,
+					[target.id]: { status: job.status, progress: job.progress },
+				}));
 			},
+			// 微服务并发为 1，长任务会排很久；用户要能中途放弃，而不是只能干等。
+			shouldCancel: () => upscaleCanceled.current.has(target.id),
+		});
+		upscaleCanceled.current.delete(target.id);
+		setUpscaleStatus((previous) => {
+			const next = { ...previous };
+			delete next[target.id];
+			return next;
 		});
 		settleUpscale(target.id, result);
+	};
+	/** 取消一次正在跑的超分：轮询看到信号就去停服务端任务。 */
+	const cancelUpscaleNode = (nodeId: string) => {
+		upscaleCanceled.current.add(nodeId);
 	};
 	const uploadFiles = async (files: File[], position: { x: number; y: number }) => {
 		setUploading(true);
@@ -1143,6 +1165,8 @@ function WorkflowCanvasEditorInner({ workflow, onUpdate }: WorkflowCanvasEditorP
 				},
 				insertAssets,
 				upscaleNode,
+				upscaleStatus: (nodeId) => upscaleStatus[nodeId],
+				cancelUpscale: cancelUpscaleNode,
 				pickMedia: (id) => {
 					const node = nodes.find((item) => item.id === id);
 					if (node)

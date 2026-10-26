@@ -133,6 +133,10 @@ export const NodeConfigContext = createContext<{
 	 * 参数来自节点自己的 `data.upscale`，缺省 2×。
 	 */
 	upscaleNode?: (sourceId: string, params: StartUpscaleRequest) => void;
+	/** 超分的排队/进度；只在内存里，刷新后由轮询恢复。 */
+	upscaleStatus?: (nodeId: string) => { status: string; progress: number } | undefined;
+	/** 取消正在跑的超分。 */
+	cancelUpscale?: (nodeId: string) => void;
 } | null>(null);
 /** 节点显示名：优先用户自定义标签，其次能力表。 */
 export const nodeLabel = (node: WorkflowNode) =>
@@ -200,6 +204,8 @@ export function WorkflowNodeView({ data, selected }: NodeProps<CanvasNode>) {
 		addImageTool,
 		insertAssets,
 		upscaleNode,
+		upscaleStatus,
+		cancelUpscale,
 		saveToLibrary,
 	} = useContext(NodeConfigContext)!;
 	const toast = useToast();
@@ -333,6 +339,17 @@ export function WorkflowNodeView({ data, selected }: NodeProps<CanvasNode>) {
 			}
 		}
 		upscaleNode?.(node.id, params);
+	};
+	/**
+	 * 「生成中」这句要说人话：微服务并发为 1，排队和跑起来是两件事，
+	 * 只写「生成中…」会让人以为卡住了。
+	 */
+	const upscaleRunText = (current: typeof node) => {
+		const run = upscaleStatus?.(current.id);
+		if (run?.status === "queued") return "排队中…";
+		if (run?.status === "running")
+			return `生成中 ${Math.round(Math.min(1, Math.max(0, run.progress)) * 100)}%`;
+		return "生成中…";
 	};
 	/** 该节点是否带导演台工具（决定内容区能否直接点开全屏）。 */
 	const opensDirector = capabilities.tools.some(
@@ -977,8 +994,17 @@ export function WorkflowNodeView({ data, selected }: NodeProps<CanvasNode>) {
 					</div>
 				)}
 				{node.data.status === "generating" && (
-					<p role="status" className="text-sm text-primary">
-						生成中…
+					<p role="status" className="flex items-center gap-2 text-sm text-primary">
+						{upscaleRunText(node)}
+						{cancelUpscale && upscaleStatus?.(node.id) ? (
+							<button
+								type="button"
+								className="nodrag nopan text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground"
+								onClick={() => cancelUpscale(node.id)}
+							>
+								取消
+							</button>
+						) : null}
 					</p>
 				)}
 				{node.data.error && (

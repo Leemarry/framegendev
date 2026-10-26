@@ -25,6 +25,23 @@ import (
 
 var errAgentRuntimeConfigInspectionUnsupported = errors.New("agent runner does not support runtime config inspection")
 
+// UpscaleSettings carries the local upscale microservice configuration into the app.
+//
+// Address and model defaults live in server.yaml; nodes only persist per-run
+// parameters such as scale and dtype.
+type UpscaleSettings struct {
+	Enabled        bool
+	BaseURL        string
+	Provider       string
+	VideoModel     string
+	ImageModel     string
+	Dtype          string
+	Scale          int
+	LocalRange     int
+	RequestTimeout time.Duration
+	JobTimeout     time.Duration
+}
+
 // Config controls local server persistence and runtime behavior.
 type Config struct {
 	Host                       string
@@ -59,6 +76,7 @@ type Config struct {
 	AgentRunTimeout            time.Duration
 	PromptMaxSectionChars      int
 	PromptDelivery             string
+	Upscale                    UpscaleSettings
 	DisableGenerationWorker    bool
 	GenerationWorkerInterval   time.Duration
 	GenerationWorkerLimit      int
@@ -100,6 +118,8 @@ func NewHandlerWithConfig(staticFS fs.FS, config Config) http.Handler {
 	if !config.DisableWorkspaceWatcher {
 		api.startWorkspaceFileWatcher(config)
 	}
+	// 超分任务由服务端自己推进：前端刷新或关页面时任务也能跑到终态并入库。
+	api.startUpscaleWorker()
 	mcpHandler := httphandlers.NewMCP(api.agentBridgeToken, func(_ *http.Request) *mcp.Server {
 		server, _, err := appmcp.NewExternalServerWithSkillRegistry(api.workspaceState.Dir(), "http", api.events, api.skillRegistry)
 		if err != nil {
@@ -163,6 +183,7 @@ func NewHandlerWithConfig(staticFS fs.FS, config Config) http.Handler {
 	capabilityHandler := httphandlers.NewCapabilities(api.capability)
 	billingHandler := httphandlers.NewBilling(api.billing)
 	mediaHandler := httphandlers.NewMediaAssets(api.mediaAssets)
+	upscaleHandler := httphandlers.NewUpscale(api.upscale)
 	projectAssetHandler := httphandlers.NewProjectAssets(api.projectAssets)
 	backendsHandler := httphandlers.NewAgentBackends(api.backendService)
 	projectHandler := httphandlers.NewProjects(api.workspaceState, randomID)
@@ -175,7 +196,7 @@ func NewHandlerWithConfig(staticFS fs.FS, config Config) http.Handler {
 	promptPackHandler := httphandlers.NewPromptPacks(api.promptPack)
 	promptTemplateHandler := httphandlers.NewPromptTemplates(api.promptTemplates)
 	promptLibraryHandler := httphandlers.NewPromptLibrary(api.promptLibrary)
-	skillHandler := httphandlers.NewSkills(api.skillRegistry)
+	skillHandler := httphandlers.NewSkillsWithPacks(api.skillRegistry, api.promptPack)
 	codexSkillHandler := httphandlers.NewCodexSkills(api.codexSkills)
 	approvalHandler := httphandlers.NewDocumentToolApprovals(api.workspaceState, repository.IsRecordNotFound)
 	selectionHandler := httphandlers.NewAgentSelections(api.selection, repository.IsRecordNotFound)
@@ -235,6 +256,7 @@ func NewHandlerWithConfig(staticFS fs.FS, config Config) http.Handler {
 		Billing:               billingHandler,
 		Storage:               httphandlers.NewStorage(api.workspaceState),
 		MediaAssets:           mediaHandler,
+		Upscale:               upscaleHandler,
 		Browser:               browserHandler,
 		ProjectAssets:         projectAssetHandler,
 		AgentBackends:         backendsHandler,

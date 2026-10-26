@@ -3,6 +3,7 @@ package repository
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/mediago-dev/mediago-drama/services/server/internal/domain"
 	"gorm.io/gorm"
@@ -40,6 +41,27 @@ func (repo *UpscaleJobRepository) GetUpscaleJob(projectID, id string) (domain.Up
 		return domain.UpscaleJobModel{}, fmt.Errorf("getting upscale job: %w", err)
 	}
 	return model, nil
+}
+
+// ListUnfinishedUpscaleJobs returns jobs still waiting on the microservice.
+//
+// 任务推进不能只靠前端轮询：用户刷新页面、关掉标签后前端就没人调 Get，
+// 微服务算完的结果会一直悬着不入库。服务端推进器靠这份清单把活干完。
+func (repo *UpscaleJobRepository) ListUnfinishedUpscaleJobs(createdAfter time.Time, limit int) ([]domain.UpscaleJobModel, error) {
+	var models []domain.UpscaleJobModel
+	err := repo.db.
+		Where("status IN ?", []string{
+			string(domain.UpscaleJobQueued),
+			string(domain.UpscaleJobRunning),
+		}).
+		Where("created_at > ?", createdAfter).
+		Order("created_at asc").
+		Limit(limit).
+		Find(&models).Error
+	if err != nil {
+		return nil, fmt.Errorf("listing unfinished upscale jobs: %w", err)
+	}
+	return models, nil
 }
 
 // UpdateUpscaleJob writes the mutable columns of a job record.

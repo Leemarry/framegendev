@@ -64,6 +64,8 @@ type JobRepository interface {
 	CreateUpscaleJob(model domain.UpscaleJobModel) error
 	GetUpscaleJob(projectID, id string) (domain.UpscaleJobModel, error)
 	UpdateUpscaleJob(model domain.UpscaleJobModel) error
+	// ListUnfinishedUpscaleJobs 供服务端推进器使用：前端不在时也要把任务跑完。
+	ListUnfinishedUpscaleJobs(createdAfter time.Time, limit int) ([]domain.UpscaleJobModel, error)
 }
 
 // StartRequest 是画布发起超分时的参数；地址与模型只从服务端配置取。
@@ -303,6 +305,28 @@ func (service *Service) Cancel(ctx context.Context, projectID, jobID string) (Jo
 		return Job{}, err
 	}
 	return Job{ID: record.ID, Status: record.Status}, nil
+}
+
+// ResumeUnfinished 把还在等微服务的任务往前推一轮。
+//
+// 任务推进原来只发生在前端轮询 Get 的时候：用户刷新或关掉页面，就没人调 Get，
+// 微服务算完的图也不会被下载入库，节点永远停在「生成中」。
+// 这里由服务端自己按周期推进，前端在不在都能收敛。
+//
+// 返回本轮推进成功的任务数；单个任务失败只记日志式的忽略，不影响其他任务。
+func (service *Service) ResumeUnfinished(ctx context.Context, limit int) int {
+	jobs, err := service.repo.ListUnfinishedUpscaleJobs(service.now().Add(-service.config.JobTimeout), limit)
+	if err != nil {
+		return 0
+	}
+	done := 0
+	for _, job := range jobs {
+		// Get 内部会做串行化、超时判定与结果入库，推进路径只此一条。
+		if _, err := service.Get(ctx, job.ProjectID, job.ID); err == nil {
+			done++
+		}
+	}
+	return done
 }
 
 // resolveParams 用服务端配置补齐并校验参数，避免前端把任意模型名透传给微服务。
