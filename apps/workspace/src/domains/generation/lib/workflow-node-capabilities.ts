@@ -67,6 +67,7 @@ export type ToolIconName =
 	| "music"
 	| "layers"
 	| "gauge"
+	| "upscale"
 	| "director";
 
 /** 节点工具栏上的一个动作。实现一次，可被多个节点按 id 共用。 */
@@ -96,6 +97,14 @@ export interface NodeToolDefinition {
 	 * 用户能看到「这个节点能做什么」，而不是对着空工具栏猜。
 	 */
 	appliesTo: readonly NodeOutputKind[];
+	/**
+	 * 需要先选一档参数再执行时列在这里，视图会把它渲染成下拉。
+	 *
+	 * 声明式的好处是视图不必知道具体是哪个工具：有 `choices` 就出下拉，
+	 * 没有就照常一键执行。`factor` 是「倍数」类参数（超分 2×/4×），
+	 * 视图拿它按节点实际分辨率算出目标尺寸一起显示，避免用户猜。
+	 */
+	choices?: readonly { id: string; label: string; factor?: number }[];
 }
 
 /**
@@ -249,6 +258,20 @@ export const nodeTools = {
 		side: "left",
 		appliesTo: ["audio"],
 	},
+	// 超分是后置增强：图片走单帧模型，视频走时序模型，避免逐帧放大导致闪烁。
+	upscale: {
+		id: "upscale",
+		label: "超分",
+		icon: "upscale",
+		group: "inline",
+		side: "left",
+		appliesTo: ["image", "video"],
+		// 两档倍率：视频 4× 在 8G 卡上是 2× 的两倍多耗时，必须让用户自己选。
+		choices: [
+			{ id: "2x", label: "2× 超分", factor: 2 },
+			{ id: "4x", label: "4× 超分", factor: 4 },
+		],
+	},
 	openDirector: {
 		id: "openDirector",
 		label: "打开导演台",
@@ -358,7 +381,17 @@ export const nodeCapabilities: Record<string, NodeCapability> = {
 		],
 		dropMedia: true,
 		// 顺序照官方 imageNode 的 topActions：全景图 → 局部重绘 → 打光 → 多角度 → 宫格切分 → 替换图片，标记在右侧。
-		tools: ["panorama", "panoramaImage", "inpaint", "lighting", "angle", "grid", "crop", "mark"],
+		tools: [
+			"panorama",
+			"panoramaImage",
+			"inpaint",
+			"lighting",
+			"angle",
+			"grid",
+			"crop",
+			"upscale",
+			"mark",
+		],
 		common: { replace: true },
 	},
 	videoNode: {
@@ -374,7 +407,15 @@ export const nodeCapabilities: Record<string, NodeCapability> = {
 		dropMedia: true,
 		framePicker: true,
 		toolMenuLabel: "截帧",
-		tools: ["extractAudio", "separate", "trim", "captureCurrent", "captureFirst", "captureLast"],
+		tools: [
+			"extractAudio",
+			"separate",
+			"trim",
+			"upscale",
+			"captureCurrent",
+			"captureFirst",
+			"captureLast",
+		],
 		common: { replace: true },
 	},
 	audioNode: {
@@ -421,6 +462,7 @@ export const nodeCapabilities: Record<string, NodeCapability> = {
 			"grid",
 			"history",
 			"crop",
+			"upscale",
 			"mark",
 		],
 		common: { replace: true },
@@ -460,6 +502,7 @@ export const nodeCapabilities: Record<string, NodeCapability> = {
 			"separate",
 			"trim",
 			"history",
+			"upscale",
 			"captureCurrent",
 			"captureFirst",
 			"captureLast",
@@ -650,6 +693,38 @@ export function isGenerationNodeType(type: string): boolean {
 	return Boolean(getNodeCapability(type).settingsKind);
 }
 
+/** 设置页里一个可开关的画布能力。 */
+export interface ManageableNodeTool {
+	id: NodeToolId;
+	label: string;
+	icon: ToolIconName;
+	/** 该工具需要节点具备哪种输出；空表示不挑媒体种类。 */
+	appliesTo: readonly NodeOutputKind[];
+}
+
+/**
+ * 「画布节点」设置页里可以逐个开关的能力清单。
+ *
+ * 从注册表派生，不手抄：新增工具自动出现，删掉工具自动消失。
+ * 平台默认节点（文本/图片/视频/音频/各类生成/导演台）本身不在这里——
+ * 它们是画布的基础，禁掉只会让用户丢掉入口却不减少任何东西。
+ */
+export function listManageableNodeTools(): ManageableNodeTool[] {
+	const used = new Set<string>();
+	for (const capability of Object.values(nodeCapabilities)) {
+		if (capability.legacy) continue;
+		for (const id of capability.tools) used.add(id);
+	}
+	return (Object.values(nodeTools) as NodeToolDefinition[])
+		.filter((tool) => used.has(tool.id))
+		.map((tool) => ({
+			id: tool.id as NodeToolId,
+			label: tool.label,
+			icon: tool.icon,
+			appliesTo: tool.appliesTo,
+		}));
+}
+
 /** 一个工具在当前节点上的可用状态。 */
 export interface ResolvedNodeTool {
 	id: NodeToolId;
@@ -662,6 +737,8 @@ export interface ResolvedNodeTool {
 	side: NodeToolDefinition["side"];
 	/** 节点当前有该工具需要的输出；无输出的节点仍显示按钮，但这里是 false。 */
 	enabled: boolean;
+	/** 需要先选一档参数的工具带出它的选项；视图据此渲染下拉。 */
+	choices?: readonly { id: string; label: string; factor?: number }[];
 }
 
 /** 解析后的节点能力：通用动作 + 该节点的全部工具。 */
@@ -683,15 +760,22 @@ export interface ResolvedNodeCapability {
 export function resolveNodeCapabilities({
 	type,
 	outputKind,
+	disabledTools,
 }: {
 	type: string;
 	outputKind?: NodeOutputKind;
+	/**
+	 * 用户在「画布节点」设置里关掉的能力标识。
+	 * 只让工具不再出现，不碰节点已有的数据与输出。
+	 */
+	disabledTools?: readonly string[];
 }): ResolvedNodeCapability {
 	const capability = getNodeCapability(type);
 	// 摆放顺序沿用节点自己在 `tools` 里的声明（已按官方 topActions 排序），这里不再重排；
 	// 视图只按 `group` 决定「平铺」还是「收进下拉」。
 	const tools = capability.tools
 		.filter((id) => id in nodeTools)
+		.filter((id) => !disabledTools?.includes(id))
 		.map((id) => {
 			const tool: NodeToolDefinition = nodeTools[id];
 			return {
@@ -702,6 +786,7 @@ export function resolveNodeCapabilities({
 				side: tool.side,
 				enabled:
 					tool.appliesTo.length === 0 || (outputKind ? tool.appliesTo.includes(outputKind) : false),
+				choices: tool.choices,
 			};
 		});
 	return {

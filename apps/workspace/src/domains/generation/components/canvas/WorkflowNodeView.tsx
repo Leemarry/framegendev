@@ -8,6 +8,7 @@ import {
 	useMemo,
 	useRef,
 	useState,
+	type FormEvent,
 } from "react";
 import { MarkdownHybridEditor as TextEditor } from "@/domains/documents/components/MarkdownHybridEditor";
 import {
@@ -19,13 +20,28 @@ import {
 	type Node,
 	type NodeProps,
 } from "@xyflow/react";
-import { Copy, Download, Maximize, Replace, X, FolderPlus, RefreshCw, Pencil } from "lucide-react";
+import {
+	Copy,
+	Download,
+	Maximize,
+	Pencil,
+	Plus,
+	Replace,
+	FolderPlus,
+	RefreshCw,
+	Sparkles,
+	X,
+} from "lucide-react";
 import { CanvasLoadingVeil } from "./CanvasLoadingVeil";
 import { useStableImageURL } from "@/hooks/useStableImageURL";
 import { CanvasAudioPlayer } from "./CanvasAudioPlayer";
 import { CanvasVideoPlayer } from "./CanvasVideoPlayer";
 import { WorkflowNodePromptPanel } from "./WorkflowNodePromptPanel";
 import { PromptEditor } from "../PromptEditor";
+import {
+	GenerationComposerPanel,
+	generationComposerPromptInputClassName,
+} from "../GenerationComposerPanel";
 import { WorkflowVideoFramePicker } from "./WorkflowVideoFramePicker";
 import { resolveWorkflowOutput } from "../../lib/workflow-node-output";
 import { workflowCandidateRun } from "../../lib/workflow-node-candidates";
@@ -63,6 +79,10 @@ import { directorPanoramasOf } from "../../lib/director-panorama";
 import { apiResourceURL } from "@/shared/lib/api-base";
 import { cn } from "@/shared/lib/utils";
 import { useToast } from "@/hooks/useToast";
+import { estimateUpscale, formatUpscaleEstimate } from "@/domains/generation/lib/upscale-run";
+import { probeMediaDuration } from "@/domains/generation/lib/workflow-media-probe";
+import { useCanvasCapabilitySettings } from "@/domains/generation/lib/canvas-capability-settings";
+import type { StartUpscaleRequest } from "@/domains/generation/api/upscale";
 
 const WorkflowDirectorStage = lazy(() =>
 	import("./WorkflowDirectorStage").then((module) => ({ default: module.WorkflowDirectorStage })),
@@ -108,6 +128,11 @@ export const NodeConfigContext = createContext<{
 	) => void;
 	/** Opens Toonflow's 「保存到素材库」 dialog for this node's outputs. */
 	saveToLibrary?: (id: string) => void;
+	/**
+	 * 超分：在源节点右侧派生一个素材节点并开始跑。
+	 * 参数来自节点自己的 `data.upscale`，缺省 2×。
+	 */
+	upscaleNode?: (sourceId: string, params: StartUpscaleRequest) => void;
 } | null>(null);
 /** 节点显示名：优先用户自定义标签，其次能力表。 */
 export const nodeLabel = (node: WorkflowNode) =>
@@ -174,6 +199,7 @@ export function WorkflowNodeView({ data, selected }: NodeProps<CanvasNode>) {
 		projectId,
 		addImageTool,
 		insertAssets,
+		upscaleNode,
 		saveToLibrary,
 	} = useContext(NodeConfigContext)!;
 	const toast = useToast();
@@ -184,6 +210,8 @@ export function WorkflowNodeView({ data, selected }: NodeProps<CanvasNode>) {
 	const [mediaTool, setMediaTool] = useState<MediaTool | null>(null);
 	const [audioEditing, setAudioEditing] = useState(false);
 	const [directorOpen, setDirectorOpen] = useState(false);
+	const [directorAssistantDraft, setDirectorAssistantDraft] = useState("");
+	const [directorAssistantPrompt, setDirectorAssistantPrompt] = useState<string>();
 	const [imageTool, setImageTool] = useState<WorkflowImageTool | null>(null);
 	const [panoramaOpen, setPanoramaOpen] = useState(false);
 	const [avAction, setAVAction] = useState<AVAction | null>(null);
@@ -284,11 +312,41 @@ export function WorkflowNodeView({ data, selected }: NodeProps<CanvasNode>) {
 	const sources = node.data.handles.filter((handle) => handle.type === "source");
 	// 一张能力表驱动所有节点类型的工具栏：新节点只需加一行能力声明。
 	const outputKind = nodeOutputKindOfDataType(output?.dataType);
-	const capabilities = resolveNodeCapabilities({ type: node.type, outputKind });
+	// 设置页关掉的能力在这里生效：只是让按钮不再出现，节点数据一行都不动。
+	const disabledTools = useCanvasCapabilitySettings((state) => state.disabled);
+	const capabilities = resolveNodeCapabilities({ type: node.type, outputKind, disabledTools });
+	/**
+	 * 点「超分」：直接在右侧派生一个素材节点开始跑。
+	 *
+	 * 视频按实测成本先给一句预估（8G 卡 2× 约 35 秒/帧），长片段再确认一次，
+	 * 免得一次误点排出一小时的队。图片几乎是秒级，不问直接跑。
+	 */
+	const startUpscale = async (scale: 2 | 4) => {
+		const params: StartUpscaleRequest = { scale, dtype: node.data.upscale?.dtype };
+		if (outputKind === "video" && mediaURL) {
+			const estimate = estimateUpscale(await probeMediaDuration(mediaURL), scale);
+			if (estimate && estimate.minutes >= 5) {
+				const go = window.confirm(
+					`这条视频约 ${estimate.frames} 帧，${scale}× 超分预计${formatUpscaleEstimate(estimate)}。继续？`,
+				);
+				if (!go) return;
+			}
+		}
+		upscaleNode?.(node.id, params);
+	};
 	/** 该节点是否带导演台工具（决定内容区能否直接点开全屏）。 */
 	const opensDirector = capabilities.tools.some(
 		(tool) => tool.id === "openDirector" && tool.enabled,
 	);
+	const submitDirectorAssistant = (event: FormEvent<HTMLFormElement>) => {
+		event.preventDefault();
+		event.stopPropagation();
+		const prompt = directorAssistantDraft.trim();
+		if (!prompt) return;
+		setDirectorAssistantPrompt(prompt);
+		setDirectorAssistantDraft("");
+		setDirectorOpen(true);
+	};
 	/**
 	 * 预热导演台。
 	 *
@@ -351,7 +409,7 @@ export function WorkflowNodeView({ data, selected }: NodeProps<CanvasNode>) {
 			}),
 	});
 	/** 工具 id -> 打开的面板或立即执行的动作。 */
-	const runTool = (tool: NodeToolId) => {
+	const runTool = (tool: NodeToolId, choice?: string) => {
 		switch (tool) {
 			case "editText":
 				setPreview(true);
@@ -384,6 +442,9 @@ export function WorkflowNodeView({ data, selected }: NodeProps<CanvasNode>) {
 			case "separate":
 			case "speed":
 				setAVAction(tool);
+				return;
+			case "upscale":
+				void startUpscale(choice === "4x" ? 4 : 2);
 				return;
 			case "captureFirst":
 				void captureFrame("first");
@@ -624,6 +685,40 @@ export function WorkflowNodeView({ data, selected }: NodeProps<CanvasNode>) {
 						{/* 顺序完全照能力表声明（等于官方 topActions 顺序）：官方每个动作都是「图标 + 文字」。 */}
 						{sourceTools.map((tool) => {
 							const ToolIcon = toolIconComponents[tool.icon];
+							// 需要选参数的工具（超分 2×/4×）出一级下拉，选项里直接带目标尺寸。
+							if (tool.choices?.length) {
+								return (
+									<DropdownMenu key={tool.id}>
+										<DropdownMenuTrigger asChild>
+											<Button
+												size="sm"
+												variant="ghost"
+												title={tool.label}
+												disabled={busy || !tool.enabled}
+											>
+												<ToolIcon className="size-4" />
+												{tool.label}
+											</Button>
+										</DropdownMenuTrigger>
+										<DropdownMenuContent align="start">
+											{tool.choices.map((choice) => (
+												<DropdownMenuItem
+													key={choice.id}
+													onSelect={() => runTool(tool.id, choice.id)}
+												>
+													<span>{choice.label}</span>
+													{choice.factor && currentMediaSize ? (
+														<span className="ml-2 text-xs text-muted-foreground">
+															{currentMediaSize.width * choice.factor}×
+															{currentMediaSize.height * choice.factor}
+														</span>
+													) : null}
+												</DropdownMenuItem>
+											))}
+										</DropdownMenuContent>
+									</DropdownMenu>
+								);
+							}
 							return (
 								<Button
 									key={tool.id}
@@ -832,7 +927,7 @@ export function WorkflowNodeView({ data, selected }: NodeProps<CanvasNode>) {
 					<div
 						className={
 							opensDirector
-								? "nodrag nopan flex min-h-36 cursor-pointer flex-col items-center justify-center gap-2 text-muted-foreground hover:bg-muted/40"
+								? "director-node-empty nodrag nopan flex min-h-36 cursor-pointer flex-col items-center justify-center gap-2 text-muted-foreground hover:bg-muted/40"
 								: "flex min-h-36 flex-col items-center justify-center gap-2 text-muted-foreground"
 						}
 						// 有导演台的节点：点内容直接全屏打开，工具栏按钮保留给习惯找按钮的人。
@@ -851,6 +946,14 @@ export function WorkflowNodeView({ data, selected }: NodeProps<CanvasNode>) {
 						}
 					>
 						<Icon className="size-12 stroke-1" aria-hidden="true" />
+						{opensDirector ? (
+							<div className="max-w-[260px] text-center">
+								<strong className="block text-sm font-medium text-foreground">3D 导演台</strong>
+								<span className="mt-1 block text-xs leading-5 text-muted-foreground">
+									搭建角色、机位和镜头动画；截图或视频会回到画布成为新节点。
+								</span>
+							</div>
+						) : null}
 						{canDropMedia && (
 							<Button
 								size="sm"
@@ -942,6 +1045,50 @@ export function WorkflowNodeView({ data, selected }: NodeProps<CanvasNode>) {
 					);
 				})}
 			</div>
+			{opensDirector ? (
+				<form
+					className="director-node-assistant-panel nodrag nopan absolute left-1/2 top-full z-20 mt-3 w-[660px] max-w-[80vw] -translate-x-1/2"
+					onSubmit={submitDirectorAssistant}
+					onClick={(event) => event.stopPropagation()}
+					onPointerDown={(event) => event.stopPropagation()}
+				>
+					<GenerationComposerPanel
+						cardClassName="shadow-md"
+						canSubmit={Boolean(directorAssistantDraft.trim())}
+						isSubmitting={false}
+						promptInput={
+							<PromptEditor
+								value={directorAssistantDraft}
+								onChange={setDirectorAssistantDraft}
+								placeholder="描述想要搭建的场景，支持通过参考图创建"
+								className={generationComposerPromptInputClassName}
+							/>
+						}
+						leftControls={
+							<div className="flex h-[var(--generation-control-height)] items-center gap-1.5 rounded-[var(--generation-control-radius)] bg-muted px-[var(--generation-control-padding-x)] text-2xs font-semibold text-foreground">
+								<Sparkles className="size-3.5 text-primary" aria-hidden="true" />
+								<span>AI 场景助手</span>
+							</div>
+						}
+						rightControls={
+							<Button
+								type="button"
+								variant="ghost"
+								size="sm"
+								aria-label="打开导演台添加参考图"
+								title="打开导演台添加参考图"
+								onClick={() => setDirectorOpen(true)}
+								className="h-[var(--generation-control-height)] gap-1 rounded-[var(--generation-control-radius)] px-2 text-2xs text-muted-foreground"
+							>
+								<Plus className="size-3.5" aria-hidden="true" />
+								<span>参考图</span>
+							</Button>
+						}
+						submitLabel="AI搭建"
+						submitTone="image"
+					/>
+				</form>
+			) : null}
 			{selected && !multiSelected && !selecting && capability.expandedPanel && settingsKind && (
 				<WorkflowNodePromptPanel
 					node={node}
@@ -964,10 +1111,14 @@ export function WorkflowNodeView({ data, selected }: NodeProps<CanvasNode>) {
 					<WorkflowDirectorStage
 						node={node}
 						projectId={projectId}
+						assistantPrompt={directorAssistantPrompt}
 						panoramas={directorPanoramas}
 						onRemovePanorama={(edgeId) => disconnect(edgeId)}
 						onConfigChange={(config) => update(node.id, { config })}
-						onClose={() => setDirectorOpen(false)}
+						onClose={() => {
+							setDirectorOpen(false);
+							setDirectorAssistantPrompt(undefined);
+						}}
 						onAssets={(assets) => {
 							// 出边：截图/视频落成画布节点，并从导演台对应端口自动连线。
 							insertAssets(assets, workflowSpinoffPosition(node, graph.nodes), {

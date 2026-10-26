@@ -24,6 +24,14 @@ import {
 } from "../../api/generation";
 import { workflowNodeRequest, workflowNodeResult } from "../../lib/workflow-node-generation";
 import { finishWorkflowImageTool } from "../../lib/workflow-image-tools";
+import { pollUpscaleJob, runUpscaleJob } from "../../lib/upscale-run";
+import {
+	planUpscaleNode,
+	settleUpscaleNode,
+	upscaleSpawnMessage,
+} from "../../lib/workflow-upscale-node";
+import { useCanvasCapabilitySettings } from "../../lib/canvas-capability-settings";
+import type { StartUpscaleRequest, UpscaleJob } from "../../api/upscale";
 import { MaterialLibraryImportDialog } from "../MaterialLibraryImportDialog";
 import { NodeConfigContext, WorkflowNodeView, type CanvasNode } from "./WorkflowNodeView";
 import {
@@ -889,6 +897,96 @@ function WorkflowCanvasEditorInner({ workflow, onUpdate }: WorkflowCanvasEditorP
 		}
 		return inserted;
 	};
+	/**
+	 * 把一次超分结果写回派生节点。
+	 *
+	 * 成功才填输出与候选；失败、取消只改状态并保留节点，让用户能看见原因再重试。
+	 */
+	const settleUpscale = (nodeId: string, result: UpscaleJob) => {
+		const { graph, saved } = settleUpscaleNode(graphRef.current, nodeId, result);
+		applyGraph(graph, "超分结果");
+		if (saved) {
+			toast.success("超分完成", { description: result.asset?.filename });
+			void media.mutate();
+			return;
+		}
+		if (result.status === "failed") {
+			toast.error("超分失败", { description: result.error ?? undefined });
+		}
+	};
+	/** 刷新后接着等：任务在服务端还在跑，界面不该假装它没发生。 */
+	const resumeUpscale = useCallback(
+		async (nodeId: string, jobId: string) => {
+			settleUpscale(nodeId, await pollUpscaleJob(workflow.projectId, jobId));
+		},
+		// settleUpscale 每次渲染重建，但 effect 用 ref 去重，重复触发是空转。
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+		[workflow.projectId],
+	);
+	const resumedUpscale = useRef(new Set<string>());
+	useEffect(() => {
+		for (const node of graphRef.current.nodes) {
+			const jobId = node.data.upscaleJobId;
+			if (!jobId || node.data.status !== "generating") continue;
+			if (resumedUpscale.current.has(jobId)) continue;
+			resumedUpscale.current.add(jobId);
+			void resumeUpscale(node.id, jobId);
+		}
+	}, [nodes, resumeUpscale]);
+	// 画布一出现就把「哪些能力被关掉」取回来，否则工具栏会先闪一下再消失。
+	useEffect(() => {
+		void useCanvasCapabilitySettings.getState().hydrate();
+	}, []);
+	/**
+	 * 超分：在源节点右侧派生一个素材节点，并立刻跑起来。
+	 *
+	 * 派生的是普通 `imageNode` / `videoNode`，不是新节点类型——所以它天然能连下游、
+	 * 能被逐步运行当素材用、能保存到素材库，和「图片生成视频」的产物一致。
+	 * 过程状态走 `data.status`，画布现成的「生成中…」直接复用。
+	 */
+	const upscaleNode = async (sourceId: string, params: StartUpscaleRequest) => {
+		const source = graphRef.current.nodes.find((item) => item.id === sourceId);
+		if (!source) return;
+		const plan = planUpscaleNode(
+			graphRef.current,
+			sourceId,
+			params,
+			makeNode,
+			workflowSpinoffPosition(source, graphRef.current.nodes),
+		);
+		if ("error" in plan) {
+			// 早期返回时连个提示都没有，用户只会看到「点了没反应」。
+			toast.error("无法超分", { description: upscaleSpawnMessage(plan.error) });
+			return;
+		}
+		const { target, assetId } = plan;
+		const handle = source.data.handles.find((item) => item.type === "source");
+		const edge =
+			handle &&
+			connectionToNewNode(
+				graphRef.current,
+				{ nodeId: sourceId, handleId: handle.id, type: "source" },
+				target,
+			);
+		applyGraph(
+			{
+				...graphRef.current,
+				nodes: [...graphRef.current.nodes, target],
+				edges: edge ? [...graphRef.current.edges, edge] : graphRef.current.edges,
+			},
+			"超分",
+		);
+		const result = await runUpscaleJob(workflow.projectId, assetId, params, {
+			onProgress: (job) => {
+				// 记住服务端任务 id：刷新页面后靠它接着等，而不是永远停在「生成中」。
+				const current = graphRef.current.nodes.find((item) => item.id === target.id);
+				if (job.id && current && current.data.upscaleJobId !== job.id) {
+					updateNodeData(target.id, { upscaleJobId: job.id });
+				}
+			},
+		});
+		settleUpscale(target.id, result);
+	};
 	const uploadFiles = async (files: File[], position: { x: number; y: number }) => {
 		setUploading(true);
 		try {
@@ -1044,6 +1142,7 @@ function WorkflowCanvasEditorInner({ workflow, onUpdate }: WorkflowCanvasEditorP
 						);
 				},
 				insertAssets,
+				upscaleNode,
 				pickMedia: (id) => {
 					const node = nodes.find((item) => item.id === id);
 					if (node)

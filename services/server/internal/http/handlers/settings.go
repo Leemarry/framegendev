@@ -42,6 +42,11 @@ type JianyingDraftSettingsRequest struct {
 	DraftsRoot string `json:"draftsRoot"`
 }
 
+// CanvasNodeSettingsRequest 覆盖保存被禁用的画布能力标识。
+type CanvasNodeSettingsRequest struct {
+	Disabled []string `json:"disabled"`
+}
+
 // CodexRelayAPIKeyRequest updates a Codex relay profile API key.
 type CodexRelayAPIKeyRequest struct {
 	APIKey string `json:"apiKey"`
@@ -139,6 +144,54 @@ func (handler Settings) HandlePutGenerationProviderSettings(context *gin.Context
 		return
 	}
 	httpresponse.OK(context, providers)
+}
+
+// HandleCanvasNodeSettings godoc
+// @Summary 获取画布节点设置
+// @Description 返回被禁用的画布能力标识；平台默认节点不在其中。
+// @Tags Settings
+// @Produce json
+// @Success 200 {object} SwaggerEnvelope
+// @Failure 500 {object} SwaggerEnvelope
+// @Router /api/v1/settings/canvas-nodes [get]
+func (handler Settings) HandleCanvasNodeSettings(context *gin.Context) {
+	settings, err := handler.service.GetCanvasNodeSettings(context.Request.Context())
+	if err != nil {
+		writeSettingsError(context, err)
+		return
+	}
+
+	httpresponse.OK(context, settings)
+}
+
+// HandlePutCanvasNodeSettings godoc
+// @Summary 保存画布节点设置
+// @Description 覆盖保存被禁用的画布能力标识。
+// @Tags Settings
+// @Accept json
+// @Produce json
+// @Param payload body CanvasNodeSettingsRequest true "Canvas node settings"
+// @Success 200 {object} SwaggerEnvelope
+// @Failure 400 {object} SwaggerEnvelope
+// @Failure 500 {object} SwaggerEnvelope
+// @Router /api/v1/settings/canvas-nodes [put]
+func (handler Settings) HandlePutCanvasNodeSettings(context *gin.Context) {
+	payload, err := decodeJSON[CanvasNodeSettingsRequest](context)
+	if err != nil {
+		httpresponse.ErrorFromStatus(context, http.StatusBadRequest, err)
+		return
+	}
+
+	settings, err := handler.service.SetCanvasNodeSettings(
+		context.Request.Context(),
+		service.CanvasNodeSettings{Disabled: payload.Disabled},
+	)
+	if err != nil {
+		writeSettingsError(context, err)
+		return
+	}
+
+	httpresponse.OK(context, settings)
 }
 
 // HandleJianyingDraftSettings godoc

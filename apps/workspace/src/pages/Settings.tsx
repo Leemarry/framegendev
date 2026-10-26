@@ -28,6 +28,7 @@ import { pickDesktopDirectory } from "@/shared/desktop/actions";
 import { UpdatesPanel } from "@/domains/settings/components/UpdatesPanel";
 import { BasicSettingsPanel } from "@/domains/settings/components/BasicSettingsPanel";
 import { BrowserSettingsPanel } from "@/domains/settings/components/BrowserSettingsPanel";
+import { CanvasNodesPanel } from "@/domains/settings/components/CanvasNodesPanel";
 import { AccountPanel } from "@/domains/settings/components/AccountPanel";
 import { StoragePanel } from "@/domains/settings/components/StoragePanel";
 import { PendingSettingsPanel } from "@/domains/settings/components/PendingSettingsPanel";
@@ -42,6 +43,7 @@ const jianyingDraftSettingsEnabled: boolean = false;
 
 type SettingsTabValue =
 	| "model-access"
+	| "canvas-nodes"
 	| "appearance"
 	| "account"
 	| "browser"
@@ -58,6 +60,7 @@ type SettingsTabValue =
 
 const isSettingsTabValue = (value: string): value is SettingsTabValue =>
 	value === "model-access" ||
+	value === "canvas-nodes" ||
 	value === "appearance" ||
 	value === "account" ||
 	value === "browser" ||
@@ -113,6 +116,7 @@ export const Settings: React.FC = () => {
 				<JianyingDraftPanel />
 			) : null}
 			{visibleTab === "model-access" ? <ModelAccessPanel /> : null}
+			{visibleTab === "canvas-nodes" ? <CanvasNodesPanel /> : null}
 			{visibleTab === "billing" ? <BillingPanel /> : null}
 			{visibleTab === "storage" ? <StoragePanel /> : null}
 			{visibleTab === "codex-skills" ? <CodexSkillsPanel /> : null}

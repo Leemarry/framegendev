@@ -189,6 +189,16 @@ export interface JianyingDraftSettings {
 	draftsRoot: string;
 }
 
+/**
+ * 画布节点管理：只记被禁用的能力标识。
+ *
+ * 清单本身以能力表（`workflow-node-capabilities.ts`）为准，服务端不存副本，
+ * 因此新增能力不会要求迁移，也不会出现「表里有、设置里没有」的漂移。
+ */
+export interface CanvasNodeSettings {
+	disabled: string[];
+}
+
 export interface AgentModelProfileMutation {
 	templateId?: string;
 	name?: string;
@@ -213,6 +223,7 @@ export const codexRelaySettingsKey = "/settings/codex-relay";
 export const codexAccountKey = "/settings/codex-account";
 export const generationProvidersKey = "/settings/generation/providers";
 export const jianyingDraftSettingsKey = "/settings/jianying-draft";
+export const canvasNodeSettingsKey = "/settings/canvas-nodes";
 
 export const getAPIKeys = async () => {
 	const response = await httpClient.get<APIKeyListResponse>(apiKeysKey);
@@ -249,6 +260,16 @@ export const saveJianyingDraftSettings = async (draftsRoot: string) => {
 	const response = await httpClient.put<JianyingDraftSettings>(jianyingDraftSettingsKey, {
 		draftsRoot,
 	});
+	return response.data;
+};
+
+export const getCanvasNodeSettings = async () => {
+	const response = await httpClient.get<CanvasNodeSettings>(canvasNodeSettingsKey);
+	return response.data;
+};
+
+export const saveCanvasNodeSettings = async (disabled: string[]) => {
+	const response = await httpClient.put<CanvasNodeSettings>(canvasNodeSettingsKey, { disabled });
 	return response.data;
 };
 

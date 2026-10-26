@@ -61,6 +61,19 @@ export interface WorkflowCandidate {
 }
 
 /**
+ * 节点级超分参数：只记住「这个节点默认怎么超分」，不记录某一次任务。
+ * 与单次弹窗参数分开，避免把一次性选择写死到画布文档里。
+ */
+export interface WorkflowUpscaleConfig {
+	/** 默认放大倍数。 */
+	scale: 2 | 4;
+	/** 视频默认精度；图片忽略。 */
+	dtype?: "fp8" | "bf16";
+	/** 该节点生成成功后自动跑一次超分；默认关闭。 */
+	auto?: boolean;
+}
+
+/**
  * 工作流节点（v4）
  */
 export interface WorkflowNode {
@@ -99,6 +112,13 @@ export interface WorkflowNode {
 		generationRuns?: WorkflowGenerationRun[];
 		/** 该节点已生成过多少次，新候选的「第几次」由它递增得出。 */
 		generationCount?: number;
+		/** 节点级超分默认参数；没有就是「不常用超分」，弹窗用内置默认值。 */
+		upscale?: WorkflowUpscaleConfig;
+		/**
+		 * 该节点正在跑的超分任务 id（`upscale_jobs.id`）。
+		 * 只用来刷新后接着等结果：没有它，页面一刷新节点就永远停在「生成中」。
+		 */
+		upscaleJobId?: string;
 		error?: string; // 错误信息
 	};
 }

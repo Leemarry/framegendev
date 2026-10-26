@@ -241,6 +241,80 @@ func normalizeJianyingDraftRoot(value string) (string, error) {
 	return absolute, nil
 }
 
+// CanvasNodeSettings 记录被用户禁用的画布能力标识。
+//
+// 只存「用户关掉了什么」，不存完整清单：清单一律以能力表为准，
+// 服务端不认识具体有哪些工具，因此也不会因为新增工具而要求迁移。
+// 平台默认节点不在可禁用范围内，这一点由前端能力表声明，服务端不做猜测。
+type CanvasNodeSettings struct {
+	Disabled []string `json:"disabled"`
+}
+
+const canvasNodeSettingsKey = "canvasnodes.disabled"
+
+// GetCanvasNodeSettings 返回当前禁用的画布能力。
+func (service *Settings) GetCanvasNodeSettings(ctx context.Context) (CanvasNodeSettings, error) {
+	_ = ctx
+	if service.appSettings == nil {
+		return CanvasNodeSettings{}, ErrAppSettingStoreMissing
+	}
+	raw, _, err := service.appSettings.GetAppSetting(canvasNodeSettingsKey)
+	if err != nil {
+		return CanvasNodeSettings{}, err
+	}
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return CanvasNodeSettings{Disabled: []string{}}, nil
+	}
+	var disabled []string
+	if err := json.Unmarshal([]byte(raw), &disabled); err != nil {
+		// 存坏了不能当空处理：那样会让被禁用的能力悄悄复活。
+		return CanvasNodeSettings{}, fmt.Errorf("canvas node settings are corrupted: %w", err)
+	}
+	return CanvasNodeSettings{Disabled: normalizeIDs(disabled)}, nil
+}
+
+// SetCanvasNodeSettings 覆盖保存禁用的画布能力。
+func (service *Settings) SetCanvasNodeSettings(ctx context.Context, input CanvasNodeSettings) (CanvasNodeSettings, error) {
+	_ = ctx
+	if service.appSettings == nil {
+		return CanvasNodeSettings{}, ErrAppSettingStoreMissing
+	}
+	disabled := normalizeIDs(input.Disabled)
+	if len(disabled) == 0 {
+		if err := service.appSettings.ClearAppSetting(canvasNodeSettingsKey); err != nil {
+			return CanvasNodeSettings{}, err
+		}
+		return CanvasNodeSettings{Disabled: []string{}}, nil
+	}
+	encoded, err := json.Marshal(disabled)
+	if err != nil {
+		return CanvasNodeSettings{}, fmt.Errorf("encoding canvas node settings: %w", err)
+	}
+	if err := service.appSettings.SetAppSetting(canvasNodeSettingsKey, string(encoded)); err != nil {
+		return CanvasNodeSettings{}, err
+	}
+	return CanvasNodeSettings{Disabled: disabled}, nil
+}
+
+// normalizeIDs 去掉空白与重复，并保持输入顺序，让「开关回来」是幂等的。
+func normalizeIDs(ids []string) []string {
+	seen := make(map[string]struct{}, len(ids))
+	normalized := make([]string, 0, len(ids))
+	for _, id := range ids {
+		id = strings.TrimSpace(id)
+		if id == "" {
+			continue
+		}
+		if _, ok := seen[id]; ok {
+			continue
+		}
+		seen[id] = struct{}{}
+		normalized = append(normalized, id)
+	}
+	return normalized
+}
+
 // ListAPIKeys lists all providers with their configured state.
 func (service *Settings) ListAPIKeys(ctx context.Context) (APIKeyList, error) {
 	_ = ctx

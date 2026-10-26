@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
 	getNodeCapability,
 	isGenerationNodeType,
+	listManageableNodeTools,
 	nodeCapabilities,
 	nodeContentKind,
 	nodeMediaKindOf,
@@ -115,6 +116,24 @@ describe("resolveNodeCapabilities", () => {
 		}
 	});
 
+	it("offers 超分 on image and video nodes only", () => {
+		for (const type of ["imageNode", "videoNode", "imageGeneration", "videoGeneration"]) {
+			expect(resolveNodeCapabilities({ type }).tools.map((tool) => tool.id)).toContain("upscale");
+		}
+		for (const type of ["textNode", "audioNode", "audioGeneration", "director3D"]) {
+			expect(resolveNodeCapabilities({ type }).tools.map((tool) => tool.id)).not.toContain(
+				"upscale",
+			);
+		}
+	});
+
+	it("enables 超分 only when the node holds an image or a video", () => {
+		const image = resolveNodeCapabilities({ type: "imageNode", outputKind: "image" }).tools;
+		expect(image.find((tool) => tool.id === "upscale")?.enabled).toBe(true);
+		const empty = resolveNodeCapabilities({ type: "imageNode" }).tools;
+		expect(empty.find((tool) => tool.id === "upscale")?.enabled).toBe(false);
+	});
+
 	it("keeps declaration order and only menus what the official UI menus", () => {
 		// 顺序沿用节点声明（等于官方 topActions 顺序），视图不再重排。
 		const image = resolveNodeCapabilities({ type: "imageNode", outputKind: "image" }).tools;
@@ -126,6 +145,7 @@ describe("resolveNodeCapabilities", () => {
 			"angle",
 			"grid",
 			"crop",
+			"upscale",
 			"mark",
 		]);
 		// 官方只有视频节点的「截帧」是下拉。
@@ -197,6 +217,42 @@ describe("resolveNodeCapabilities", () => {
 		const special = resolveNodeCapabilities({ type: "futureSpecialNode", outputKind: "audio" });
 		expect(special.tools).toEqual([]);
 		expect(special.common.saveToLibrary).toBe(true);
+	});
+
+	it("在设置里禁用的能力不再出现在工具栏上", () => {
+		const ids = (disabledTools?: string[]) =>
+			resolveNodeCapabilities({ type: "videoNode", outputKind: "video", disabledTools }).tools.map(
+				(tool) => tool.id,
+			);
+
+		expect(ids()).toContain("upscale");
+		expect(ids(["upscale"])).not.toContain("upscale");
+		// 只影响被禁用的那一个，其余工具照旧。
+		expect(ids(["upscale"])).toContain("trim");
+		// 默认不传时全开，老调用点不需要改。
+		expect(ids([])).toContain("upscale");
+	});
+});
+
+describe("listManageableNodeTools", () => {
+	it("列出画布工具，包含超分", () => {
+		const ids = listManageableNodeTools().map((tool) => tool.id);
+		expect(ids).toContain("upscale");
+		expect(ids).toContain("mark");
+	});
+
+	it("不含任何平台默认节点类型，只列能力", () => {
+		const ids = listManageableNodeTools().map((tool) => String(tool.id));
+		for (const type of ["textNode", "imageNode", "videoNode", "imageGeneration", "director3D"]) {
+			expect(ids).not.toContain(type);
+		}
+	});
+
+	it("每一项都带可读标签，设置页不用自己维护文案", () => {
+		for (const tool of listManageableNodeTools()) {
+			expect(tool.label.length).toBeGreaterThan(0);
+			expect(nodeTools[tool.id]).toBeDefined();
+		}
 	});
 });
 

@@ -1,4 +1,4 @@
-﻿# MediaGo Drama 0.1.17 差距表
+# MediaGo Drama 0.1.17 差距表
 
 本文件是 0.1.17 复刻项目**功能点进度**的事实源。每完成一个功能点就更新它的状态行。它只记状态与缺口，不记开发流水；实现细节写进对应主题文档（同目录的需求、数据模型、画布交互文档），本表只留结论和链接。
 
@@ -353,6 +353,7 @@ Tab 从 URL `?tab=` 读取并经 `Hf` 归一化：`runtime` → `local-models`�
 | newtools | 浏览器设置 | `BrowserSettingsPanel-B-JYYFoe.js`：默认搜索引擎、添加/编辑自定义搜索引擎、Profile 管理（新建/删除/清除浏览数据） | `BrowserSettingsPanel` 默认/自定义引擎 + Profile 占位，见[说明](../dev/browser-local-data.md) | Profile 管理待 Electron | S | 🟡 |
 | newtools | 运行时项目框架 | `RuntimeProjectPanel/Card/Operation`、`RuntimeWorkspaceAvailability`：`/settings/runtime/projects`、`/:id/install`(POST/DELETE)、`/:id/install/cancel`、`/:id/service`(POST/DELETE)、`/:id/workflows/prepare`、`/settings/runtime/workspace` GET/PUT；`runtime.project.toasts.*`；starting 状态每 1500ms 轮询 | 无 | 缺统一的"安装→启停→日志→卸载"框架与进度轮询（本地进程管理可在 Go 侧做） | L | ❌ |
 | newtools | 运行时下载源 | `RuntimeSourceSettingsPanel`：`/settings/runtime/source-settings` GET/PUT、`/active-profile`、`/official-fallback`、`/reset`；字段 python/uv/node/npm/git/mise/chromium/ffmpeg/process-compose，分组 comfyui/hyperframes/playwrightMcp/runtime | 后端 `runtimeinstall` 已实现 source-settings GET/PUT、active-profile、official-fallback、reset 与 workspace GET/PUT/DELETE；前端安装设置页可编辑四组下载源（[说明](../dev/runtime-install-settings.md)） | 安装器尚未消费配置；默认镜像地址需按官方后端校准；未做真实下载验证 | M | 🟡 |
+| newtools | 超分（画布后置增强） | 官方 0.1.17 无此节点；用户 2026-10-25 要求新增，优先低显存方案 | 能力表 `upscale` 工具挂图片/视频节点；点一下在源节点右侧派生一个素材节点并显示「生成中」，2×/4× 可选；后端代理独立超分微服务（`services/upscale`，127.0.0.1:8010），结果另存项目素材，见[超分说明](UPSCALE.md) | 真实微服务已落地并实测：合成素材 720P 视频 2× 1216 秒/6144MB；**项目真实素材**（媳妇之我养全家十年，720P/97 帧）2× 3377 秒/5.78GB ≈34.8 秒每帧；写实角色图 2×→3072×2048、4×→6144×4096 实测正确。图片默认已从 anime 改为通用 `realesrgan`（anime 会抹掉毛孔睫毛，§11.2）；`tiny`/`sdpa` 更慢，现有默认已是 8G 上限（§11.3）。2026-10-26 用户要求改为「点超分直接派生节点」，弹窗与自动超分入口下线，另加设置页「画布节点」逐个禁用画布能力（§12） | M | 🟡 |
 | newtools | 本地 ComfyUI | `ComfyUIRuntimePanel-RcsOaJVS.js`（复用运行时项目） | `comfyui-local` 占位（TASK-120） | 依赖运行时框架；安装 Python/ComfyUI 是重活 | L | 🚧 |
 | newtools | ComfyUI 连接/云端 | `CloudComfyUIPanel`：`/settings/generation/comfyui/connections`（CRUD、`/:id/check`）、`/bridge/prepare`；"连接正常，但未安装工作流桥接器""已发布工作流""图片/视频工作流" | `comfyui-cloud` 占位 | 远程连接 + 读取工作流列表本地可做；云端实例 🅿 | M | 🟡 |
 | newtools | HyperFrames / MG 动画 | `HyperFramesRuntimePanel-vE_zHBs_.js`：`hyperframes.skills.*`、i18n"HyperFrames 视频生成""新建/导入 HyperFrames 模板""{{name}} · HyperFrames 预览" | `mg-animation` 占位 | 依赖运行时框架 + Node 环境，还有模板导入与预览窗口 | L | 🚧 |

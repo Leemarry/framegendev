@@ -12,6 +12,7 @@ import {
 	PackageOpen,
 	SlidersHorizontal,
 	Sparkles,
+	SquareStack,
 	UserRound,
 	Video,
 } from "lucide-react";
@@ -80,6 +81,7 @@ export const officialSettingsGroups = [
 		label: "生成配置",
 		items: [
 			{ value: "model-access", label: "模型接入", icon: KeyRound },
+			{ value: "canvas-nodes", label: "画布节点", icon: SquareStack },
 			{ value: "extensions", label: "Agent 扩展", icon: Blocks },
 			{ value: "feishu-agent", label: "飞书 Agent", icon: Globe },
 			{ value: "prompt-packs", label: "技能包", icon: PackageOpen },

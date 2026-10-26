@@ -16,6 +16,7 @@ type Handlers struct {
 	Billing               httphandlers.Billing
 	Storage               httphandlers.Storage
 	MediaAssets           httphandlers.MediaAssets
+	Upscale               httphandlers.Upscale
 	Browser               httphandlers.Browser
 	ProjectAssets         httphandlers.ProjectAssets
 	AgentBackends         httphandlers.AgentBackends
@@ -71,6 +72,7 @@ func Register(router *gin.Engine, handlers Handlers) {
 func registerCoreRoutes(apiRoutes *gin.RouterGroup, handlers Handlers) {
 	apiRoutes.GET("/health", handlers.Health.HandleHealth)
 	apiRoutes.GET("/capabilities", handlers.Capabilities.HandleListCapabilities)
+	apiRoutes.GET("/upscale/health", handlers.Upscale.HandleUpscaleHealth)
 	apiRoutes.GET("/billing/summary", handlers.Billing.HandleBillingSummary)
 	apiRoutes.GET("/projects", handlers.Projects.HandleListProjects)
 	apiRoutes.GET("/storage/statistics", handlers.Storage.HandleStatistics)
@@ -115,6 +117,7 @@ func registerCoreRoutes(apiRoutes *gin.RouterGroup, handlers Handlers) {
 	apiRoutes.DELETE("/prompt-presets/:id", handlers.PromptLibrary.HandleDeletePrompt)
 	apiRoutes.GET("/skills", handlers.Skills.HandleListSkills)
 	apiRoutes.POST("/skills", handlers.Skills.HandlePostSkill)
+	apiRoutes.POST("/skills/import", handlers.Skills.HandleImportSkills)
 	apiRoutes.GET("/skills/:name", handlers.Skills.HandleGetSkill)
 	apiRoutes.PUT("/skills/:name", handlers.Skills.HandlePutSkill)
 	apiRoutes.POST("/skills/:name/reset", handlers.Skills.HandleResetSkill)
@@ -180,6 +183,8 @@ func registerSettingsRoutes(apiRoutes *gin.RouterGroup, handlers Handlers) {
 	apiRoutes.PUT("/settings/browser", handlers.Browser.HandlePutBrowserSettings)
 	apiRoutes.GET("/settings/jianying-draft", handlers.Settings.HandleJianyingDraftSettings)
 	apiRoutes.PUT("/settings/jianying-draft", handlers.Settings.HandlePutJianyingDraftSettings)
+	apiRoutes.GET("/settings/canvas-nodes", handlers.Settings.HandleCanvasNodeSettings)
+	apiRoutes.PUT("/settings/canvas-nodes", handlers.Settings.HandlePutCanvasNodeSettings)
 	apiRoutes.GET("/settings/codex-account", handlers.Settings.HandleCodexAccount)
 	apiRoutes.POST("/settings/codex-account/import", handlers.Settings.HandleImportLocalCodex)
 	apiRoutes.POST("/settings/codex-account/login", handlers.Settings.HandlePostCodexAccountLogin)
@@ -220,6 +225,9 @@ func registerSettingsRoutes(apiRoutes *gin.RouterGroup, handlers Handlers) {
 	apiRoutes.DELETE("/settings/runtime/workspace", handlers.RuntimeSettings.HandleDeleteRuntimeWorkspace)
 	apiRoutes.GET("/settings/model-platforms", handlers.Settings.HandleModelPlatforms)
 	apiRoutes.GET("/settings/custom-providers", handlers.Settings.HandleCustomProviders)
+	apiRoutes.GET("/settings/custom-providers/template", handlers.Settings.HandleCustomProviderTemplate)
+	apiRoutes.GET("/settings/custom-providers/schema", handlers.Settings.HandleCustomProviderSchema)
+	apiRoutes.GET("/settings/custom-providers/:id/export", handlers.Settings.HandleExportCustomProvider)
 	apiRoutes.POST("/settings/custom-providers", handlers.Settings.HandleSaveCustomProvider)
 	apiRoutes.POST("/settings/custom-providers/validate", handlers.Settings.HandleValidateCustomProvider)
 	apiRoutes.POST("/settings/custom-providers/discover-models", handlers.Settings.HandleDiscoverCustomModels)
@@ -424,6 +432,9 @@ func registerProjectRoutes(projectRoutes *gin.RouterGroup, handlers Handlers) {
 	projectRoutes.PATCH("/asset-library-folders/:folderId", handlers.MediaAssets.HandleReparentProjectLibraryFolder)
 	projectRoutes.POST("/media-assets", handlers.MediaAssets.HandleUploadProjectMediaAsset)
 	projectRoutes.POST("/media-assets/:assetId/process", handlers.MediaAssets.HandleProcessMediaAsset)
+	projectRoutes.POST("/media-assets/:assetId/upscale", handlers.Upscale.HandleStartUpscale)
+	projectRoutes.GET("/upscale-jobs/:jobId", handlers.Upscale.HandleUpscaleJob)
+	projectRoutes.DELETE("/upscale-jobs/:jobId", handlers.Upscale.HandleCancelUpscaleJob)
 	projectRoutes.POST("/media-assets/scan", handlers.MediaAssets.HandleScanProjectMediaAssets)
 	projectRoutes.GET("/media-assets/:assetId/content", handlers.MediaAssets.HandleProjectMediaAssetContent)
 	projectRoutes.GET("/media-assets/:assetId/poster", handlers.MediaAssets.HandleProjectMediaAssetPoster)
