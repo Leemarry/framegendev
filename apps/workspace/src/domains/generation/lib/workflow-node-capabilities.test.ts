@@ -319,17 +319,21 @@ describe("超分档位", () => {
 		resolveNodeCapabilities({
 			type: kind === "video" ? "videoNode" : "imageNode",
 			outputKind: kind,
-		})
-			.tools.find((tool) => tool.id === "upscale")
-			?.choices?.map((choice) => choice.factor);
+		}).tools.find((tool) => tool.id === "upscale")?.choices;
 
 	it("图片两档都可用", () => {
-		expect(upscaleChoices("image")).toEqual([2, 4]);
+		expect(upscaleChoices("image")?.map((choice) => choice.factor)).toEqual([2, 4]);
+		// 图片没有速度档位，mode 不该出现。
+		expect(upscaleChoices("image")?.every((choice) => choice.mode === undefined)).toBe(true);
 	});
 
-	// 视频 4× 在 4060 8G 上实测跑不完（2 帧 42 分钟未出结果），且取消后 interrupt 无效，
-	// 会一直占着显卡。档位收在能力表里，视图不判断节点类型。
-	it("视频只给 2×，避免用户点进一个停不下来的任务", () => {
-		expect(upscaleChoices("video")).toEqual([2]);
+	// 实测（720P→1440P，8G）：逐帧 3.5–9.3 秒/帧，FlashVSR 44.7–51.8 秒/帧。
+	// 默认给快速档；高质量档保留但要用户明确选；视频 4× 只留快速档（FlashVSR 4× 停不下来）。
+	it("视频给快速两档 + 高质量 2×", () => {
+		expect(upscaleChoices("video")?.map((choice) => `${choice.mode}-${choice.factor}`)).toEqual([
+			"fast-2",
+			"fast-4",
+			"quality-2",
+		]);
 	});
 });

@@ -102,18 +102,17 @@ export interface NodeToolDefinition {
 	 *
 	 * 声明式的好处是视图不必知道具体是哪个工具：有 `choices` 就出下拉，
 	 * 没有就照常一键执行。`factor` 是「倍数」类参数（超分 2×/4×），
-	 * 视图拿它按节点实际分辨率算出目标尺寸一起显示，避免用户猜。
+	 * 视图拿它按节点实际分辨率算出目标尺寸一起显示，避免用户猜；
+	 * `mode` 是同类参数里的第二维（超分的快速/高质量），由工具自己解释。
 	 */
-	choices?: readonly { id: string; label: string; factor?: number }[];
+	choices?: readonly NodeToolChoice[];
 	/**
 	 * 按输出种类覆盖 `choices`。
 	 *
-	 * 有些档位只对一种媒体成立：图片 4× 实测可用，视频 4× 在 8G 卡上跑不完也停不下来，
-	 * 那就不该摆在视频节点上让用户点。规则写在这里，视图不判断节点类型。
+	 * 有些档位只对一种媒体成立：图片 4× 实测可用，视频 4× 走 FlashVSR 在 8G 卡上
+	 * 跑不完也停不下来，那就不该摆在视频节点上让用户点。规则写在这里，视图不判断节点类型。
 	 */
-	choicesByKind?: Partial<
-		Record<NodeOutputKind, readonly { id: string; label: string; factor?: number }[]>
-	>;
+	choicesByKind?: Partial<Record<NodeOutputKind, readonly NodeToolChoice[]>>;
 }
 
 /**
@@ -280,11 +279,21 @@ export const nodeTools = {
 			{ id: "2x", label: "2× 超分", factor: 2 },
 			{ id: "4x", label: "4× 超分", factor: 4 },
 		],
-		// 视频 4× 在本机（4060 8G）实测不可用：1280×720 只放 2 帧，跑 42 分钟仍未出结果，
-		// 而且 FlashVSR 的 4× 循环不响应 ComfyUI 的 interrupt，取消后仍占着显卡。
-		// 与其让用户点下去卡住，不如只给 2×；等换卡或模型支持再放开。
+		// 视频按实测成本分档（720P→1440P，8G 卡）：
+		//   逐帧 Real-ESRGAN 3.5–9.3 秒/帧；FlashVSR 44.7–51.8 秒/帧。
+		// 默认给快速档；高质量档仍然保留，但要用户明确选，并照实说贵在哪。
+		// 视频 4× 只留快速档：FlashVSR 的 4× 实测跑不完且 interrupt 无效，会一直占显卡。
 		choicesByKind: {
-			video: [{ id: "2x", label: "2× 超分（视频目前只支持 2×）", factor: 2 }],
+			video: [
+				{ id: "fast-2x", label: "2× 快速（逐帧，约 9 秒/帧）", factor: 2, mode: "fast" },
+				{ id: "fast-4x", label: "4× 快速（逐帧，约 22 秒/帧）", factor: 4, mode: "fast" },
+				{
+					id: "quality-2x",
+					label: "2× 高质量（FlashVSR，约 45 秒/帧）",
+					factor: 2,
+					mode: "quality",
+				},
+			],
 		},
 	},
 	openDirector: {
@@ -298,6 +307,15 @@ export const nodeTools = {
 } as const satisfies Record<string, NodeToolDefinition>;
 
 export type NodeToolId = keyof typeof nodeTools;
+
+/** 工具的一档可选参数；`factor` 是倍数，`mode` 是同类参数里的第二维。 */
+export interface NodeToolChoice {
+	id: string;
+	label: string;
+	factor?: number;
+	/** 视频超分用：fast 逐帧（快），quality 走 FlashVSR（慢但时序更稳）。 */
+	mode?: "fast" | "quality";
+}
 
 /** 所有节点都会继承的通用动作；节点可以逐项覆盖。 */
 export interface CommonNodeActions {
@@ -753,7 +771,7 @@ export interface ResolvedNodeTool {
 	/** 节点当前有该工具需要的输出；无输出的节点仍显示按钮，但这里是 false。 */
 	enabled: boolean;
 	/** 需要先选一档参数的工具带出它的选项；视图据此渲染下拉。 */
-	choices?: readonly { id: string; label: string; factor?: number }[];
+	choices?: readonly NodeToolChoice[];
 }
 
 /** 解析后的节点能力：通用动作 + 该节点的全部工具。 */

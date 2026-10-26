@@ -26,6 +26,12 @@ var ErrJobNotFound = errors.New("超分任务不存在")
 // ErrAssetNotFound 表示源素材不存在或已删除。
 var ErrAssetNotFound = errors.New("项目素材不存在")
 
+// 视频档位：fast 逐帧放大（快一个数量级，无时序建模），quality 走 FlashVSR。
+const (
+	upscaleModeFast    = "fast"
+	upscaleModeQuality = "quality"
+)
+
 // InvalidRequestError 表示调用参数不合法；handler 据此返回 400 而不是 502。
 type InvalidRequestError struct {
 	Message string
@@ -73,6 +79,8 @@ type StartRequest struct {
 	Scale int    `json:"scale"`
 	Dtype string `json:"dtype"`
 	Model string `json:"model"`
+	// Mode 视频档位：fast（逐帧，默认）或 quality（FlashVSR）。
+	Mode string `json:"mode"`
 }
 
 // Job 是返回给前端的任务视图。
@@ -190,6 +198,7 @@ func (service *Service) Start(ctx context.Context, projectID, assetID string, re
 		Dtype:      params.Dtype,
 		Model:      params.Model,
 		LocalRange: params.LocalRange,
+		Mode:       params.Mode,
 	})
 	if err != nil {
 		return Job{}, err
@@ -344,6 +353,9 @@ func (service *Service) resolveParams(kind string, request StartRequest) (domain
 		params.Model = service.config.VideoModel
 		params.Dtype = service.config.Dtype
 		params.LocalRange = service.config.LocalRange
+		// 默认走逐帧：8G 卡上 FlashVSR 实测 51.8 秒/帧，逐帧只要 3.5–9.3 秒/帧。
+		// 需要更强的时序稳定性时，由用户在画布上显式选「高质量」。
+		params.Mode = upscaleModeFast
 	}
 	if request.Scale != 0 {
 		if request.Scale != 2 && request.Scale != 4 {
@@ -357,6 +369,13 @@ func (service *Service) resolveParams(kind string, request StartRequest) (domain
 			return domain.UpscaleParams{}, invalidRequest("精度只支持 fp8 或 bf16")
 		}
 		params.Dtype = dtype
+	}
+	if kind == servicemedia.MediaKindVideo && strings.TrimSpace(request.Mode) != "" {
+		mode := strings.ToLower(strings.TrimSpace(request.Mode))
+		if mode != upscaleModeFast && mode != upscaleModeQuality {
+			return domain.UpscaleParams{}, invalidRequest("视频档位只支持 fast 或 quality")
+		}
+		params.Mode = mode
 	}
 	return params, nil
 }

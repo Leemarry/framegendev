@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 from app.comfy import ComfyClient, ComfyError
 from app.jobs import _parse_rate, InvalidJobError
 from app.main import app, manager
-from app.pipelines import image_graph, output_node_id, video_graph
+from app.pipelines import image_graph, output_node_id, video_frame_graph, video_graph
 
 
 def test_video_graph_wires_frames_fps_and_audio() -> None:
@@ -34,6 +34,48 @@ def test_video_graph_wires_frames_fps_and_audio() -> None:
     assert graph["4"]["inputs"] == {"images": ["3", 0], "fps": ["2", 2], "audio": ["2", 1]}
     assert graph["5"]["inputs"]["format"] == "mp4"
     assert output_node_id(graph) == "5"
+    # 实测 True 51.8 秒/帧、False 44.7 秒/帧：默认不能再把权重每块搬回 CPU。
+    assert graph["3"]["inputs"]["keep_models_on_cpu"] is False
+
+
+def test_video_frame_graph_is_frame_by_frame() -> None:
+    """快速档：逐帧 Real-ESRGAN，没有时序模型，也不碰 FlashVSR。"""
+    graph = video_frame_graph(
+        uploaded="clip.mp4",
+        model_name="RealESRGAN_x4plus.pth",
+        scale=2,
+    )
+
+    assert graph["3"]["class_type"] == "UpscaleModelLoader"
+    assert graph["4"]["class_type"] == "ImageUpscaleWithModel"
+    assert graph["4"]["inputs"]["image"] == ["2", 0]
+    # 权重固定 4×，2× 需求靠一次等比缩小；4× 时不该出现这个节点。
+    assert graph["5"]["inputs"]["scale_by"] == 0.5
+    assert graph["6"]["inputs"]["images"] == ["5", 0]
+    assert output_node_id(graph) == "7"
+
+    four = video_frame_graph(uploaded="clip.mp4", model_name="RealESRGAN_x4plus.pth", scale=4)
+    assert "5" not in four
+    assert four["6"]["inputs"]["images"] == ["4", 0]
+
+
+def test_video_mode_defaults_to_fast_and_rejects_unknown() -> None:
+    """默认走逐帧，未知档位在提交时就拒掉，不留给执行期。"""
+    from app.settings import settings
+
+    assert settings.video_default_mode == "fast"
+
+    with pytest.raises(InvalidJobError):
+        asyncio.run(
+            manager.submit(
+                kind="video",
+                scale=2,
+                source_name="clip.mp4",
+                source=b"x",
+                dtype="fp16",
+                mode="turbo",
+            )
+        )
 
 
 def test_image_graph_uses_native_scale_for_four() -> None:

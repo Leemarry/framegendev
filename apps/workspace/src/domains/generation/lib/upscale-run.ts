@@ -4,6 +4,7 @@ import {
 	startUpscale,
 	type StartUpscaleRequest,
 	type UpscaleJob,
+	type UpscaleVideoMode,
 } from "@/domains/generation/api/upscale";
 
 /** 轮询间隔；超分是分钟级任务，2 秒足够细且不会把服务打满。 */
@@ -84,12 +85,17 @@ export function isSettled(job: UpscaleJob): boolean {
 }
 
 /**
- * 8G 显卡上 FlashVSR 的实测单帧成本（秒）。
+ * 8G 显卡上的实测单帧成本（秒），按档位分开。
  *
- * 真实 720P 素材 97 帧跑了 3377 秒 ≈ 34.8 秒/帧，见 docs/parity/UPSCALE.md §11.1。
- * 4× 的算力远高于 2×，这里按 2.4 倍估，宁可把话说重一点，也不要让用户以为很快。
+ * quality（FlashVSR）：真实 720P 素材 97 帧 3377 秒 ≈ 34.8 秒/帧（§11.1）；
+ *   2026-10-26 复测 8 帧 720P→1440P 单块不搬权重 44.7 秒/帧，取后者更保守。
+ * fast（逐帧 Real-ESRGAN）：同素材通用模型 9.3 秒/帧、anime 模型 3.5 秒/帧。
+ * 4× 按像素量和大图分块估 2.4 倍，宁可把话说重一点。
  */
-const secondsPerFrame = { 2: 35, 4: 84 } as const;
+const secondsPerFrame: Record<UpscaleVideoMode, { 2: number; 4: number }> = {
+	fast: { 2: 9.3, 4: 22 },
+	quality: { 2: 44.7, 4: 107 },
+};
 
 /** 项目里的分镜基本都是 24fps；拿不到真实帧率时用它换算，并在文案里标「约」。 */
 const assumedFps = 24;
@@ -105,10 +111,12 @@ export interface UpscaleEstimate {
 export function estimateUpscale(
 	durationSeconds: number,
 	scale: 2 | 4,
+	mode: UpscaleVideoMode = "quality",
 ): UpscaleEstimate | undefined {
 	if (!Number.isFinite(durationSeconds) || durationSeconds <= 0) return undefined;
 	const frames = Math.max(1, Math.round(durationSeconds * assumedFps));
-	return { frames, minutes: Math.round((frames * secondsPerFrame[scale]) / 60) };
+	const perFrame = secondsPerFrame[mode]?.[scale] ?? secondsPerFrame.quality[scale];
+	return { frames, minutes: Math.round((frames * perFrame) / 60) };
 }
 
 /** 把预估说成人话；超过一小时给小时数，避免「112 分钟」这种不好读的数字。 */

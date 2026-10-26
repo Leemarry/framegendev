@@ -33,6 +33,8 @@ func (handler Upscale) HandleUpscaleHealth(c *gin.Context) {
 type UpscaleStartRequest struct {
 	Scale int    `json:"scale" binding:"omitempty,oneof=2 4"`
 	Dtype string `json:"dtype" binding:"omitempty,oneof=fp8 bf16"`
+	// Mode 视频档位：fast = 逐帧（默认，快一个数量级），quality = FlashVSR（慢但时序更稳）。
+	Mode string `json:"mode" binding:"omitempty,oneof=fast quality"`
 }
 
 // HandleStartUpscale godoc
@@ -42,7 +44,7 @@ type UpscaleStartRequest struct {
 // @Produce json
 // @Param projectId path string true "Project ID"
 // @Param assetId path string true "Asset ID"
-// @Param request body handlers.UpscaleStartRequest true "scale (2|4), dtype (fp8|bf16)"
+// @Param request body handlers.UpscaleStartRequest true "scale (2|4), dtype (fp8|bf16), mode (fast|quality)"
 // @Success 200 {object} SwaggerEnvelope
 // @Failure 400 {object} SwaggerEnvelope
 // @Router /api/v1/projects/{projectId}/media-assets/{assetId}/upscale [post]
@@ -56,7 +58,7 @@ func (handler Upscale) HandleStartUpscale(c *gin.Context) {
 		c.Request.Context(),
 		c.Param("projectId"),
 		c.Param("assetId"),
-		serviceupscale.StartRequest{Scale: request.Scale, Dtype: request.Dtype},
+		serviceupscale.StartRequest{Scale: request.Scale, Dtype: request.Dtype, Mode: request.Mode},
 	)
 	if err != nil {
 		respondUpscaleError(c, err)

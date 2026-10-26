@@ -390,15 +390,18 @@ func TestHealthReportsUnreachable(t *testing.T) {
 func TestResolveParamsDefaultsAndValidation(t *testing.T) {
 	service, _, _ := newTestService(t, func(http.ResponseWriter, *http.Request) {})
 	cases := []struct {
-		name    string
-		kind    string
-		request StartRequest
-		wantErr bool
+		name     string
+		kind     string
+		request  StartRequest
+		wantMode string
+		wantErr  bool
 	}{
-		{name: "video default", kind: "video", request: StartRequest{}},
+		{name: "video default", kind: "video", request: StartRequest{}, wantMode: upscaleModeFast},
+		{name: "video quality", kind: "video", request: StartRequest{Mode: "quality"}, wantMode: "quality"},
 		{name: "image ignores dtype", kind: "image", request: StartRequest{Dtype: "bf16"}},
 		{name: "bad scale", kind: "video", request: StartRequest{Scale: 3}, wantErr: true},
 		{name: "bad dtype", kind: "video", request: StartRequest{Dtype: "fp16"}, wantErr: true},
+		{name: "bad mode", kind: "video", request: StartRequest{Mode: "turbo"}, wantErr: true},
 		{name: "audio rejected", kind: "audio", request: StartRequest{}, wantErr: true},
 	}
 	for _, testCase := range cases {
@@ -419,6 +422,9 @@ func TestResolveParamsDefaultsAndValidation(t *testing.T) {
 			}
 			if params.Scale != 2 {
 				t.Fatalf("scale = %d", params.Scale)
+			}
+			if params.Mode != testCase.wantMode {
+				t.Fatalf("mode = %q, want %q", params.Mode, testCase.wantMode)
 			}
 		})
 	}

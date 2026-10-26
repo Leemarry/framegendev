@@ -193,6 +193,7 @@ type remoteParams struct {
 	Dtype      string
 	Model      string
 	LocalRange int
+	Mode       string
 }
 
 func (p remoteParams) fields() map[string]string {
@@ -208,6 +209,9 @@ func (p remoteParams) fields() map[string]string {
 	}
 	if p.LocalRange > 0 {
 		fields["local_range"] = strconv.Itoa(p.LocalRange)
+	}
+	if p.Mode != "" {
+		fields["mode"] = p.Mode
 	}
 	return fields
 }

@@ -52,6 +52,7 @@ import {
 	nodeOutputKindOfDataType,
 	resolveNodeCapabilities,
 	getNodeCapability,
+	type NodeToolChoice,
 	type NodeToolId,
 } from "../../lib/workflow-node-capabilities";
 import { WorkflowAudioEditor } from "./WorkflowAudioEditor";
@@ -86,7 +87,7 @@ import {
 } from "@/domains/generation/lib/upscale-run";
 import { probeMediaDuration } from "@/domains/generation/lib/workflow-media-probe";
 import { useCanvasCapabilitySettings } from "@/domains/generation/lib/canvas-capability-settings";
-import type { StartUpscaleRequest } from "@/domains/generation/api/upscale";
+import type { StartUpscaleRequest, UpscaleVideoMode } from "@/domains/generation/api/upscale";
 
 const WorkflowDirectorStage = lazy(() =>
 	import("./WorkflowDirectorStage").then((module) => ({ default: module.WorkflowDirectorStage })),
@@ -330,16 +331,21 @@ export function WorkflowNodeView({ data, selected }: NodeProps<CanvasNode>) {
 	/**
 	 * 点「超分」：直接在右侧派生一个素材节点开始跑。
 	 *
-	 * 视频按实测成本先给一句预估（8G 卡 2× 约 35 秒/帧），长片段再确认一次，
-	 * 免得一次误点排出一小时的队。图片几乎是秒级，不问直接跑。
+	 * 视频有两种档位（快速=逐帧、高质量=FlashVSR），成本差一个数量级：
+	 * 实测 720P→1440P 逐帧 3.5–9.3 秒/帧，FlashVSR 44.7–51.8 秒/帧。
+	 * 所以只对高质量档给预估和二次确认，快速档直接跑。
 	 */
-	const startUpscale = async (scale: 2 | 4) => {
-		const params: StartUpscaleRequest = { scale, dtype: node.data.upscale?.dtype };
-		if (outputKind === "video" && mediaURL) {
-			const estimate = estimateUpscale(await probeMediaDuration(mediaURL), scale);
+	const startUpscale = async (scale: 2 | 4, mode?: UpscaleVideoMode) => {
+		const params: StartUpscaleRequest = {
+			scale,
+			dtype: node.data.upscale?.dtype,
+			mode,
+		};
+		if (outputKind === "video" && mediaURL && mode !== "fast") {
+			const estimate = estimateUpscale(await probeMediaDuration(mediaURL), scale, mode);
 			if (estimate && estimate.minutes >= 5) {
 				const go = window.confirm(
-					`这条视频约 ${estimate.frames} 帧，${scale}× 超分预计${formatUpscaleEstimate(estimate)}。继续？`,
+					`这条视频约 ${estimate.frames} 帧，${scale}× 高质量超分预计${formatUpscaleEstimate(estimate)}。继续？`,
 				);
 				if (!go) return;
 			}
@@ -434,7 +440,7 @@ export function WorkflowNodeView({ data, selected }: NodeProps<CanvasNode>) {
 			}),
 	});
 	/** 工具 id -> 打开的面板或立即执行的动作。 */
-	const runTool = (tool: NodeToolId, choice?: string) => {
+	const runTool = (tool: NodeToolId, choice?: NodeToolChoice) => {
 		switch (tool) {
 			case "editText":
 				setPreview(true);
@@ -469,7 +475,7 @@ export function WorkflowNodeView({ data, selected }: NodeProps<CanvasNode>) {
 				setAVAction(tool);
 				return;
 			case "upscale":
-				void startUpscale(choice === "4x" ? 4 : 2);
+				void startUpscale((choice?.factor as 2 | 4) ?? 2, choice?.mode);
 				return;
 			case "captureFirst":
 				void captureFrame("first");
@@ -727,10 +733,7 @@ export function WorkflowNodeView({ data, selected }: NodeProps<CanvasNode>) {
 										</DropdownMenuTrigger>
 										<DropdownMenuContent align="start">
 											{tool.choices.map((choice) => (
-												<DropdownMenuItem
-													key={choice.id}
-													onSelect={() => runTool(tool.id, choice.id)}
-												>
+												<DropdownMenuItem key={choice.id} onSelect={() => runTool(tool.id, choice)}>
 													<span>{choice.label}</span>
 													{choice.factor && currentMediaSize ? (
 														<span className="ml-2 text-xs text-muted-foreground">

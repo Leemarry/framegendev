@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from .comfy import ComfyClient, ComfyError
-from .pipelines import image_graph, output_node_id, video_graph
+from .pipelines import image_graph, output_node_id, video_frame_graph, video_graph
 from .schemas import JobError, JobView
 from .settings import Settings
 
@@ -35,6 +35,8 @@ class JobRecord:
     source: bytes
     dtype: str
     model: str = ""
+    # 视频档位：fast = 逐帧 Real-ESRGAN，quality = FlashVSR 时序超分。
+    mode: str = ""
     status: str = "queued"
     progress: float = 0.0
     width: int = 0
@@ -123,12 +125,15 @@ class JobManager:
         source: bytes,
         dtype: str,
         model: str = "",
+        mode: str = "",
     ) -> JobRecord:
         """登记任务并排进队列。"""
         if kind not in {"video", "image"}:
             raise InvalidJobError("kind must be video or image")
         if scale not in {2, 4}:
             raise InvalidJobError("scale must be 2 or 4")
+        if mode and mode not in {"fast", "quality"}:
+            raise InvalidJobError("mode must be fast or quality")
         if not source:
             raise InvalidJobError("uploaded file is empty")
         job = JobRecord(
@@ -139,6 +144,7 @@ class JobManager:
             source=source,
             dtype=dtype,
             model=model,
+            mode=mode,
         )
         self._jobs[job.job_id] = job
         await self._queue.put(job.job_id)
@@ -199,6 +205,12 @@ class JobManager:
 
     def _graph(self, job: JobRecord, uploaded: str) -> dict[str, Any]:
         if job.kind == "video":
+            if self._video_mode(job) == "fast":
+                return video_frame_graph(
+                    uploaded=uploaded,
+                    model_name=self.settings.video_frame_model,
+                    scale=job.scale,
+                )
             return video_graph(
                 uploaded=uploaded,
                 scale=job.scale,
@@ -213,6 +225,10 @@ class JobManager:
             model_name=self.settings.resolve_image_model(job.model),
             scale=job.scale,
         )
+
+    def _video_mode(self, job: JobRecord) -> str:
+        """视频档位：请求没指定就用服务端默认，非法值在 submit 里已被拒。"""
+        return job.mode or self.settings.video_default_mode
 
     async def _wait(self, job: JobRecord, prompt_id: str) -> dict[str, Any]:
         deadline = time.time() + self.settings.job_timeout

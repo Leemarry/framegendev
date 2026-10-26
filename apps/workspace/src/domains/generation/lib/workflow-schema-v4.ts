@@ -69,6 +69,8 @@ export interface WorkflowUpscaleConfig {
 	scale: 2 | 4;
 	/** 视频默认精度；图片忽略。 */
 	dtype?: "fp8" | "bf16";
+	/** 视频档位：fast 逐帧（默认），quality 走 FlashVSR；图片忽略。 */
+	mode?: "fast" | "quality";
 	/** 该节点生成成功后自动跑一次超分；默认关闭。 */
 	auto?: boolean;
 }

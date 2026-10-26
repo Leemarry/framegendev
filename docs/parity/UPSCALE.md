@@ -450,5 +450,87 @@ data.upscale?: { scale: 2 | 4; dtype?: "fp8" | "bf16"; auto?: boolean }
 （`choicesByKind`），视频只给 2×（2560×1440 实测正常），图片保留 2×/4×。
 等换卡或模型支持再放开，届时删掉 `choicesByKind.video` 即可。
 
+## 13. 真正的视频加速：换成逐帧路线（2026-10-26 深夜，用户要求）
+
+用户反馈「也没有做加速优化，尤其视频超分」。§11.3 的结论是「FlashVSR 在 8G 上没有免费加速档」，
+那次只调了 `mode` 和 `attention_mode`，没跳出 FlashVSR。这次把范围放大到「换实现」，结论变了。
+
+### 13.1 先把 FlashVSR 的参数挖到底（源码级）
+
+读 `ComfyUI-FlashVSR_Stable/nodes.py` 与 `src/pipelines/flashvsr_tiny_long.py`，找到两个此前没人注意的点：
+
+- `FlashVSRNode` 的 `keep_models_on_cpu` 被原样当成 `force_offload` 传下去，
+  `flashvsr_tiny_long.py:579` 在**每个分块结束时** `offload_model()`。我们一直填 `true`，
+  等于每块把 DiT 权重搬到 CPU 再搬回来。
+- `sparse_ratio` / `kv_ratio` / `local_range` / `tile_size` 在简单节点里是写死的，
+  只有 `FlashVSRNodeAdv` 暴露；`LightVAE` / `TAE` 权重本机没有，需要额外下载。
+
+### 13.2 实测（8 帧 1280×720 → 2560×1440，独占 GPU，同一个 ComfyUI 实例）
+
+| 配置 | 耗时 | 单帧 | 对比 |
+| --- | --- | --- | --- |
+| FlashVSR，单块，`keep_models_on_cpu=true`（旧默认） | 414.8s | 51.8s | — |
+| FlashVSR，单块，`keep_models_on_cpu=false` | **357.6s** | **44.7s** | 快 13.7% |
+| FlashVSR，单块，`tiled_dit=false` | 477.5s | 59.7s | 慢 33% |
+| **逐帧 Real-ESRGAN x4plus（2× → 先 4× 再 lanczos 缩）** | **74.1s** | **9.3s** | **快 5.6×** |
+| **逐帧 Real-ESRGAN anime 6B** | **28.0s** | **3.5s** | **快 14.8×** |
+
+`tiled_dit=false` 反而更慢（大 tile 炸显存后节点自动回退重跑），确认 §11.3「分块已经是本机最优」
+在 FlashVSR 内部成立——**但换掉整个实现，量级完全不同**。
+
+另外记一笔：这轮 8 帧基准里发现「分块 + 每块搬权重」对短片段是灾难——最早按
+`frame_chunk_size=4` 跑的基线 24 分钟没跑完，改成单块才把变量隔离开。生产用的
+`frame_chunk_size=16` 对长片段没问题（97 帧只有 6 块），但短片段要注意这个固定开销。
+
+### 13.3 落地的两档（不再让用户猜）
+
+视频超分拆成两档，由能力表声明，前端下拉直接给：
+
+| 档位 | 实现 | 实测单帧 | 适用 |
+| --- | --- | --- | --- |
+| 快速（默认） | `ImageUpscaleWithModel` 逐帧 | 3.5–9.3s | 漫剧这类低运动、线稿素材 |
+| 高质量 | FlashVSR 时序超分 | 44.7s | 需要时序稳定、真人实拍 |
+
+快速档的取舍必须说清楚：逐帧放大**没有时序建模**，相邻帧独立处理，明显运动处可能闪烁。
+换来的是一个数量级的差距，而且进程可中断（不再出现 4× 停不下来的问题），
+所以视频 4× 也重新放开——只在快速档上放开，高质量档仍然只给 2×。
+
+改动位置：
+
+- `services/upscale/app/pipelines.py`：新增 `video_frame_graph()`；`video_graph()` 的
+  `keep_models_on_cpu` 默认改为 `false`（实测省 13.7%）。
+- `services/upscale/app/settings.py`：`UPSCALE_VIDEO_FRAME_MODEL`、`UPSCALE_VIDEO_DEFAULT_MODE=fast`。
+- `services/upscale/app/jobs.py`：`JobRecord.mode` + `_video_mode()` 选图；非法档位在 `submit()` 就拒。
+- Go：`domain.UpscaleParams.Mode`、`service/upscale.StartRequest.Mode`、`UpscaleStartRequest.Mode`
+  （`binding:"omitempty,oneof=fast quality"`）、`remoteParams.Mode`；服务端默认 `fast`。
+- 前端：`NodeToolChoice.mode`、`choicesByKind.video` 三档、`estimateUpscale(duration, scale, mode)`
+  按档给预估，只有高质量档弹长任务确认。
+
+### 13.4 端到端复测（走完整产品链路：微服务 HTTP → ComfyUI → 回传）
+
+同一段真实素材 `clip12.mp4`（1280×720、12 帧）：
+
+| 档位 | 墙钟 | 单帧 | 输出 |
+| --- | --- | --- | --- |
+| 快速（新默认） | **106.4s** | **8.9s** | 2560×1440，12 帧，0.54MB |
+| 高质量（`keep_models_on_cpu=false`） | **364.8s** | **30.4s** | 2560×1440，12 帧，0.89MB |
+
+对比 §12.6 里同素材走 FlashVSR 的「约 12 分钟」：
+
+- 快速档 **6.8× 提速**（106.4s vs ~720s）；
+- 高质量档也有约 **2×**（364.8s vs ~720s）。
+
+这两个数字都包含上传、排队、ComfyUI 推理、回传下载的完整链路，不是纯推理时间。
+注意 8 帧基准里含模型冷启动（约 2 分钟摊到 8 帧就是 15 秒/帧），所以基准表的「单帧」
+比端到端偏高；同一张表内横比才有意义，跨表不要直接相减。
+
+### 13.5 还没做的
+
+- `LightVAE_W2.1` / `TAE_W2.2` 权重本机没有，没测；理论上能再省一点 VAE 解码时间和显存。
+- `FlashVSRNodeAdv` 的 `sparse_ratio=1.5` 未测（简单节点写死 2.0）。
+- 快速档的时序闪烁没有量化指标，只有肉眼判断；如果要上实拍素材，建议先跑一段对比。
+- ComfyUI 启动参数（`--lowvram`、`--cache-none`）没动：改这些要重启用户的 ComfyUI，超出本次范围。
+
+
 
 

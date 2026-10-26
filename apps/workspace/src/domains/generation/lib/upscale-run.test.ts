@@ -117,7 +117,10 @@ describe("isSettled", () => {
 describe("estimateUpscale", () => {
 	it("按 24fps 与实测单帧成本估算", () => {
 		// 4.05 秒 × 24 ≈ 97 帧，正是我们实测过的那条片段。
-		expect(estimateUpscale(4.05, 2)).toEqual({ frames: 97, minutes: 57 });
+		// 默认档按高质量（FlashVSR 44.7 秒/帧）算：97 × 44.7 / 60 ≈ 72 分钟。
+		expect(estimateUpscale(4.05, 2)).toEqual({ frames: 97, minutes: 72 });
+		// 快速档同素材约 15 分钟，差 5 倍。
+		expect(estimateUpscale(4.05, 2, "fast")).toEqual({ frames: 97, minutes: 15 });
 	});
 
 	it("4× 比 2× 更贵，不会给出乐观估计", () => {
@@ -129,6 +132,14 @@ describe("estimateUpscale", () => {
 	it("拿不到时长时不给预估", () => {
 		expect(estimateUpscale(0, 2)).toBeUndefined();
 		expect(estimateUpscale(Number.NaN, 2)).toBeUndefined();
+	});
+
+	// 实测 720P→1440P：逐帧 9.3 秒/帧，FlashVSR 44.7 秒/帧，差近 5 倍。
+	it("快速档的预估必须显著低于高质量档", () => {
+		const fast = estimateUpscale(4, 2, "fast")!;
+		const quality = estimateUpscale(4, 2, "quality")!;
+		expect(fast.frames).toBe(quality.frames);
+		expect(fast.minutes * 4).toBeLessThan(quality.minutes);
 	});
 
 	it("超过一小时按小时表达", () => {

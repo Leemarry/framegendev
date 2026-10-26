@@ -41,6 +41,9 @@ type UpscaleParams struct {
 	Model string `json:"model,omitempty"`
 	// LocalRange 时序模型的帧间约束窗口，仅视频有效。
 	LocalRange int `json:"localRange,omitempty"`
+	// Mode 视频档位：fast = 逐帧放大（快一个数量级，无时序建模），
+	// quality = FlashVSR 时序超分（慢但更稳）。仅视频有效。
+	Mode string `json:"mode,omitempty"`
 }
 
 // UpscaleJobModel 是一条超分任务记录，用于跨请求轮询与结果幂等入库。

@@ -95,6 +95,7 @@ async def create_job(
     dtype: str = Form(""),
     model: str = Form(""),
     local_range: int = Form(0),
+    mode: str = Form(""),
 ) -> JobView:
     """上传源素材并排队一次超分任务。"""
     content = await file.read()
@@ -106,6 +107,7 @@ async def create_job(
             source=content,
             dtype=dtype or settings.dtype,
             model=model,
+            mode=mode,
         )
     except InvalidJobError as error:
         raise HTTPException(status_code=400, detail=str(error)) from error

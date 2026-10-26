@@ -21,9 +21,16 @@ def video_graph(
     vae: str,
     attention: str,
     chunk_size: int,
+    keep_models_on_cpu: bool = False,
     prefix: str = "upscale/video",
 ) -> Graph:
-    """视频超分图：输入是 ComfyUI input 目录里的文件名。"""
+    """视频超分图（高质量档）：输入是 ComfyUI input 目录里的文件名。
+
+    `keep_models_on_cpu` 会被节点当成 `force_offload` 传下去：True 表示每个分块
+    结束都把 DiT 搬回 CPU，下一块再搬回来。实测（8 帧 720P→1440P，单块）
+    True 51.8 秒/帧、False 44.7 秒/帧，所以默认关掉；8G 显存下仍有余量，
+    真 OOM 时节点自己会把 tiled_vae / tiled_dit 打开兜底。
+    """
     return {
         "1": {"class_type": "LoadVideo", "inputs": {"file": uploaded}},
         "2": {"class_type": "GetVideoComponents", "inputs": {"video": ["1", 0]}},
@@ -42,7 +49,7 @@ def video_graph(
                 "frame_chunk_size": chunk_size,
                 "attention_mode": attention,
                 "enable_debug": False,
-                "keep_models_on_cpu": True,
+                "keep_models_on_cpu": keep_models_on_cpu,
                 "resize_factor": 1.0,
             },
         },
@@ -91,6 +98,53 @@ def image_graph(
     graph["5"] = {
         "class_type": "SaveImage",
         "inputs": {"images": ["4", 0], "filename_prefix": prefix},
+    }
+    return graph
+
+
+def video_frame_graph(
+    *,
+    uploaded: str,
+    model_name: str,
+    scale: int,
+    prefix: str = "upscale/video-frame",
+) -> Graph:
+    """逐帧放大：快，但没有时序建模。
+
+    FlashVSR 是扩散式时序超分，实测 51.8 秒/帧（720P→1440P，8G 卡）；
+    逐帧 Real-ESRGAN 同素材 3.5–9.3 秒/帧，差一个数量级。
+    代价是相邻帧独立放大，明显运动处可能出现闪烁——漫剧这类低运动、
+    线稿为主的素材通常可以接受，所以两档都由用户选，不替用户决定。
+    """
+    graph: Graph = {
+        "1": {"class_type": "LoadVideo", "inputs": {"file": uploaded}},
+        "2": {"class_type": "GetVideoComponents", "inputs": {"video": ["1", 0]}},
+        "3": {"class_type": "UpscaleModelLoader", "inputs": {"model_name": model_name}},
+        "4": {
+            "class_type": "ImageUpscaleWithModel",
+            "inputs": {"upscale_model": ["3", 0], "image": ["2", 0]},
+        },
+    }
+    tail = "4"
+    if scale == 2:
+        # 权重固定 4×，2× 需求等比缩小；lanczos 比 area 更锐利。
+        graph["5"] = {
+            "class_type": "ImageScaleBy",
+            "inputs": {"image": ["4", 0], "upscale_method": "lanczos", "scale_by": 0.5},
+        }
+        tail = "5"
+    graph["6"] = {
+        "class_type": "CreateVideo",
+        "inputs": {"images": [tail, 0], "fps": ["2", 2], "audio": ["2", 1]},
+    }
+    graph["7"] = {
+        "class_type": "SaveVideo",
+        "inputs": {
+            "video": ["6", 0],
+            "filename_prefix": prefix,
+            "format": "mp4",
+            "codec": "h264",
+        },
     }
     return graph
 

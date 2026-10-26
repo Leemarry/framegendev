@@ -33,10 +33,15 @@ export interface UpscaleJob {
 	error?: string;
 }
 
+/** 视频超分档位：fast 逐帧放大（快一个数量级），quality 走 FlashVSR 时序模型。 */
+export type UpscaleVideoMode = "fast" | "quality";
+
 /** 发起超分时可调的参数；地址与模型由服务端配置决定。 */
 export interface StartUpscaleRequest {
 	scale: 2 | 4;
 	dtype?: "fp8" | "bf16";
+	/** 只有视频用得上：不给就按服务端默认（快速）。 */
+	mode?: UpscaleVideoMode;
 }
 
 const projectPath = (projectId: string) => `/projects/${encodeURIComponent(projectId)}`;

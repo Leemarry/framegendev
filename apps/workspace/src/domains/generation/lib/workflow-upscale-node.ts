@@ -45,11 +45,12 @@ export function planUpscaleNode(
 	if (!assetId) return { error: "no-asset" };
 
 	const target = createNode(kind === "video" ? "videoNode" : "imageNode", position);
+	const modeLabel = kind === "video" && params.mode === "quality" ? " · 高质量" : "";
 	target.data = {
 		...target.data,
-		label: `${source.data.label || getNodeCapability(source.type).label} · 超分 ${params.scale}×`,
+		label: `${source.data.label || getNodeCapability(source.type).label} · 超分 ${params.scale}×${modeLabel}`,
 		status: "generating",
-		upscale: { scale: params.scale, dtype: params.dtype },
+		upscale: { scale: params.scale, dtype: params.dtype, mode: params.mode },
 	};
 	return { target, assetId };
 }

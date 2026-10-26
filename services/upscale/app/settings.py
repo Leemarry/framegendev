@@ -36,6 +36,10 @@ class Settings:
     video_attention: str = _env("UPSCALE_VIDEO_ATTENTION", "sparse_sage_attention")
     video_chunk_size: int = _env_int("UPSCALE_VIDEO_CHUNK", 16)
     image_model: str = _env("UPSCALE_IMAGE_MODEL", "RealESRGAN_x4plus.pth")
+    # 视频「快速」模式用的逐帧模型；4× 权重，2× 需求在出图后等比缩小。
+    video_frame_model: str = _env("UPSCALE_VIDEO_FRAME_MODEL", "RealESRGAN_x4plus.pth")
+    # 视频默认档位：fast（逐帧，秒级/帧）或 quality（FlashVSR，分钟级/帧）。
+    video_default_mode: str = _env("UPSCALE_VIDEO_DEFAULT_MODE", "fast")
     device: str = _env("UPSCALE_DEVICE", "cuda:0")
     dtype: str = _env("UPSCALE_DTYPE", "fp16")
     request_timeout: int = _env_int("UPSCALE_REQUEST_TIMEOUT", 60)
