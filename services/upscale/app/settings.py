@@ -39,13 +39,34 @@ class Settings:
     device: str = _env("UPSCALE_DEVICE", "cuda:0")
     dtype: str = _env("UPSCALE_DTYPE", "fp16")
     request_timeout: int = _env_int("UPSCALE_REQUEST_TIMEOUT", 60)
-    job_timeout: int = _env_int("UPSCALE_JOB_TIMEOUT", 1800)
+    job_timeout: int = _env_int("UPSCALE_JOB_TIMEOUT", 7200)
     work_dir: str = _env("UPSCALE_WORK_DIR", "")
 
     @property
     def api_prefix(self) -> str:
         """所有端点共用的前缀。"""
         return "/v1"
+
+    def resolve_image_model(self, requested: str) -> str:
+        """把请求里的模型标识映射成 ComfyUI 的权重文件名。
+
+        画布传的是稳定 id（`realesrgan-anime`），不是文件名，这样换权重不用改前端。
+        未识别的值一律退回默认模型，避免把任意文件名透传给 ComfyUI。
+        """
+        key = requested.strip()
+        if not key:
+            return self.image_model
+        return _IMAGE_MODELS.get(key.lower(), self.image_model)
+
+
+# 写实角色用通用照片模型，线稿/立绘用 anime 模型；两者都是 4×。
+_IMAGE_MODELS: dict[str, str] = {
+    "realesrgan-anime": "RealESRGAN_x4plus_anime_6B.pth",
+    "realesrgan": "RealESRGAN_x4plus.pth",
+    "realesrgan-x4plus": "RealESRGAN_x4plus.pth",
+    "RealESRGAN_x4plus_anime_6B.pth".lower(): "RealESRGAN_x4plus_anime_6B.pth",
+    "RealESRGAN_x4plus.pth".lower(): "RealESRGAN_x4plus.pth",
+}
 
 
 settings = Settings()

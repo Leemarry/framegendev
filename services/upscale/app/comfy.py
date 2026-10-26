@@ -19,7 +19,14 @@ class ComfyClient:
         self._timeout = timeout
 
     async def _client(self) -> httpx.AsyncClient:
-        return httpx.AsyncClient(base_url=self._base, timeout=self._timeout)
+        # trust_env=False 很关键：Windows 开了系统代理时（Clash 之类很常见），
+        # httpx 默认会读注册表里的 ProxyServer，把 127.0.0.1:8188 也丢给代理，
+        # 于是每个请求都拿到空 body 的 502，而 curl 直连却是 200。
+        return httpx.AsyncClient(
+            base_url=self._base,
+            timeout=self._timeout,
+            trust_env=False,
+        )
 
     async def system_stats(self) -> dict[str, Any]:
         """读取显存与设备信息。"""

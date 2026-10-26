@@ -105,6 +105,7 @@ async def create_job(
             source_name=file.filename or "source",
             source=content,
             dtype=dtype or settings.dtype,
+            model=model,
         )
     except InvalidJobError as error:
         raise HTTPException(status_code=400, detail=str(error)) from error

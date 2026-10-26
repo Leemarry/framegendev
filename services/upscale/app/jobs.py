@@ -34,6 +34,7 @@ class JobRecord:
     source_name: str
     source: bytes
     dtype: str
+    model: str = ""
     status: str = "queued"
     progress: float = 0.0
     width: int = 0
@@ -121,6 +122,7 @@ class JobManager:
         source_name: str,
         source: bytes,
         dtype: str,
+        model: str = "",
     ) -> JobRecord:
         """登记任务并排进队列。"""
         if kind not in {"video", "image"}:
@@ -136,6 +138,7 @@ class JobManager:
             source_name=source_name,
             source=source,
             dtype=dtype,
+            model=model,
         )
         self._jobs[job.job_id] = job
         await self._queue.put(job.job_id)
@@ -207,7 +210,7 @@ class JobManager:
             )
         return image_graph(
             uploaded=uploaded,
-            model_name=self.settings.image_model,
+            model_name=self.settings.resolve_image_model(job.model),
             scale=job.scale,
         )
 
@@ -226,7 +229,9 @@ class JobManager:
                 return entry
             job.progress = min(0.85, job.progress + 0.01)
             await asyncio.sleep(1)
-        raise ComfyError("job timed out")
+        # 超时必须让 ComfyUI 停手，否则服务已经放弃、GPU 还在空烧几十分钟。
+        await self.client.interrupt()
+        raise ComfyError(f"job timed out after {self.settings.job_timeout}s")
 
     async def _collect(self, job: JobRecord, graph: dict[str, Any], entry: dict[str, Any]) -> None:
         node_id = output_node_id(graph)

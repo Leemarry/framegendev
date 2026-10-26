@@ -27,6 +27,7 @@ type ServerConfig struct {
 	Pippit         LocalCLIConfig    `yaml:"pippit"`
 	Billing        BillingConfig     `yaml:"billing"`
 	Prompt         PromptConfig      `yaml:"prompt"`
+	Upscale        UpscaleConfig     `yaml:"upscale"`
 	InternalAPI    InternalAPIConfig `yaml:"internal_api"`
 	DocumentMCP    DocumentMCPConfig `yaml:"document_mcp"`
 }
@@ -74,6 +75,24 @@ type BillingConfig struct {
 	PriceOverlayPath string `yaml:"price_overlay_path"`
 }
 
+// UpscaleConfig 描述画布「超分」工具调用的独立微服务。
+//
+// 服务地址只在这里配置一处，节点只保存放大倍数与精度等参数，
+// 换机器或换端口不需要改每张画布。默认值面向 8G 显存：
+// 视频走 FlashVSR，图片走 Real-ESRGAN（写实）或 Anime（线稿）。
+type UpscaleConfig struct {
+	Enabled           bool   `yaml:"enabled"`
+	BaseURL           string `yaml:"base_url"`
+	Provider          string `yaml:"provider"`
+	VideoModel        string `yaml:"video_model"`
+	ImageModel        string `yaml:"image_model"`
+	Dtype             string `yaml:"dtype"`
+	Scale             int    `yaml:"scale"`
+	LocalRange        int    `yaml:"local_range"`
+	RequestTimeoutSec int    `yaml:"request_timeout_seconds"`
+	JobTimeoutSec     int    `yaml:"job_timeout_seconds"`
+}
+
 // DocumentMCPConfig contains stdio document MCP runtime configuration loaded
 // from YAML before environment overrides are applied.
 type DocumentMCPConfig struct {
@@ -113,6 +132,22 @@ func defaults() ServerConfig {
 			MaxSectionChars:     12000,
 			InstructionDelivery: "native",
 		},
+		Upscale: UpscaleConfig{
+			Enabled:    true,
+			BaseURL:    "http://127.0.0.1:8010",
+			Provider:   "local",
+			VideoModel: "flashvsr",
+			// 写实角色（本项目的漫剧风格）用通用照片模型；线稿/二次元立绘才用
+			// realesrgan-anime。实测 anime 模型会把毛孔、睫毛、眼神光抹成色块，
+			// 见 docs/parity/UPSCALE.md §11。
+			ImageModel:        "realesrgan",
+			Dtype:             "fp8",
+			Scale:             2,
+			LocalRange:        11,
+			RequestTimeoutSec: 30,
+			// 真实 720P 素材 97 帧就要 56 分钟，900 秒会把正常任务判成超时。
+			JobTimeoutSec: 7200,
+		},
 	}
 }
 
@@ -135,6 +170,7 @@ func normalize(config ServerConfig) ServerConfig {
 	config.LibTV = normalizeLocalCLIConfig(config.LibTV)
 	config.Pippit = normalizeLocalCLIConfig(config.Pippit)
 	config.Billing = normalizeBillingConfig(config.Billing)
+	config.Upscale = normalizeUpscaleConfig(config.Upscale)
 	config.InternalAPI = normalizeInternalAPIConfig(config.InternalAPI)
 	config.DocumentMCP = normalizeDocumentMCPConfig(config.DocumentMCP)
 	if config.Prompt.MaxSectionChars <= 0 {
@@ -174,6 +210,43 @@ func normalizeLocalCLIConfig(config LocalCLIConfig) LocalCLIConfig {
 
 func normalizeBillingConfig(config BillingConfig) BillingConfig {
 	config.PriceOverlayPath = strings.TrimSpace(config.PriceOverlayPath)
+	return config
+}
+
+func normalizeUpscaleConfig(config UpscaleConfig) UpscaleConfig {
+	defaults := defaults().Upscale
+	config.BaseURL = strings.TrimRight(strings.TrimSpace(config.BaseURL), "/")
+	if config.BaseURL == "" {
+		config.BaseURL = defaults.BaseURL
+	}
+	config.Provider = strings.ToLower(strings.TrimSpace(config.Provider))
+	if config.Provider != "local" && config.Provider != "cloud" {
+		config.Provider = defaults.Provider
+	}
+	config.VideoModel = strings.TrimSpace(config.VideoModel)
+	if config.VideoModel == "" {
+		config.VideoModel = defaults.VideoModel
+	}
+	config.ImageModel = strings.TrimSpace(config.ImageModel)
+	if config.ImageModel == "" {
+		config.ImageModel = defaults.ImageModel
+	}
+	config.Dtype = strings.ToLower(strings.TrimSpace(config.Dtype))
+	if config.Dtype != "fp8" && config.Dtype != "bf16" {
+		config.Dtype = defaults.Dtype
+	}
+	if config.Scale != 2 && config.Scale != 4 {
+		config.Scale = defaults.Scale
+	}
+	if config.LocalRange <= 0 || config.LocalRange > 31 {
+		config.LocalRange = defaults.LocalRange
+	}
+	if config.RequestTimeoutSec <= 0 {
+		config.RequestTimeoutSec = defaults.RequestTimeoutSec
+	}
+	if config.JobTimeoutSec <= 0 {
+		config.JobTimeoutSec = defaults.JobTimeoutSec
+	}
 	return config
 }
 

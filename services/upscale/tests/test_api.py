@@ -1,10 +1,16 @@
-"""服务的最小回归：工作流图结构、帧率解析和路由契约。"""
+"""服务的最小回归：工作流图结构、帧率解析、代理绕开和路由契约。"""
 
 from __future__ import annotations
+
+import asyncio
+import json
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
 from fastapi.testclient import TestClient
 
+from app.comfy import ComfyClient, ComfyError
 from app.jobs import _parse_rate, InvalidJobError
 from app.main import app, manager
 from app.pipelines import image_graph, output_node_id, video_graph
@@ -98,3 +104,53 @@ def test_submit_validates_scale() -> None:
         asyncio.run(
             manager.submit(kind="image", scale=3, source_name="a.png", source=b"x", dtype="fp16")
         )
+
+
+def test_client_ignores_system_proxy(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Windows 开着系统代理时，127.0.0.1 也必须直连，否则拿到空 body 的 502。"""
+    body = json.dumps({"devices": [{"vram_total": 1, "vram_free": 0}]}).encode()
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:  # noqa: N802 - http.server 的命名约定
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args: object) -> None:
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    # 指向一个必然连不上的代理：只要客户端仍读环境变量，这个用例就会失败。
+    monkeypatch.setenv("HTTP_PROXY", "http://127.0.0.1:1")
+    monkeypatch.setenv("ALL_PROXY", "http://127.0.0.1:1")
+    try:
+        client = ComfyClient(f"http://127.0.0.1:{server.server_port}", 5)
+        stats = asyncio.run(client.system_stats())
+    finally:
+        server.shutdown()
+
+    assert stats["devices"][0]["vram_total"] == 1
+
+
+def test_client_reports_http_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:  # noqa: N802
+            self.send_response(502)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+        def log_message(self, *args: object) -> None:
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        client = ComfyClient(f"http://127.0.0.1:{server.server_port}", 5)
+        with pytest.raises(ComfyError, match="502"):
+            asyncio.run(client.system_stats())
+    finally:
+        server.shutdown()

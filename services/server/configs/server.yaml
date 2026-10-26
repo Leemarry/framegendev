@@ -48,3 +48,14 @@ billing:
 prompt:
   max_section_chars: 12000
   instruction_delivery: native # native (default) or inline rollback mode.
+# upscale:                    # 画布「超分」工具调用的独立微服务；MEDIAGO_UPSCALE_* 覆盖
+#   enabled: true             # false 时工具显示为不可用，不影响画布其它功能
+#   base_url: "http://127.0.0.1:8010"
+#   provider: local           # local | cloud，两者共用同一套接口契约
+#   video_model: flashvsr     # 时序视频超分；8G 显存走 FP8 + 分块
+#   image_model: realesrgan   # 写实角色用 realesrgan；线稿/二次元才用 realesrgan-anime
+#   dtype: fp8                # fp8 | bf16；bf16 在 8G 上跑 4x 容易 OOM
+#   scale: 2                  # 默认 720P→1080P；4 为精品档
+#   local_range: 11           # 时序窗口，11 更稳、7 更锐
+#   request_timeout_seconds: 30
+#   job_timeout_seconds: 7200 # 真实 720P 97 帧实测 56 分钟，太小会把正常任务判成超时
