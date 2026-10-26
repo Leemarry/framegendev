@@ -40,6 +40,18 @@ export function withMediaInputs(graph: WorkflowGraph): WorkflowGraph {
 	return changed ? { ...graph, nodes } : graph;
 }
 
+/**
+ * 素材节点自己产出的素材（超分结果、换图结果等）。
+ *
+ * 有自己产物的节点不能再当成纯粹的中转：否则「源视频 → 超分节点」这类带输入连线的
+ * 结果节点会一直解析回上游原素材，节点上看到的、下载到的都不是新产物。
+ */
+const ownCandidateAssetId = (node: WorkflowNode) => {
+	const index = node.data.selectedCandidate ?? 0;
+	const candidate = node.data.candidates?.[index];
+	return candidate?.assetId;
+};
+
 /** Resolve live connected media, never persist copied output that becomes stale after disconnect. */
 export function resolveWorkflowOutput(
 	graph: WorkflowGraph,
@@ -57,7 +69,8 @@ export function resolveWorkflowOutput(
 		(handle) => handle.type === "source" && (!handleId || handle.id === handleId),
 	);
 	if (!source) return {};
-	if (isMediaRelay(node)) {
+	// 空壳中转才回溯上游；已经跑出自己产物的节点以自己为准。
+	if (isMediaRelay(node) && !ownCandidateAssetId(node)) {
 		const input = graph.edges.find((edge) => edge.target === node.id);
 		if (input)
 			return resolveWorkflowOutput(

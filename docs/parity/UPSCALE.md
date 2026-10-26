@@ -370,3 +370,25 @@ data.upscale?: { scale: 2 | 4; dtype?: "fp8" | "bf16"; auto?: boolean }
 `8188`（ComfyUI）。2026-10-26 就出现过后端和前端在跑、微服务与 ComfyUI 都没起的情况，
 此时点任何超分都不会有产物；`GET /api/v1/upscale/health` 的 `reachable:false` 会直接说出原因。
 
+### 12.5 「看不出效果、下载下来不是 2K」的根因
+
+用户报「点了超分看不出效果、下载下来不是 2K」，分两个原因，都已修：
+
+1. **微服务与 ComfyUI 没起**（见上）。没有产物，界面自然只剩原素材。
+2. **派生节点被当成纯中转，解析回上游原素材**——这是真 bug，也是「下载不是 2K」的直接原因：
+   `imageNode` / `videoNode` 的能力表里是 `dropMedia: true`（素材中转），
+   `resolveWorkflowOutput()` 对中转节点一律沿输入边回溯上游。超分派生节点恰好「有输入连线 + 有自己的产物」，
+   于是节点上预览、下载、以及下游引用拿到的都是**源素材**，看起来就像超分没生效。
+
+   修法：中转节点只有在**自己还没有产物**时才透传上游（`lib/workflow-node-output.ts`），
+   一旦有选中候选就以自己为准。空壳中转（拖素材之前、刚连线时）行为不变，
+   断开连线仍会回到空，不会留一份陈旧副本。
+   「图片生成视频」之所以没这个毛病，是因为它派生的是 `imageGeneration`（非中转节点）；
+   超分派生素材节点更合适（结果就是素材），所以修解析层而不是换节点类型。
+
+回归用例：`lib/workflow-node-output.test.ts` 的「results a relay produced itself win over the upstream」
+与 `lib/workflow-upscale-node.test.ts`（9 项）一起钉住这两条。
+
+自查口径：派生节点跑完后，节点上显示的分辨率、`outputs[handle].value`、素材库里新资产的尺寸三者必须一致，
+文件名里的 `<宽>x<高>` 就是核对凭据。
+

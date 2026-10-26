@@ -53,6 +53,36 @@ describe("connected media outputs", () => {
 		graph.edges = graph.edges.filter((edge) => edge.target !== relay.id);
 		expect(resolveWorkflowOutput(graph, second.id).output).toBeUndefined();
 	});
+	it("results a relay produced itself win over the upstream it is connected to", () => {
+		// 超分节点就是这种形状：源视频 → 派生节点，节点上有自己的产物。
+		// 若解析回上游，节点上看到的和下载到的都会是原素材，改动等于没生效。
+		const source = node("source", "videoNode"),
+			upscaled = node("upscaled", "videoNode");
+		source.data.outputs = { output: { dataType: "VIDEO", value: "/origin.mp4" } };
+		source.data.config = { params: { assetId: "asset-origin" } };
+		const graph = { ...emptyWorkflowGraphV4(), nodes: [source, upscaled] };
+		const edge = connectionToNewNode(
+			graph,
+			{ nodeId: source.id, handleId: "output", type: "source" },
+			upscaled,
+		);
+		graph.edges.push(edge!);
+
+		// 还没跑出结果时，空壳节点照旧透传上游。
+		expect(resolveWorkflowOutput(graph, upscaled.id).output?.value).toBe("/origin.mp4");
+
+		upscaled.data.outputs = { output: { dataType: "VIDEO", value: "/upscaled.mp4" } };
+		upscaled.data.config = { params: { assetId: "asset-upscaled" } };
+		upscaled.data.candidates = [
+			{ url: "/upscaled.mp4", dataType: "VIDEO", assetId: "asset-upscaled" },
+		];
+		upscaled.data.selectedCandidate = 0;
+
+		expect(resolveWorkflowOutput(graph, upscaled.id)).toMatchObject({
+			output: { value: "/upscaled.mp4" },
+			assetId: "asset-upscaled",
+		});
+	});
 	it("upgrades saved media ports without breaking output IDs and accepts legacy STRING text", () => {
 		const media = node("old", "imageNode");
 		media.data.handles = [{ id: "old-output", type: "source", dataType: "IMAGE" }];
