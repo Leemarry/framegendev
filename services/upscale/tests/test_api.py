@@ -154,3 +154,45 @@ def test_client_reports_http_error(monkeypatch: pytest.MonkeyPatch) -> None:
             asyncio.run(client.system_stats())
     finally:
         server.shutdown()
+
+
+def test_image_model_defaults_to_general_real_esrgan() -> None:
+    """写实素材是常态；anime 模型会把毛孔睫毛抹平，只能按需显式指定。"""
+    from app.settings import settings
+
+    assert settings.resolve_image_model("") == "RealESRGAN_x4plus.pth"
+
+
+@pytest.mark.parametrize(
+    ("requested", "expected"),
+    [
+        ("realesrgan", "RealESRGAN_x4plus.pth"),
+        ("realesrgan-x4plus", "RealESRGAN_x4plus.pth"),
+        ("realesrgan-anime", "RealESRGAN_x4plus_anime_6B.pth"),
+        # 未识别的值（含路径穿越）一律退回默认模型，不把文件名透传给 ComfyUI。
+        ("../../evil.pth", "RealESRGAN_x4plus.pth"),
+    ],
+)
+def test_resolve_image_model(requested: str, expected: str) -> None:
+    from app.settings import settings
+
+    assert settings.resolve_image_model(requested) == expected
+
+
+def test_image_job_uses_requested_model() -> None:
+    """model 字段以前是死的，现在必须真的进到工作流图里。"""
+    from app.jobs import JobRecord
+
+    job = JobRecord(
+        job_id="x",
+        kind="image",
+        scale=4,
+        source_name="a.png",
+        source=b"x",
+        dtype="fp16",
+        model="realesrgan-anime",
+    )
+    graph = manager._graph(job, uploaded="a.png")
+    loader = next(node for node in graph.values() if node["class_type"] == "UpscaleModelLoader")
+
+    assert loader["inputs"]["model_name"] == "RealESRGAN_x4plus_anime_6B.pth"

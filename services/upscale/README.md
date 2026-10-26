@@ -1,7 +1,7 @@
 # framegendev 超分微服务
 
 按 [UPSCALE.md §3](../../docs/parity/UPSCALE.md) 的契约实现，把 ComfyUI 的 FlashVSR（视频）和
-Real-ESRGAN Anime（图片）包装成独立 HTTP 服务。Go 后端通过 `server.yaml` 的 `upscale.base_url`
+Real-ESRGAN（图片）包装成独立 HTTP 服务。Go 后端通过 `server.yaml` 的 `upscale.base_url`
 访问它，节点不保存地址也不保存单次参数。
 
 ## 运行
@@ -14,7 +14,8 @@ uv pip install --python .venv\Scripts\python.exe -e ".[test]"
 ```
 
 前置条件：ComfyUI 跑在 `127.0.0.1:8188`，已装 `ComfyUI-FlashVSR_Stable` 节点与
-`models/FlashVSR-v1.1` 权重，`models/upscale_models` 里有 `RealESRGAN_x4plus_anime_6B.pth`。
+`models/FlashVSR-v1.1` 权重，`models/upscale_models` 里有 `RealESRGAN_x4plus.pth`（写实，默认）
+与 `RealESRGAN_x4plus_anime_6B.pth`（线稿/二次元）。
 ComfyUI 必须用 UTF-8 启动（`PYTHONUTF8=1`）：FlashVSR 会打印 emoji，GBK 控制台会让任务直接失败，
 仓库外的 `E:\AI\ComfyUI\startComfyUi.cmd` 已加上这两行环境变量。
 
@@ -30,9 +31,9 @@ ComfyUI 必须用 UTF-8 启动（`PYTHONUTF8=1`）：FlashVSR 会打印 emoji，
 | `UPSCALE_VIDEO_VAE` | `Wan2.1` | VAE 选择 |
 | `UPSCALE_VIDEO_ATTENTION` | `sparse_sage_attention` | 注意力后端 |
 | `UPSCALE_VIDEO_CHUNK` | `16` | 帧分块大小 |
-| `UPSCALE_IMAGE_MODEL` | `RealESRGAN_x4plus_anime_6B.pth` | 图片放大模型 |
+| `UPSCALE_IMAGE_MODEL` | `RealESRGAN_x4plus.pth` | 图片放大模型（写实默认；线稿用 `anime_6B`） |
 | `UPSCALE_DTYPE` | `fp16` | 对外声明的精度 |
-| `UPSCALE_JOB_TIMEOUT` | `1800` | 单任务超时（秒） |
+| `UPSCALE_JOB_TIMEOUT` | `7200` | 单任务超时（秒）；真实 720P 97 帧要 56 分钟 |
 
 ## 接口
 

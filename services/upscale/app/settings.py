@@ -1,7 +1,7 @@
 """超分微服务的运行配置。
 
 所有可调项都从环境变量读取，默认值面向 8G 显存的 4060 Laptop：
-视频走 FlashVSR tiny-long + 分块，图片走 Real-ESRGAN Anime。
+视频走 FlashVSR tiny-long + 分块，图片默认走通用 Real-ESRGAN（写实素材）。
 """
 
 from __future__ import annotations
@@ -35,7 +35,7 @@ class Settings:
     video_vae: str = _env("UPSCALE_VIDEO_VAE", "Wan2.1")
     video_attention: str = _env("UPSCALE_VIDEO_ATTENTION", "sparse_sage_attention")
     video_chunk_size: int = _env_int("UPSCALE_VIDEO_CHUNK", 16)
-    image_model: str = _env("UPSCALE_IMAGE_MODEL", "RealESRGAN_x4plus_anime_6B.pth")
+    image_model: str = _env("UPSCALE_IMAGE_MODEL", "RealESRGAN_x4plus.pth")
     device: str = _env("UPSCALE_DEVICE", "cuda:0")
     dtype: str = _env("UPSCALE_DTYPE", "fp16")
     request_timeout: int = _env_int("UPSCALE_REQUEST_TIMEOUT", 60)
