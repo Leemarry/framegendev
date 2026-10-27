@@ -1,4 +1,4 @@
-import { ImagePlus, Plus, X } from "lucide-react";
+import { Plus, X } from "lucide-react";
 import { useMemo, useState } from "react";
 import { PhotoProvider, PhotoView } from "react-photo-view";
 import useSWR from "swr";
@@ -30,17 +30,19 @@ export const DocumentSectionReferenceManager = ({
 	sectionId,
 	selectedAssets,
 	referenceAssets,
+	showPrimaryBadge = false,
 	onReplace,
 }: {
 	bodyReferenceCount?: number;
 	category?: DocumentCategory | string;
 	className?: string;
 	documentId: string;
-	layout?: "sidecar" | "strip";
+	layout?: "overlay" | "strip";
 	projectId: string;
 	sectionId: string;
 	selectedAssets: SelectedGenerationAsset[];
 	referenceAssets: SectionReferenceImage[];
+	showPrimaryBadge?: boolean;
 	onReplace: (sectionId: string, assetIds: string[]) => Promise<void>;
 }) => {
 	const [open, setOpen] = useState(false);
@@ -154,7 +156,7 @@ export const DocumentSectionReferenceManager = ({
 										{draftAssets.map((asset) => (
 											<div
 												key={asset.id}
-												className="relative size-11 shrink-0 rounded-sm border border-border bg-muted"
+												className="relative size-20 shrink-0 rounded-sm border border-border bg-muted"
 												title={asset.filename}
 											>
 												<img
@@ -206,67 +208,57 @@ export const DocumentSectionReferenceManager = ({
 		/>
 	);
 
-	if (layout === "sidecar" && referenceAssets.length === 0) {
+	if (layout === "overlay") {
 		return (
-			<div
-				className={cn(
-					"document-result-reference-sidecar document-result-reference-sidecar-empty flex min-h-0 flex-col border-l border-border bg-card p-1",
-					className,
-				)}
-			>
-				<button
-					type="button"
-					className="flex min-h-0 flex-1 flex-col items-center justify-center gap-1 rounded-sm border border-dashed border-border bg-muted/40 text-muted-foreground hover:border-primary hover:text-primary"
-					aria-label="添加副图参考"
-					title="添加副图参考"
-					onClick={() => setOpen(true)}
-				>
-					<span className="text-[9px] tracking-widest [writing-mode:vertical-rl]">副图</span>
-					<ImagePlus className="size-4" />
-				</button>
-				{pickerDialog}
-			</div>
-		);
-	}
-
-	if (layout === "sidecar") {
-		return (
-			<div
-				className={cn(
-					"document-result-reference-sidecar flex min-h-0 flex-col border-l border-border bg-card p-1.5",
-					className,
-				)}
-			>
-				<div className="flex min-h-0 flex-1 flex-col items-center justify-end gap-1 overflow-y-auto">
-					<PhotoProvider>
-						{referenceAssets.map((asset, index) => {
-							const src = referenceAssetSource(asset);
-							const label = asset.title ?? `副图 ${index + 1}`;
-							return (
-								<PhotoView key={asset.id} src={src}>
-									<button
-										type="button"
-										className="size-10 shrink-0 overflow-hidden rounded-sm border border-border bg-muted"
-										aria-label={`预览副图 ${index + 1}`}
-										title={label}
-									>
-										<img src={src} alt={label} className="size-full object-cover" loading="lazy" />
-									</button>
-								</PhotoView>
-							);
-						})}
-					</PhotoProvider>
+			<div className={cn("document-result-reference-overlay", className)}>
+				<div className="document-result-reference-actions">
+					{showPrimaryBadge ? (
+						<button
+							type="button"
+							className="document-result-image-badge document-result-primary"
+							title="管理主图和副图"
+							onClick={() => setOpen(true)}
+						>
+							主图
+						</button>
+					) : null}
+					<button
+						type="button"
+						className="document-result-image-badge document-result-reference-trigger"
+						aria-label="添加副图参考"
+						title="添加副图参考"
+						onClick={() => setOpen(true)}
+					>
+						副图
+					</button>
 				</div>
-				<button
-					type="button"
-					className="mt-1 flex h-12 shrink-0 flex-col items-center justify-center gap-0.5 rounded-sm border border-dashed border-border bg-muted/40 text-muted-foreground hover:border-primary hover:text-primary"
-					aria-label="添加副图参考"
-					title="添加副图参考"
-					onClick={() => setOpen(true)}
-				>
-					<span className="text-[9px] tracking-widest">副图</span>
-					<ImagePlus className="size-4" />
-				</button>
+				{referenceAssets.length > 0 ? (
+					<PhotoProvider>
+						<div className="document-result-reference-thumbnails">
+							{referenceAssets.map((asset, index) => {
+								const src = referenceAssetSource(asset);
+								const label = asset.title ?? `副图 ${index + 1}`;
+								return (
+									<PhotoView key={asset.id} src={src}>
+										<button
+											type="button"
+											className="document-result-reference-thumbnail"
+											aria-label={`预览副图 ${index + 1}`}
+											title={label}
+										>
+											<img
+												src={src}
+												alt={label}
+												className="size-full object-cover"
+												loading="lazy"
+											/>
+										</button>
+									</PhotoView>
+								);
+							})}
+						</div>
+					</PhotoProvider>
+				) : null}
 				{pickerDialog}
 			</div>
 		);

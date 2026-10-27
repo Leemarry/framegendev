@@ -2170,3 +2170,12 @@ lint／format／build 通过。浏览器使用临时响应验证剧本与分镜 
 验证：`DocumentSectionReferenceManager` 5 项（含弹窗内移除、上传后默认选中）、`MaterialLibraryImportDialog` 5 项、`mention-generation-references` 6 项、`mention-resolver` 8 项通过；服务端生成包 `go test ./services/server/internal/service/generation` 通过，新增 `TestMentionResolvesStaleSectionIDByTitle`。工作区 `pnpm build` 通过。浏览器截图 `.cache/character-sidecar-new.png` 确认右侧缩略图与底部「副图」添加块；弹窗视觉未单独截图验收。
 
 数据安全：无数据库字段/迁移；不改主图单选语义；只增加不存在的旧 id 的只读回退，不覆盖原 mention 文档数据；上传沿用既有素材库 API；失败时保留已选状态和错误提示。
+
+### 2026-10-28：副图改为图片内浮层
+
+用户反馈结果卡右侧副图栏会压缩主图内容，且弹窗里主图和副图预览一大一小。现在：
+
+- 结果卡不再保留右侧副图栏，主图占满卡片宽度；主图右上角使用与旧「主图」徽标同款灰底白字按钮：「主图」「副图」。两个按钮都打开同一个素材选择弹窗。
+- 已选副图缩略图从 26px 起沿图片右缘纵向排列；超过可用高度时只在缩略图容器内滚动，不再横向铺满或占用主图宽度；点击缩略图仍走 `PhotoView`。
+- 弹窗内「主图」与「已选副图」预览统一为 `size-20`（80px），保持同样边框和圆角；素材库、上传、`×` 移除和保存副图流程不变。
+- 验证：`DocumentSectionReferenceManager` 6 项、`DocumentGenerationResult` 2 项、缓存刷新 1 项通过；浏览器确认主图/副图徽标同入口、副图缩略图沿右缘竖排且不横向铺开、弹窗主/副图预览同为 80px。

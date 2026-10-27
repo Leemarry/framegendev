@@ -122,8 +122,23 @@ export const DocumentGenerationResult = ({
 							<span className="text-xs">等待生成图片</span>
 						</div>
 					)}
-					{(current || (!preview && selected)) && (
-						<span className="document-result-primary">主图</span>
+					{onReplaceSectionReferences ? (
+						<DocumentSectionReferenceManager
+							bodyReferenceCount={bodyReferenceCount}
+							category={resource.sourceCategory}
+							documentId={resource.documentId}
+							layout="overlay"
+							projectId={projectId}
+							referenceAssets={sectionReferenceImages}
+							sectionId={resource.sectionId}
+							selectedAssets={selectedAssets}
+							showPrimaryBadge={current || (!preview && Boolean(selected))}
+							onReplace={onReplaceSectionReferences}
+						/>
+					) : (
+						(current || (!preview && selected)) && (
+							<span className="document-result-image-badge document-result-primary">主图</span>
+						)
 					)}
 					{status?.kind === "pending" && (
 						<div
@@ -137,20 +152,6 @@ export const DocumentGenerationResult = ({
 						</div>
 					)}
 				</div>
-				{onReplaceSectionReferences ? (
-					<DocumentSectionReferenceManager
-						bodyReferenceCount={bodyReferenceCount}
-						category={resource.sourceCategory}
-						className="h-full"
-						documentId={resource.documentId}
-						layout="sidecar"
-						projectId={projectId}
-						referenceAssets={sectionReferenceImages}
-						sectionId={resource.sectionId}
-						selectedAssets={selectedAssets}
-						onReplace={onReplaceSectionReferences}
-					/>
-				) : null}
 			</div>
 			<div className="document-result-title">
 				<h3

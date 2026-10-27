@@ -56,9 +56,10 @@ const referenceAsset: SectionReferenceImage = {
 };
 
 const renderManager = (props: {
-	layout?: "sidecar" | "strip";
+	layout?: "overlay" | "strip";
 	referenceAssets: SectionReferenceImage[];
 	selectedAssets?: SelectedGenerationAsset[];
+	showPrimaryBadge?: boolean;
 	onReplace?: (sectionId: string, assetIds: string[]) => Promise<void>;
 }) =>
 	render(
@@ -74,6 +75,7 @@ const renderManager = (props: {
 					selectedAssets={
 						props.selectedAssets ?? [selectedAsset("main-image", "character", "当前主图")]
 					}
+					showPrimaryBadge={props.showPrimaryBadge ?? false}
 					onReplace={props.onReplace ?? vi.fn().mockResolvedValue(undefined)}
 				/>
 			</PhotoProvider>
@@ -94,16 +96,16 @@ describe("DocumentSectionReferenceManager", () => {
 
 	afterEach(cleanup);
 
-	it("collapses an empty sidecar to a single add affordance", () => {
-		renderManager({ layout: "sidecar", referenceAssets: [] });
+	it("shows a single add affordance when there are no secondary references", () => {
+		renderManager({ layout: "overlay", referenceAssets: [] });
 
 		expect(screen.getByRole("button", { name: "添加副图参考" })).toBeInTheDocument();
-		expect(screen.queryByRole("button", { name: "预览当前副图" })).not.toBeInTheDocument();
+		expect(screen.queryByRole("button", { name: "预览副图 1" })).not.toBeInTheDocument();
 	});
 
-	it("renders a sidecar preview with vertically stacked secondary thumbnails", () => {
+	it("renders secondary thumbnails over the main image", () => {
 		renderManager({
-			layout: "sidecar",
+			layout: "overlay",
 			referenceAssets: [
 				referenceAsset,
 				{
@@ -121,6 +123,18 @@ describe("DocumentSectionReferenceManager", () => {
 		expect(screen.getByRole("button", { name: "添加副图参考" })).toBeInTheDocument();
 	});
 
+	it("opens the same picker from the 主图 badge", async () => {
+		renderManager({
+			layout: "overlay",
+			referenceAssets: [referenceAsset],
+			showPrimaryBadge: true,
+		});
+
+		fireEvent.click(screen.getByRole("button", { name: "主图" }));
+
+		expect(await screen.findByRole("dialog", { name: "从素材库中选择" })).toBeInTheDocument();
+	});
+
 	it("opens the project material library with the main image and current references", async () => {
 		const onReplace = vi.fn().mockResolvedValue(undefined);
 		renderManager({ referenceAssets: [referenceAsset], onReplace });
@@ -131,6 +145,12 @@ describe("DocumentSectionReferenceManager", () => {
 		expect(dialog).toBeInTheDocument();
 		expect(screen.getByAltText("当前主图")).toBeInTheDocument();
 		expect(screen.getByText("已选副图 1")).toBeInTheDocument();
+		expect(screen.getByAltText("当前主图").parentElement?.className).toContain("size-20");
+		expect(
+			screen
+				.getAllByAltText("已有副图")
+				.some((image) => image.parentElement?.className.includes("size-20")),
+		).toBe(true);
 		expect(screen.getByText("角色备选")).toBeInTheDocument();
 		expect(screen.getByText("道具备选")).toBeInTheDocument();
 

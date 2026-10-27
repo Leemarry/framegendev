@@ -123,7 +123,6 @@
 	box-shadow: var(--shadow-sm);
 }
 .document-result-media {
-	display: flex;
 	height: 208px;
 	overflow: hidden;
 	border-radius: 10px 10px 0 0;
@@ -131,7 +130,7 @@
 .document-result-image {
 	position: relative;
 	display: flex;
-	flex: 1 1 auto;
+	width: 100%;
 	align-items: center;
 	justify-content: center;
 	height: 100%;
@@ -140,24 +139,74 @@
 	border-radius: 0;
 	background: var(--muted);
 }
-.document-result-reference-sidecar {
-	flex: 0 0 7.5rem;
-	min-width: 0;
-}
-.document-result-reference-sidecar-empty {
-	flex-basis: 2.25rem;
-}
-.document-result-primary {
+.document-result-reference-overlay {
 	position: absolute;
-	right: 10px;
-	top: 10px;
+	top: 6px;
+	right: 6px;
+	bottom: 6px;
+	z-index: 2;
+	display: flex;
+	max-width: calc(100% - 16px);
+	flex-direction: column;
+	align-items: flex-end;
+	gap: 5px;
+	pointer-events: none;
+}
+.document-result-reference-actions {
+	display: flex;
+	gap: 4px;
+	pointer-events: auto;
+}
+.document-result-image-badge {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	min-height: 22px;
 	padding: 4px 7px;
+	border: 0;
 	border-radius: 5px;
+	font-family: inherit;
 	font-size: 10px;
 	font-weight: 600;
+	line-height: 1;
 	color: var(--background);
 	background: color-mix(in srgb, var(--foreground) 80%, transparent);
 	backdrop-filter: blur(5px);
+	cursor: pointer;
+}
+.document-result-image-badge:hover {
+	background: color-mix(in srgb, var(--foreground) 92%, transparent);
+}
+.document-result-image > .document-result-primary {
+	position: absolute;
+	top: 8px;
+	right: 8px;
+	z-index: 2;
+}
+.document-result-reference-thumbnails {
+	display: flex;
+	min-height: 0;
+	max-width: 100%;
+	flex-direction: column;
+	align-items: flex-end;
+	gap: 1px;
+	overflow-y: auto;
+	scrollbar-width: none;
+	pointer-events: auto;
+}
+.document-result-reference-thumbnails::-webkit-scrollbar {
+	display: none;
+}
+.document-result-reference-thumbnail {
+	flex: 0 0 26px;
+	width: 26px;
+	height: 26px;
+	padding: 0;
+	overflow: hidden;
+	border: 1px solid color-mix(in srgb, var(--background) 55%, transparent);
+	border-radius: 4px;
+	background: var(--muted);
+	box-shadow: 0 1px 3px rgb(0 0 0 / 25%);
 }
 .document-result-title {
 	display: flex;
