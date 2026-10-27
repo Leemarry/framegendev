@@ -2150,3 +2150,7 @@ lint／format／build 通过。浏览器使用临时响应验证剧本与分镜 
 - **UI**：生成结果卡与段落生成弹窗提供 section 级「管理参考图」，显示主图、附加参考和正文自动参考数量，可加入/移出附加参考；不在正文每张图片旁增加开关。引用块图片要参与时，必须显式加入参考组或设为主图。
 
 验证边界：本轮只做代码与单元/集成测试，未调用即梦/可灵真实额度，未做浏览器验收；供应商参考数量继续走既有 route capability/limit 校验，不按供应商硬编码。相关实现与测试文件：`generation_image_references.go`、`generation_document_context.go`、`generation_mention_images.go`、`generation_runtime_tasks.go`、`repository/generation_task_repo.go`、`markdown-image-references.ts`、`mention-generation-references.ts`、`document-generation-preflight.ts`、`DocumentSectionReferenceManager.tsx`。
+
+### 2026-10-27：副图入口收敛
+
+用户反馈段落参考管理把项目全部已选图片平铺，角色段会混入场景/道具图，且列表过长。现在 `DocumentSectionReferenceManager` 只在结果卡主图右下角提供「副图」按钮，点击打开弹窗；弹窗内只列出当前文档类别（角色/场景/道具）的已选图片，额外参考以「副图 N」chip 管理。正文图片自动参与本段生成、引用块图片不自动参与、主图仍由 `project_selected_assets` 单选语义维护；不新增逐图按钮。
