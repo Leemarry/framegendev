@@ -1,6 +1,6 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { PhotoProvider } from "react-photo-view";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type {
 	SectionReferenceImage,
 	SelectedGenerationAsset,
@@ -36,6 +36,38 @@ const referenceAsset: SectionReferenceImage = {
 };
 
 describe("DocumentSectionReferenceManager", () => {
+	afterEach(cleanup);
+
+	it("renders a sidecar preview with vertically stacked secondary thumbnails", () => {
+		render(
+			<PhotoProvider>
+				<DocumentSectionReferenceManager
+					category="character"
+					documentId="doc-1"
+					layout="sidecar"
+					referenceAssets={[
+						referenceAsset,
+						{
+							...referenceAsset,
+							assetId: "existing-ref-2",
+							id: "ref-2",
+							sortOrder: 1,
+							title: "第二张副图",
+						},
+					]}
+					sectionId="section-1"
+					selectedAssets={[selectedAsset("main-image", "character", "当前主图")]}
+					onReplace={vi.fn().mockResolvedValue(undefined)}
+				/>
+			</PhotoProvider>,
+		);
+
+		expect(screen.getByText("副图 2")).toBeInTheDocument();
+		expect(screen.getByRole("button", { name: "预览当前副图" })).toBeInTheDocument();
+		expect(screen.getByRole("button", { name: "预览副图 1" })).toBeInTheDocument();
+		expect(screen.getByRole("button", { name: "预览副图 2" })).toBeInTheDocument();
+	});
+
 	it("shows secondary thumbnails directly and only offers same-category additions", async () => {
 		const onReplace = vi.fn().mockResolvedValue(undefined);
 		render(

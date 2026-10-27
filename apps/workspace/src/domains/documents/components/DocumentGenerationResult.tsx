@@ -105,47 +105,52 @@ export const DocumentGenerationResult = ({
 			data-generation-result={src ? resource.blockId : undefined}
 			className={cn("document-result-card", "border-border", checked && "ring-1 ring-primary/10")}
 		>
-			<div className="document-result-image">
-				{src ? (
-					<PhotoView src={src}>
-						<img
-							src={src}
-							alt={resource.title}
-							className="h-full w-full cursor-zoom-in object-cover"
-							loading="lazy"
-						/>
-					</PhotoView>
-				) : (
-					<div className="flex flex-col items-center gap-2 text-muted-foreground">
-						<ImageIcon className="size-9" />
-						<span className="text-xs">等待生成图片</span>
-					</div>
-				)}
-				{(current || (!preview && selected)) && (
-					<span className="document-result-primary">主图</span>
-				)}
-				{status?.kind === "pending" && (
-					<div
-						role="status"
-						className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-background/70 text-foreground backdrop-blur-sm"
-					>
-						<Loader2 className="size-7 animate-spin" />
-						<span className="text-xs">{versions.length === 0 ? "正在生成" : "正在生成新版本"}</span>
-					</div>
-				)}
+			<div className="document-result-media">
+				<div className="document-result-image">
+					{src ? (
+						<PhotoView src={src}>
+							<img
+								src={src}
+								alt={resource.title}
+								className="h-full w-full cursor-zoom-in object-cover"
+								loading="lazy"
+							/>
+						</PhotoView>
+					) : (
+						<div className="flex flex-col items-center gap-2 text-muted-foreground">
+							<ImageIcon className="size-9" />
+							<span className="text-xs">等待生成图片</span>
+						</div>
+					)}
+					{(current || (!preview && selected)) && (
+						<span className="document-result-primary">主图</span>
+					)}
+					{status?.kind === "pending" && (
+						<div
+							role="status"
+							className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-background/70 text-foreground backdrop-blur-sm"
+						>
+							<Loader2 className="size-7 animate-spin" />
+							<span className="text-xs">
+								{versions.length === 0 ? "正在生成" : "正在生成新版本"}
+							</span>
+						</div>
+					)}
+				</div>
+				{onReplaceSectionReferences ? (
+					<DocumentSectionReferenceManager
+						bodyReferenceCount={bodyReferenceCount}
+						category={resource.sourceCategory}
+						className="h-full"
+						documentId={resource.documentId}
+						layout="sidecar"
+						referenceAssets={sectionReferenceImages}
+						sectionId={resource.sectionId}
+						selectedAssets={selectedAssets}
+						onReplace={onReplaceSectionReferences}
+					/>
+				) : null}
 			</div>
-			{onReplaceSectionReferences ? (
-				<DocumentSectionReferenceManager
-					bodyReferenceCount={bodyReferenceCount}
-					category={resource.sourceCategory}
-					className="px-3 pt-2"
-					documentId={resource.documentId}
-					referenceAssets={sectionReferenceImages}
-					sectionId={resource.sectionId}
-					selectedAssets={selectedAssets}
-					onReplace={onReplaceSectionReferences}
-				/>
-			) : null}
 			<div className="document-result-title">
 				<h3
 					className="min-w-0 truncate font-semibold"

@@ -122,15 +122,27 @@
 	background: var(--card);
 	box-shadow: var(--shadow-sm);
 }
-.document-result-image {
-	position: relative;
+.document-result-media {
 	display: flex;
-	align-items: center;
-	justify-content: center;
 	height: 208px;
 	overflow: hidden;
 	border-radius: 10px 10px 0 0;
+}
+.document-result-image {
+	position: relative;
+	display: flex;
+	flex: 1 1 auto;
+	align-items: center;
+	justify-content: center;
+	height: 100%;
+	min-width: 0;
+	overflow: hidden;
+	border-radius: 0;
 	background: var(--muted);
+}
+.document-result-reference-sidecar {
+	flex: 0 0 7.5rem;
+	min-width: 0;
 }
 .document-result-primary {
 	position: absolute;
