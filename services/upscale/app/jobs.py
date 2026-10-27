@@ -206,10 +206,11 @@ class JobManager:
     def _graph(self, job: JobRecord, uploaded: str) -> dict[str, Any]:
         if job.kind == "video":
             if self._video_mode(job) == "fast":
+                model_name, downscale = self.settings.resolve_frame_model(job.scale)
                 return video_frame_graph(
                     uploaded=uploaded,
-                    model_name=self.settings.video_frame_model,
-                    scale=job.scale,
+                    model_name=model_name,
+                    downscale=downscale,
                 )
             return video_graph(
                 uploaded=uploaded,

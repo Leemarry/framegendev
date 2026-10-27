@@ -36,8 +36,10 @@ class Settings:
     video_attention: str = _env("UPSCALE_VIDEO_ATTENTION", "sparse_sage_attention")
     video_chunk_size: int = _env_int("UPSCALE_VIDEO_CHUNK", 16)
     image_model: str = _env("UPSCALE_IMAGE_MODEL", "RealESRGAN_x4plus.pth")
-    # 视频「快速」模式用的逐帧模型；4× 权重，2× 需求在出图后等比缩小。
-    video_frame_model: str = _env("UPSCALE_VIDEO_FRAME_MODEL", "RealESRGAN_x4plus.pth")
+    # 视频「快速」模式的逐帧权重：2× 用原生 2 倍模型，4× 用 4 倍模型。
+    # 只有 4× 权重时 2× 会退化成「4× 出图再缩一半」，白算 4 倍像素。
+    video_frame_model_2x: str = _env("UPSCALE_VIDEO_FRAME_MODEL_2X", "RealESRGAN_x2plus.pth")
+    video_frame_model_4x: str = _env("UPSCALE_VIDEO_FRAME_MODEL", "RealESRGAN_x4plus.pth")
     # 视频默认档位：fast（逐帧，秒级/帧）或 quality（FlashVSR，分钟级/帧）。
     video_default_mode: str = _env("UPSCALE_VIDEO_DEFAULT_MODE", "fast")
     device: str = _env("UPSCALE_DEVICE", "cuda:0")
@@ -61,6 +63,15 @@ class Settings:
         if not key:
             return self.image_model
         return _IMAGE_MODELS.get(key.lower(), self.image_model)
+
+    def resolve_frame_model(self, scale: int) -> tuple[str, bool]:
+        """视频逐帧档用哪个权重、要不要在出图后缩小。
+
+        2× 有原生 2 倍权重就直接用；没配（留空）才退回 4× + 缩小。
+        """
+        if scale == 2:
+            return self.video_frame_model_2x or self.video_frame_model_4x, not self.video_frame_model_2x
+        return self.video_frame_model_4x, False
 
 
 # 写实角色用通用照片模型，线稿/立绘用 anime 模型；两者都是 4×。

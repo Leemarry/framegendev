@@ -119,8 +119,8 @@ describe("estimateUpscale", () => {
 		// 4.05 秒 × 24 ≈ 97 帧，正是我们实测过的那条片段。
 		// 默认档按高质量（FlashVSR 44.7 秒/帧）算：97 × 44.7 / 60 ≈ 72 分钟。
 		expect(estimateUpscale(4.05, 2)).toEqual({ frames: 97, minutes: 72 });
-		// 快速档同素材约 15 分钟，差 5 倍。
-		expect(estimateUpscale(4.05, 2, "fast")).toEqual({ frames: 97, minutes: 15 });
+		// 快速档换成原生 2× 权重后 1.8 秒/帧：97 × 1.8 / 60 ≈ 3 分钟，差 24 倍。
+		expect(estimateUpscale(4.05, 2, "fast")).toEqual({ frames: 97, minutes: 3 });
 	});
 
 	it("4× 比 2× 更贵，不会给出乐观估计", () => {

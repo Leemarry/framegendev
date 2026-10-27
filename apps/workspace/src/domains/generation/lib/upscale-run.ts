@@ -89,11 +89,11 @@ export function isSettled(job: UpscaleJob): boolean {
  *
  * quality（FlashVSR）：真实 720P 素材 97 帧 3377 秒 ≈ 34.8 秒/帧（§11.1）；
  *   2026-10-26 复测 8 帧 720P→1440P 单块不搬权重 44.7 秒/帧，取后者更保守。
- * fast（逐帧 Real-ESRGAN）：端到端实测 2× 9.1 秒/帧、4× 8.7 秒/帧——
- *   权重本来就是 4×，2× 多一步缩小，所以两档几乎同价。
+ * fast（逐帧 Real-ESRGAN）：端到端实测 2× 1.8 秒/帧（原生 2× 权重）、4× 8.7 秒/帧。
+ *   「2× 和 4× 一样贵」的旧结论只成立于「4× 出图再缩小」那条路，换原生权重后不再成立。
  */
 const secondsPerFrame: Record<UpscaleVideoMode, { 2: number; 4: number }> = {
-	fast: { 2: 9.3, 4: 9 },
+	fast: { 2: 1.8, 4: 8.7 },
 	quality: { 2: 44.7, 4: 107 },
 };
 

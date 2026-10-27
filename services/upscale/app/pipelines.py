@@ -106,15 +106,14 @@ def video_frame_graph(
     *,
     uploaded: str,
     model_name: str,
-    scale: int,
+    downscale: bool = False,
     prefix: str = "upscale/video-frame",
 ) -> Graph:
     """逐帧放大：快，但没有时序建模。
 
-    FlashVSR 是扩散式时序超分，实测 51.8 秒/帧（720P→1440P，8G 卡）；
-    逐帧 Real-ESRGAN 同素材 3.5–9.3 秒/帧，差一个数量级。
-    代价是相邻帧独立放大，明显运动处可能出现闪烁——漫剧这类低运动、
-    线稿为主的素材通常可以接受，所以两档都由用户选，不替用户决定。
+    模型倍数由 `model_name` 决定：装了 `RealESRGAN_x2plus.pth` 时 2× 直接出图；
+    只有 4× 权重时用 `downscale=True` 让它出 4× 再缩一半——那条路白算 4 倍像素，
+    实测 2× 9.1 秒/帧、4× 8.7 秒/帧，几乎同价，就是因为这个。
     """
     graph: Graph = {
         "1": {"class_type": "LoadVideo", "inputs": {"file": uploaded}},
@@ -126,8 +125,8 @@ def video_frame_graph(
         },
     }
     tail = "4"
-    if scale == 2:
-        # 权重固定 4×，2× 需求等比缩小；lanczos 比 area 更锐利。
+    if downscale:
+        # 4× 权重出 4×，再等比缩到 2×；lanczos 比 area 更锐利。
         graph["5"] = {
             "class_type": "ImageScaleBy",
             "inputs": {"image": ["4", 0], "upscale_method": "lanczos", "scale_by": 0.5},

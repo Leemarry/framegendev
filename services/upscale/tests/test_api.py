@@ -42,21 +42,37 @@ def test_video_frame_graph_is_frame_by_frame() -> None:
     """快速档：逐帧 Real-ESRGAN，没有时序模型，也不碰 FlashVSR。"""
     graph = video_frame_graph(
         uploaded="clip.mp4",
-        model_name="RealESRGAN_x4plus.pth",
-        scale=2,
+        model_name="RealESRGAN_x2plus.pth",
     )
 
     assert graph["3"]["class_type"] == "UpscaleModelLoader"
     assert graph["4"]["class_type"] == "ImageUpscaleWithModel"
     assert graph["4"]["inputs"]["image"] == ["2", 0]
-    # 权重固定 4×，2× 需求靠一次等比缩小；4× 时不该出现这个节点。
-    assert graph["5"]["inputs"]["scale_by"] == 0.5
-    assert graph["6"]["inputs"]["images"] == ["5", 0]
+    # 原生 2× 权重直接出图，不该多一步缩小。
+    assert "5" not in graph
+    assert graph["6"]["inputs"]["images"] == ["4", 0]
     assert output_node_id(graph) == "7"
 
-    four = video_frame_graph(uploaded="clip.mp4", model_name="RealESRGAN_x4plus.pth", scale=4)
-    assert "5" not in four
-    assert four["6"]["inputs"]["images"] == ["4", 0]
+    # 只有 4× 权重时用 downscale 退化成「4× 出图再缩一半」。
+    legacy = video_frame_graph(
+        uploaded="clip.mp4",
+        model_name="RealESRGAN_x4plus.pth",
+        downscale=True,
+    )
+    assert legacy["5"]["inputs"]["scale_by"] == 0.5
+    assert legacy["6"]["inputs"]["images"] == ["5", 0]
+
+
+def test_resolve_frame_model_prefers_native_two_x() -> None:
+    """2× 有原生权重就用原生；留空才退回 4× + 缩小。"""
+    from app.settings import Settings
+
+    native = Settings()
+    assert native.resolve_frame_model(2) == ("RealESRGAN_x2plus.pth", False)
+    assert native.resolve_frame_model(4) == ("RealESRGAN_x4plus.pth", False)
+
+    legacy = Settings(video_frame_model_2x="")
+    assert legacy.resolve_frame_model(2) == ("RealESRGAN_x4plus.pth", True)
 
 
 def test_video_mode_defaults_to_fast_and_rejects_unknown() -> None:
