@@ -38,6 +38,25 @@ const referenceAsset: SectionReferenceImage = {
 describe("DocumentSectionReferenceManager", () => {
 	afterEach(cleanup);
 
+	it("collapses an empty sidecar to a single add affordance", () => {
+		render(
+			<PhotoProvider>
+				<DocumentSectionReferenceManager
+					category="character"
+					documentId="doc-1"
+					layout="sidecar"
+					referenceAssets={[]}
+					sectionId="section-1"
+					selectedAssets={[selectedAsset("main-image", "character", "当前主图")]}
+					onReplace={vi.fn().mockResolvedValue(undefined)}
+				/>
+			</PhotoProvider>,
+		);
+
+		expect(screen.getByRole("button", { name: "添加副图参考" })).toBeInTheDocument();
+		expect(screen.queryByRole("button", { name: "预览当前副图" })).not.toBeInTheDocument();
+	});
+
 	it("renders a sidecar preview with vertically stacked secondary thumbnails", () => {
 		render(
 			<PhotoProvider>

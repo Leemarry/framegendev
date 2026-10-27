@@ -194,6 +194,29 @@ export const DocumentSectionReferenceManager = ({
 		</AlertDialog>
 	);
 
+	if (layout === "sidecar" && referenceAssets.length === 0) {
+		return (
+			<div
+				className={cn(
+					"document-result-reference-sidecar document-result-reference-sidecar-empty flex min-h-0 flex-col border-l border-border bg-card p-1",
+					className,
+				)}
+			>
+				<button
+					type="button"
+					className="flex min-h-0 flex-1 flex-col items-center justify-center gap-1 rounded-sm border border-dashed border-border text-muted-foreground hover:border-primary hover:text-primary"
+					aria-label="添加副图参考"
+					title="添加副图参考"
+					onClick={() => setOpen(true)}
+				>
+					<Plus className="size-3.5" />
+					<span className="text-[9px] tracking-widest [writing-mode:vertical-rl]">副图</span>
+				</button>
+				{addDialog}
+			</div>
+		);
+	}
+
 	if (layout === "sidecar") {
 		return (
 			<div

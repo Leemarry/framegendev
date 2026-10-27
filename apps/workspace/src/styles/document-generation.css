@@ -144,6 +144,9 @@
 	flex: 0 0 7.5rem;
 	min-width: 0;
 }
+.document-result-reference-sidecar-empty {
+	flex-basis: 2.25rem;
+}
 .document-result-primary {
 	position: absolute;
 	right: 10px;
