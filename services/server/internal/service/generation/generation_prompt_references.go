@@ -5,6 +5,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -117,6 +118,7 @@ func (workflow *GenerationService) generationPromptMentionAliases(projectID stri
 		if !ok {
 			continue
 		}
+		reference.Title = label
 		for _, sourceKey := range workflow.generationMentionSourceKeys(projectID, reference) {
 			aliases[sourceKey] = append(aliases[sourceKey], label)
 			break
@@ -147,7 +149,7 @@ func (workflow *GenerationService) generationMentionSourceKeys(projectID string,
 
 		referencedMarkdown := document.Content
 		if reference.Kind == "section" && reference.BlockID != "" {
-			section, ok := generationDocumentSectionByBlockID(document, reference.BlockID)
+			section, _, ok := generationDocumentSectionReference(document, reference.BlockID, reference.Title)
 			if !ok {
 				return nil
 			}
@@ -285,23 +287,26 @@ func replaceGenerationPromptReferenceNames(prompt string, slots []generationRefe
 	}
 
 	type replacement struct {
-		name  string
-		token string
+		name   string
+		tokens []string
 	}
 	replacements := []replacement{}
-	seen := map[string]bool{}
+	byName := map[string]int{}
 	for _, slot := range slots {
 		for _, name := range slot.Names {
 			name = strings.TrimSpace(name)
 			if name == "" || "@"+name == slot.Token {
 				continue
 			}
-			key := name + "\x00" + slot.Token
-			if seen[key] {
-				continue
+			index, ok := byName[name]
+			if !ok {
+				index = len(replacements)
+				byName[name] = index
+				replacements = append(replacements, replacement{name: name})
 			}
-			seen[key] = true
-			replacements = append(replacements, replacement{name: name, token: slot.Token})
+			if !slices.Contains(replacements[index].tokens, slot.Token) {
+				replacements[index].tokens = append(replacements[index].tokens, slot.Token)
+			}
 		}
 	}
 	sort.SliceStable(replacements, func(left, right int) bool {
@@ -309,7 +314,7 @@ func replaceGenerationPromptReferenceNames(prompt string, slots []generationRefe
 	})
 
 	for _, item := range replacements {
-		prompt = strings.ReplaceAll(prompt, "@"+item.name, item.token)
+		prompt = strings.ReplaceAll(prompt, "@"+item.name, strings.Join(item.tokens, " "))
 	}
 	return prompt
 }

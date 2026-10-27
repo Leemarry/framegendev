@@ -144,6 +144,7 @@ export const DocumentGenerationResult = ({
 						className="h-full"
 						documentId={resource.documentId}
 						layout="sidecar"
+						projectId={projectId}
 						referenceAssets={sectionReferenceImages}
 						sectionId={resource.sectionId}
 						selectedAssets={selectedAssets}

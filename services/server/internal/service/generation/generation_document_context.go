@@ -31,7 +31,9 @@ type GenerationProjectConfigResolver interface {
 }
 
 type generationDocumentSection struct {
+	BlockID  string
 	Markdown string
+	Title    string
 }
 
 type generationMentionReference struct {
@@ -39,6 +41,7 @@ type generationMentionReference struct {
 	BlockID    string
 	DocumentID string
 	Kind       string
+	Title      string
 }
 
 func (workflow *GenerationService) generationProjectName(projectID string) string {
@@ -234,7 +237,7 @@ func (workflow *GenerationService) generationMentionReferencesFromMarkdown(proje
 			}
 			referencedMarkdown := document.Content
 			if reference.Kind == "section" && reference.BlockID != "" {
-				section, ok := generationDocumentSectionByBlockID(document, reference.BlockID)
+				section, _, ok := generationDocumentSectionReference(document, reference.BlockID, reference.Title)
 				if !ok {
 					continue
 				}
@@ -268,6 +271,7 @@ func generationMentionsFromMarkdown(markdown string) []generationMentionReferenc
 		if !ok {
 			continue
 		}
+		reference.Title = generationUnescapeMentionLabel(match[1])
 		key := reference.Kind + ":" + reference.DocumentID + ":" + reference.BlockID + ":" + reference.AssetID
 		if seen[key] {
 			continue
@@ -349,8 +353,34 @@ func generationDocumentSectionByBlockID(document mediamcp.WorkspaceDocument, blo
 	}
 
 	return generationDocumentSection{
+		BlockID:  blockID,
 		Markdown: strings.Join(lines[headingIndex:endIndex], "\n"),
 	}, true
+}
+
+// generationDocumentSectionReference resolves a section by its stored id and
+// falls back to a unique heading title when an older document still carries an
+// id that was replaced by a chapter rewrite.
+func generationDocumentSectionReference(document mediamcp.WorkspaceDocument, blockID, title string) (generationDocumentSection, string, bool) {
+	if section, ok := generationDocumentSectionByBlockID(document, blockID); ok {
+		return section, section.BlockID, true
+	}
+
+	title = strings.TrimSpace(title)
+	if title == "" {
+		return generationDocumentSection{}, "", false
+	}
+
+	matches := []generationDocumentSection{}
+	for _, section := range generationDocumentSections(document) {
+		if strings.TrimSpace(section.Title) == title {
+			matches = append(matches, section)
+		}
+	}
+	if len(matches) != 1 {
+		return generationDocumentSection{}, "", false
+	}
+	return matches[0], matches[0].BlockID, true
 }
 
 func generationSingleDocumentSection(document mediamcp.WorkspaceDocument) (generationDocumentSection, bool) {
@@ -394,6 +424,7 @@ func generationDocumentSections(document mediamcp.WorkspaceDocument) []generatio
 		if !ok {
 			continue
 		}
+		section.Title = title
 		sections = append(sections, section)
 	}
 

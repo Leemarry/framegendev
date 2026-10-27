@@ -2158,3 +2158,15 @@ lint／format／build 通过。浏览器使用临时响应验证剧本与分镜 
 同日修正：副图不再藏在管理弹窗里。结果卡主图下方直接渲染每张副图的小缩略图，点击缩略图与主图共用 `PhotoView` 放大；缩略图角标可移除，末尾「+」只负责添加参考图。查看已有副图只需一次点击，不再“先点管理、再点图片”。
 
 同日再次调整：结果卡改为「水平主图 + 右侧副图栏」。右侧上方显示当前副图大图，下方纵向排列小缩略图，默认可见两三张，多了滚动；点小缩略图会切换当前副图并直接打开 `PhotoView` 放大，点当前副图大图也可放大；右上角加号只负责添加参考图。
+
+### 2026-10-27：副图栏、素材库/上传与旧 section 链接回退
+
+用户最终确认的副图栏不再使用「上方当前副图大图 + 下方缩略图」：结果卡右侧只纵向排列已选副图的小缩略图，点击任意缩略图仍用 `PhotoView` 放大；最下方是「副图」添加块（`ImagePlus` 图标），点击打开同一个素材选择弹窗。空态保留窄栏并直接显示这个添加块。副图缩略图上不再放外部减号，移除操作收进弹窗。
+
+弹窗按用户要求分成三段：第一段主图；第二段已选副图（带 `×`，可在弹窗内移除）；第三段未选择素材（素材库网格）。弹窗复用 `MaterialLibraryImportDialog`，本场景传 `beforeGrid`、`hideSelectedAssets`，所以已选图不会在未选择区重复出现。选择范围是项目图片素材库而不是只看当前文档类别；上传调用既有 `uploadMediaAsset(file, projectId, folderId)`，成功后刷新媒体库并默认勾选为副图。
+
+同日排查「角色册里生成了周正华，但分镜里不显示」：分镜正文的 mention 仍指向旧 id `section_a8750be6908b06e1`，角色册当前 `周正华` section 已是 `section_6fca4b564513f778`，已选图片 `selected-18d1b1fc40e9f627bc500459` 的 `resourceId` 也是后者。前端 `resolveSectionReferenceMarkdown` 与服务端 `generationDocumentSectionReference` 增加同一条回退：先按精确 section id，找不到时按唯一 heading title 找当前 section，并返回当前 id；选中主图、附加参考图和正文图都继续按当前 id 解析。这样不是伪造一张图，而是把旧文档链接接回当前段落。
+
+验证：`DocumentSectionReferenceManager` 5 项（含弹窗内移除、上传后默认选中）、`MaterialLibraryImportDialog` 5 项、`mention-generation-references` 6 项、`mention-resolver` 8 项通过；服务端生成包 `go test ./services/server/internal/service/generation` 通过，新增 `TestMentionResolvesStaleSectionIDByTitle`。工作区 `pnpm build` 通过。浏览器截图 `.cache/character-sidecar-new.png` 确认右侧缩略图与底部「副图」添加块；弹窗视觉未单独截图验收。
+
+数据安全：无数据库字段/迁移；不改主图单选语义；只增加不存在的旧 id 的只读回退，不覆盖原 mention 文档数据；上传沿用既有素材库 API；失败时保留已选状态和错误提示。

@@ -103,11 +103,25 @@ export const resolveMentionPayload = (
 		};
 	}
 
-	const resolvedReference = normalizeSingleSectionDocumentReference(reference, document);
-	const markdown =
-		resolvedReference.kind === "section" && resolvedReference.blockId
-			? sectionMarkdownByBlockId(document, resolvedReference.blockId)
-			: document.content;
+	let resolvedReference = normalizeSingleSectionDocumentReference(reference, document);
+	let markdown: string | null = document.content;
+	if (resolvedReference.kind === "section" && resolvedReference.blockId) {
+		const section = resolveSectionReferenceMarkdown(
+			document,
+			resolvedReference.blockId,
+			resolvedReference.title,
+		);
+		if (!section) {
+			return {
+				images: [],
+				reference: resolvedReference,
+				status: "missing",
+				text: "",
+			};
+		}
+		resolvedReference = { ...resolvedReference, blockId: section.blockId };
+		markdown = section.markdown;
+	}
 
 	if (markdown == null) {
 		return {
@@ -215,6 +229,33 @@ const sectionMarkdownByBlockId = (document: MarkdownDocument, blockId: string) =
 			findMarkdownSectionEndLine(lines, headingIndex, documentSectionHeadingLevel),
 		)
 		.join("\n");
+};
+
+/**
+ * Mentions store a section id, but older documents can keep an id that was
+ * replaced when a chapter was rewritten. Resolve by the unique heading title
+ * in that case and return the current id so selected assets still bind.
+ */
+const resolveSectionReferenceMarkdown = (
+	document: MarkdownDocument,
+	blockId: string,
+	title: string,
+) => {
+	const exact = sectionMarkdownByBlockId(document, blockId);
+	if (exact != null) return { blockId, markdown: exact };
+
+	const normalizedTitle = title.trim();
+	if (!normalizedTitle) return null;
+
+	const matches = listDocumentSections(document).filter(
+		(section) => section.title === normalizedTitle,
+	);
+	if (matches.length !== 1) return null;
+
+	const [match] = matches;
+	if (!match) return null;
+	const markdown = sectionMarkdownByBlockId(document, match.blockId);
+	return markdown == null ? null : { blockId: match.blockId, markdown };
 };
 
 const findFallbackSectionHeadingLine = (

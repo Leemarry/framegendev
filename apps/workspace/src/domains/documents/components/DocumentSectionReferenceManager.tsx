@@ -1,23 +1,19 @@
-import { Loader2, Plus, X } from "lucide-react";
+import { ImagePlus, Plus, X } from "lucide-react";
 import { useMemo, useState } from "react";
 import { PhotoProvider, PhotoView } from "react-photo-view";
+import useSWR from "swr";
 import type {
 	SectionReferenceImage,
 	SelectedGenerationAsset,
 } from "@/domains/generation/api/generation";
+import { MaterialLibraryImportDialog } from "@/domains/generation/components/MaterialLibraryImportDialog";
 import { generationAssetSource } from "@/domains/generation/hooks/useGenerationWorkspace.helpers";
 import { documentCategoryDescriptorMap } from "@/domains/documents/lib/categories";
 import type { DocumentCategory } from "@/domains/documents/stores";
-import {
-	AlertDialog,
-	AlertDialogCancel,
-	AlertDialogContent,
-	AlertDialogDescription,
-	AlertDialogFooter,
-	AlertDialogHeader,
-	AlertDialogTitle,
-} from "@/shared/components/ui/alert-dialog";
+import type { MediaAsset } from "@/domains/workspace/api/media";
+import { getMediaAssets, mediaAssetsKey, uploadMediaAsset } from "@/domains/workspace/api/media";
 import { Button } from "@/shared/components/ui/button";
+import { apiResourceURL } from "@/shared/lib/api-base";
 import { cn } from "@/shared/lib/utils";
 
 /**
@@ -30,6 +26,7 @@ export const DocumentSectionReferenceManager = ({
 	className,
 	documentId,
 	layout = "strip",
+	projectId,
 	sectionId,
 	selectedAssets,
 	referenceAssets,
@@ -40,6 +37,7 @@ export const DocumentSectionReferenceManager = ({
 	className?: string;
 	documentId: string;
 	layout?: "sidecar" | "strip";
+	projectId: string;
 	sectionId: string;
 	selectedAssets: SelectedGenerationAsset[];
 	referenceAssets: SectionReferenceImage[];
@@ -48,7 +46,6 @@ export const DocumentSectionReferenceManager = ({
 	const [open, setOpen] = useState(false);
 	const [saving, setSaving] = useState(false);
 	const [error, setError] = useState("");
-	const [activeAssetId, setActiveAssetId] = useState(referenceAssets[0]?.assetId ?? "");
 	const normalizedCategory = category?.trim();
 	const categoryDescriptor = normalizedCategory
 		? documentCategoryDescriptorMap[normalizedCategory as DocumentCategory]
@@ -63,135 +60,150 @@ export const DocumentSectionReferenceManager = ({
 			),
 		[documentId, sectionId, selectedAssets],
 	);
-	const referenceIDs = useMemo(
-		() => new Set(referenceAssets.map((asset) => asset.assetId)),
-		[referenceAssets],
+	const mainSource = main ? generationAssetSource(main) : "";
+
+	const { data: mediaData, mutate: mutateMediaAssets } = useSWR(
+		projectId ? [mediaAssetsKey, projectId] : null,
+		() => getMediaAssets({ kind: "image", projectId }),
 	);
-	const candidates = useMemo(
-		() =>
-			selectedAssets.filter(
-				(asset) =>
-					asset.kind === "image" &&
-					asset.mediaAssetId &&
-					asset.mediaAssetId !== main?.mediaAssetId &&
-					asset.id !== main?.id &&
-					!referenceIDs.has(asset.mediaAssetId) &&
-					(!normalizedCategory || asset.resourceType === normalizedCategory),
-			),
-		[main?.id, main?.mediaAssetId, normalizedCategory, referenceIDs, selectedAssets],
-	);
-	const candidateGroups = useMemo(() => {
-		const groups = new Map<string, SelectedGenerationAsset[]>();
-		for (const asset of candidates) {
-			const key = normalizedCategory ?? asset.resourceType ?? "other";
-			const group = groups.get(key) ?? [];
-			group.push(asset);
-			groups.set(key, group);
+	const pickerAssets = useMemo(() => {
+		const assets = new Map<string, MediaAsset>();
+		for (const asset of mediaData?.assets ?? []) {
+			if (asset.kind === "image" && asset.id !== main?.mediaAssetId) {
+				assets.set(asset.id, asset);
+			}
 		}
-		return [...groups.entries()];
-	}, [candidates, normalizedCategory]);
-	const activeReference =
-		referenceAssets.find((asset) => asset.assetId === activeAssetId) ?? referenceAssets[0];
-	const activeReferenceId = activeReference?.assetId ?? "";
+		// A saved reference can outlive the media-library query (for example while
+		// the library is still loading); keep it visible and selectable instead of
+		// silently dropping it when the dialog is confirmed.
+		for (const reference of referenceAssets) {
+			if (reference.kind !== "image" || assets.has(reference.assetId)) continue;
+			if (reference.assetId === main?.mediaAssetId) continue;
+			assets.set(reference.assetId, {
+				id: reference.assetId,
+				kind: "image",
+				filename: reference.title || reference.assetId,
+				mimeType: reference.mimeType || "image/png",
+				sizeBytes: 0,
+				url: referenceAssetSource(reference),
+				projectId: reference.projectId,
+				createdAt: reference.createdAt ?? "",
+				updatedAt: reference.updatedAt ?? "",
+			});
+		}
+		return [...assets.values()];
+	}, [main?.mediaAssetId, mediaData?.assets, referenceAssets]);
 
 	const replace = async (assetIds: string[]) => {
-		if (saving) return;
+		if (saving) return false;
 		setSaving(true);
 		setError("");
 		try {
-			await onReplace(sectionId, assetIds);
+			await onReplace(sectionId, [...new Set(assetIds.filter(Boolean))]);
+			return true;
 		} catch (reason) {
 			setError(reason instanceof Error ? reason.message : "保存参考图失败，请重试");
+			return false;
 		} finally {
 			setSaving(false);
 		}
 	};
 
-	const removeReference = (assetId: string) =>
-		void replace(
-			referenceAssets.filter((item) => item.assetId !== assetId).map((item) => item.assetId),
-		);
-	const addReference = (assetId: string) => {
-		setActiveAssetId(assetId);
-		void replace([...referenceAssets.map((item) => item.assetId), assetId]);
+	const saveSelection = async (assets: MediaAsset[]) => {
+		const saved = await replace(assets.map((asset) => asset.id));
+		if (saved) setOpen(false);
 	};
 
-	const addDialog = (
-		<AlertDialog open={open} onOpenChange={setOpen}>
-			<AlertDialogContent className="max-h-[85vh] max-w-2xl overflow-y-auto">
-				<AlertDialogHeader>
-					<AlertDialogTitle className="flex items-center gap-2">
-						<Plus className="size-4" />
-						添加副图参考
-					</AlertDialogTitle>
-					<AlertDialogDescription>
-						副图会与主图一起作为本段 @
-						引用的参考图。正文图片自动参与本段生成，引用块图片不会自动参与。
-						{bodyReferenceCount > 0 ? ` 当前正文自动参考 ${bodyReferenceCount} 张。` : ""}
-					</AlertDialogDescription>
-				</AlertDialogHeader>
+	const uploadAsset = async (file: File, folderId?: string) => {
+		const asset = await uploadMediaAsset(file, projectId, folderId);
+		void mutateMediaAssets();
+		return asset;
+	};
 
-				<section className="space-y-2">
-					<p className="text-xs font-medium">
-						{categoryDescriptor
-							? `从项目已选${categoryDescriptor.label}图加入`
-							: "从项目已选图片加入"}
-					</p>
-					{candidateGroups.length > 0 ? (
-						<div className="space-y-3">
-							{candidateGroups.map(([groupKey, assets]) => {
-								const groupLabel =
-									documentCategoryDescriptorMap[groupKey as DocumentCategory]?.label ?? "其他";
-								return (
-									<div key={groupKey} className="space-y-1.5">
-										{!normalizedCategory ? (
-											<p className="text-[11px] text-muted-foreground">{groupLabel}</p>
-										) : null}
-										<div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-											{assets.map((asset) => (
+	const pickerDialog = (
+		<MaterialLibraryImportDialog
+			assetKind="image"
+			beforeGrid={(draftAssets, toggleSelection) => (
+				<div className="mb-3 space-y-2.5">
+					<div className="rounded-sm border border-border bg-muted/30 p-2.5">
+						<div className="flex items-start gap-3">
+							<div className="shrink-0">
+								<p className="mb-1 text-[11px] font-medium text-muted-foreground">主图</p>
+								{mainSource ? (
+									<div className="relative size-20 overflow-hidden rounded-sm border border-border bg-muted">
+										<img src={mainSource} alt="当前主图" className="size-full object-cover" />
+										<span className="absolute bottom-0 right-0 rounded-tl-sm bg-background/90 px-1 py-0.5 text-[9px] text-foreground">
+											主图
+										</span>
+									</div>
+								) : (
+									<div className="flex size-20 items-center justify-center rounded-sm border border-dashed border-border text-[10px] text-muted-foreground">
+										暂无主图
+									</div>
+								)}
+							</div>
+							<div className="min-w-0 flex-1">
+								<div className="flex items-baseline justify-between gap-2">
+									<p className="text-[11px] font-medium text-muted-foreground">
+										已选副图 {draftAssets.length}
+									</p>
+									<p className="text-[10px] text-muted-foreground">点 × 移除</p>
+								</div>
+								{draftAssets.length > 0 ? (
+									<div className="mt-1 flex flex-wrap gap-1.5">
+										{draftAssets.map((asset) => (
+											<div
+												key={asset.id}
+												className="relative size-11 shrink-0 rounded-sm border border-border bg-muted"
+												title={asset.filename}
+											>
+												<img
+													src={apiResourceURL(asset.url)}
+													alt={asset.filename}
+													className="size-full rounded-sm object-cover"
+												/>
 												<button
 													type="button"
-													key={asset.id}
-													className="flex min-w-0 items-center gap-2 rounded-sm border border-border px-2 py-1.5 text-left text-xs hover:border-primary hover:bg-muted"
-													disabled={saving}
-													onClick={() => addReference(asset.mediaAssetId ?? "")}
+													className="absolute -right-1 -top-1 flex size-5 items-center justify-center rounded-full bg-background text-muted-foreground shadow-sm ring-1 ring-border hover:text-error-foreground"
+													aria-label={`移除副图 ${asset.filename}`}
+													onClick={() => toggleSelection(asset.id)}
 												>
-													{generationAssetSource(asset) ? (
-														<img
-															src={generationAssetSource(asset)}
-															alt=""
-															className="size-9 shrink-0 rounded-sm object-cover"
-														/>
-													) : null}
-													<span className="min-w-0 truncate">{asset.title || "未命名图片"}</span>
-													<Plus className="ml-auto size-3.5 shrink-0" />
+													<X className="size-3" />
 												</button>
-											))}
-										</div>
+											</div>
+										))}
 									</div>
-								);
-							})}
+								) : (
+									<p className="mt-1 text-[11px] text-muted-foreground">
+										从下方素材库选择，或上传图片；上传后会进入项目素材库并默认选为副图。
+									</p>
+								)}
+								{error ? <p className="mt-1 text-[11px] text-error-foreground">{error}</p> : null}
+							</div>
 						</div>
-					) : (
-						<p className="text-xs text-muted-foreground">
-							{categoryDescriptor
-								? `暂无可加入的${categoryDescriptor.label}图；可先在该类文档生成并选为图片。`
-								: "暂无可加入的项目已选图片。"}
-						</p>
-					)}
-				</section>
-
-				{error ? <p className="text-xs text-error-foreground">{error}</p> : null}
-				{saving ? (
-					<p className="flex items-center gap-1 text-xs text-muted-foreground">
-						<Loader2 className="size-3 animate-spin" /> 正在保存参考图…
-					</p>
-				) : null}
-				<AlertDialogFooter>
-					<AlertDialogCancel className="rounded-sm">关闭</AlertDialogCancel>
-				</AlertDialogFooter>
-			</AlertDialogContent>
-		</AlertDialog>
+					</div>
+					<p className="text-[11px] font-medium text-muted-foreground">未选择素材</p>
+				</div>
+			)}
+			confirmLabel="保存副图"
+			confirming={saving}
+			description={
+				categoryDescriptor
+					? `副图会与主图一起作为本段 @ 引用的参考图。当前文档类别为${categoryDescriptor.label}；可从项目素材库选择任意图片，或直接上传。${bodyReferenceCount > 0 ? ` 当前正文自动参考 ${bodyReferenceCount} 张。` : ""}`
+					: `副图会与主图一起作为本段 @ 引用的参考图。可从项目素材库选择图片，或直接上传。${bodyReferenceCount > 0 ? ` 当前正文自动参考 ${bodyReferenceCount} 张。` : ""}`
+			}
+			hideSelectedAssets
+			mediaAssets={pickerAssets}
+			open={open}
+			projectId={projectId}
+			selectedAssetIds={referenceAssets.map((asset) => asset.assetId)}
+			onConfirmSelection={saveSelection}
+			onOpenChange={setOpen}
+			onRefreshAssets={() => {
+				void mutateMediaAssets();
+			}}
+			onUploadAsset={uploadAsset}
+		/>
 	);
 
 	if (layout === "sidecar" && referenceAssets.length === 0) {
@@ -204,15 +216,15 @@ export const DocumentSectionReferenceManager = ({
 			>
 				<button
 					type="button"
-					className="flex min-h-0 flex-1 flex-col items-center justify-center gap-1 rounded-sm border border-dashed border-border text-muted-foreground hover:border-primary hover:text-primary"
+					className="flex min-h-0 flex-1 flex-col items-center justify-center gap-1 rounded-sm border border-dashed border-border bg-muted/40 text-muted-foreground hover:border-primary hover:text-primary"
 					aria-label="添加副图参考"
 					title="添加副图参考"
 					onClick={() => setOpen(true)}
 				>
-					<Plus className="size-3.5" />
 					<span className="text-[9px] tracking-widest [writing-mode:vertical-rl]">副图</span>
+					<ImagePlus className="size-4" />
 				</button>
-				{addDialog}
+				{pickerDialog}
 			</div>
 		);
 	}
@@ -225,90 +237,37 @@ export const DocumentSectionReferenceManager = ({
 					className,
 				)}
 			>
-				<div className="flex shrink-0 items-center justify-between gap-1">
-					<span className="text-[10px] font-medium text-muted-foreground">
-						副图
-						{referenceAssets.length > 0 ? ` ${referenceAssets.length}` : ""}
-					</span>
-					<Button
-						type="button"
-						variant="ghost"
-						size="icon"
-						className="size-5 rounded-sm"
-						aria-label="添加副图参考"
-						title="添加副图参考"
-						onClick={() => setOpen(true)}
-					>
-						<Plus className="size-3" />
-					</Button>
+				<div className="flex min-h-0 flex-1 flex-col items-center justify-end gap-1 overflow-y-auto">
+					<PhotoProvider>
+						{referenceAssets.map((asset, index) => {
+							const src = referenceAssetSource(asset);
+							const label = asset.title ?? `副图 ${index + 1}`;
+							return (
+								<PhotoView key={asset.id} src={src}>
+									<button
+										type="button"
+										className="size-10 shrink-0 overflow-hidden rounded-sm border border-border bg-muted"
+										aria-label={`预览副图 ${index + 1}`}
+										title={label}
+									>
+										<img src={src} alt={label} className="size-full object-cover" loading="lazy" />
+									</button>
+								</PhotoView>
+							);
+						})}
+					</PhotoProvider>
 				</div>
-				<PhotoProvider>
-					{activeReference ? (
-						<div className="relative mt-1 min-h-0 flex-1 overflow-hidden rounded-sm border border-border bg-muted">
-							<PhotoView src={referenceAssetSource(activeReference)}>
-								<button
-									type="button"
-									className="size-full"
-									aria-label="预览当前副图"
-									title={activeReference.title ?? "预览当前副图"}
-								>
-									<img
-										src={referenceAssetSource(activeReference)}
-										alt={activeReference.title ?? "副图"}
-										className="size-full object-cover"
-										loading="lazy"
-									/>
-								</button>
-							</PhotoView>
-							<button
-								type="button"
-								className="absolute right-0.5 top-0.5 flex size-4 items-center justify-center rounded-full bg-background/90 text-muted-foreground shadow-sm ring-1 ring-border hover:text-error-foreground"
-								aria-label="移出当前副图"
-								onClick={() => removeReference(activeReference.assetId)}
-							>
-								<X className="size-2.5" />
-							</button>
-						</div>
-					) : (
-						<button
-							type="button"
-							className="mt-1 flex min-h-0 flex-1 flex-col items-center justify-center gap-1 rounded-sm border border-dashed border-border text-[10px] text-muted-foreground hover:border-primary hover:text-primary"
-							onClick={() => setOpen(true)}
-						>
-							<Plus className="size-4" />
-							添加副图
-						</button>
-					)}
-					{referenceAssets.length > 0 ? (
-						<div className="mt-1 flex max-h-[4.5rem] shrink-0 flex-col items-center gap-1 overflow-y-auto">
-							{referenceAssets.map((asset, index) => {
-								const src = referenceAssetSource(asset);
-								return (
-									<PhotoView key={asset.id} src={src}>
-										<button
-											type="button"
-											className={cn(
-												"size-8 shrink-0 overflow-hidden rounded-sm border bg-muted",
-												asset.assetId === activeReferenceId ? "border-primary" : "border-border",
-											)}
-											aria-label={`预览副图 ${index + 1}`}
-											title={asset.title ?? `副图 ${index + 1}`}
-											onClickCapture={() => setActiveAssetId(asset.assetId)}
-										>
-											<img
-												src={src}
-												alt={asset.title ?? `副图 ${index + 1}`}
-												className="size-full object-cover"
-												loading="lazy"
-											/>
-										</button>
-									</PhotoView>
-								);
-							})}
-						</div>
-					) : null}
-				</PhotoProvider>
-				{addDialog}
+				<button
+					type="button"
+					className="mt-1 flex h-12 shrink-0 flex-col items-center justify-center gap-0.5 rounded-sm border border-dashed border-border bg-muted/40 text-muted-foreground hover:border-primary hover:text-primary"
+					aria-label="添加副图参考"
+					title="添加副图参考"
+					onClick={() => setOpen(true)}
+				>
+					<span className="text-[9px] tracking-widest">副图</span>
+					<ImagePlus className="size-4" />
+				</button>
+				{pickerDialog}
 			</div>
 		);
 	}
@@ -320,7 +279,7 @@ export const DocumentSectionReferenceManager = ({
 					const src = referenceAssetSource(asset);
 					const label = asset.title ?? `副图 ${index + 1}`;
 					return (
-						<div key={asset.id} className="group relative">
+						<div key={asset.id} className="relative">
 							<PhotoView src={src}>
 								<button
 									type="button"
@@ -331,14 +290,6 @@ export const DocumentSectionReferenceManager = ({
 									<img src={src} alt={label} className="size-full object-cover" loading="lazy" />
 								</button>
 							</PhotoView>
-							<button
-								type="button"
-								className="absolute -right-1 -top-1 flex size-4 items-center justify-center rounded-full bg-background text-muted-foreground shadow-sm ring-1 ring-border hover:text-error-foreground"
-								aria-label={`移出副图 ${index + 1}`}
-								onClick={() => removeReference(asset.assetId)}
-							>
-								<X className="size-2.5" />
-							</button>
 						</div>
 					);
 				})}
@@ -354,7 +305,7 @@ export const DocumentSectionReferenceManager = ({
 			>
 				<Plus className="size-4" />
 			</Button>
-			{addDialog}
+			{pickerDialog}
 		</div>
 	);
 };

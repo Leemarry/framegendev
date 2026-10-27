@@ -245,6 +245,7 @@ export const DocumentSectionGenerator: React.FC<DocumentSectionGeneratorProps> =
 					bodyReferenceCount={bodyReferencePreview.length}
 					category={documentCategory}
 					documentId={activeSection.documentId}
+					projectId={normalizedProjectId}
 					referenceAssets={activeSectionReferenceImages}
 					sectionId={activeSection.blockId}
 					selectedAssets={mentionSelectedGenerationAssets}

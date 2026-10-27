@@ -81,3 +81,58 @@ func TestMissingReferenceImageBlocksMediaButNotTextReference(t *testing.T) {
 		t.Fatalf("err=%v", err)
 	}
 }
+
+func TestMentionResolvesStaleSectionIDByTitle(t *testing.T) {
+	db := filepath.Join(t.TempDir(), "settings.db")
+	project := "stale-mention-project"
+	seedGenerationTaskProject(t, db, project)
+	seedGenerationTaskAsset(t, db, "zhou-image", "image", project)
+	tasks := newTestGenerationTaskService(t, db, nil)
+	if err := tasks.Upsert(GenerationTaskRecord{
+		ID:           "zhou-task",
+		ProjectID:    project,
+		DocumentID:   "characters",
+		SectionID:    "section_current",
+		CapabilityID: "character",
+		Kind:         "image",
+		Status:       "completed",
+		Assets: []GenerationAsset{{
+			Kind:     "image",
+			AssetID:  "zhou-image",
+			URL:      "/api/v1/media-assets/zhou-image/content",
+			Selected: true,
+		}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	workflow := &GenerationService{generationTasks: tasks}
+	workflow.SetDocumentResolver(fakeGenerationDocumentResolver{documents: map[string]mediamcp.WorkspaceDocument{
+		"characters": {
+			ID:       "characters",
+			Category: "character",
+			Content: strings.Join([]string{
+				"<!-- section-id: section_current -->",
+				"## 周正华",
+				"38 岁。",
+				"<!-- section-id: section_other -->",
+				"## 周正娟",
+				"26 岁。",
+			}, "\n"),
+		},
+	}})
+
+	ids, urls, err := workflow.resolveDocumentMentionImages(
+		project,
+		"@[周正华](mention://characters/section_stale)",
+		true,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(ids, ","); got != "zhou-image" {
+		t.Fatalf("reference asset ids = %q, want zhou-image", got)
+	}
+	if len(urls) != 0 {
+		t.Fatalf("reference urls = %v, want none", urls)
+	}
+}

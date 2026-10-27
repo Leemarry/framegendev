@@ -33,23 +33,25 @@ func (workflow *GenerationService) resolveDocumentMentionImages(projectID, markd
 			return nil, nil, fmt.Errorf("reading @ document %s: %w", ref.DocumentID, err)
 		}
 		text := doc.Content
+		resolvedBlockID := ref.BlockID
 		if ref.Kind == "section" {
-			section, ok := generationDocumentSectionByBlockID(doc, ref.BlockID)
+			section, blockID, ok := generationDocumentSectionReference(doc, ref.BlockID, ref.Title)
 			if !ok {
 				return nil, nil, fmt.Errorf("@ section missing: %s/%s", ref.DocumentID, ref.BlockID)
 			}
+			resolvedBlockID = blockID
 			text = section.Markdown
 		} else if section, ok := generationSingleDocumentSection(doc); ok {
 			text = section.Markdown
 		} else if required && (doc.Category == "character" || doc.Category == "scene" || doc.Category == "prop") {
 			return nil, nil, fmt.Errorf("@ %s must select a specific state section before media generation", ref.DocumentID)
 		}
-		nextIDs, nextURLs := selectedImagesForMention(selected, ref)
+		nextIDs, nextURLs := selectedImagesForMention(selected, ref, resolvedBlockID)
 		if ref.Kind == "section" {
 			extraIDs, extraURLs, err := workflow.sectionReferenceImagesForMention(
 				projectID,
 				ref.DocumentID,
-				ref.BlockID,
+				resolvedBlockID,
 			)
 			if err != nil {
 				return nil, nil, err
@@ -96,13 +98,13 @@ func (workflow *GenerationService) sectionReferenceImagesForMention(
 	return uniqueCompactStrings(ids), uniqueCompactStrings(urls), nil
 }
 
-func selectedImagesForMention(selected []SelectedGenerationAssetRecord, ref generationMentionReference) ([]string, []string) {
+func selectedImagesForMention(selected []SelectedGenerationAssetRecord, ref generationMentionReference, resolvedBlockID string) ([]string, []string) {
 	var ids, urls []string
 	for _, asset := range selected {
 		if asset.Kind != "image" || asset.SourceDocumentID != ref.DocumentID {
 			continue
 		}
-		if ref.Kind == "section" && asset.ResourceID != ref.BlockID {
+		if ref.Kind == "section" && resolvedBlockID != "" && asset.ResourceID != resolvedBlockID {
 			continue
 		}
 		if asset.MediaAssetID != "" {

@@ -120,4 +120,16 @@ describe("mention generation references", () => {
 		const mention = resolveMentionPayloadWithSelectedAssets(reference, [document], [], []);
 		expect(missingVisualMentionImageTitles([mention])).toEqual([]);
 	});
+	it("binds selected assets when a stale mention id falls back by title", () => {
+		const mention = resolveMentionPayloadWithSelectedAssets(
+			{ ...reference, blockId: "section_stale" },
+			[document],
+			[],
+			[selectedAsset("main-image")],
+		);
+
+		expect(mention.status).toBe("ok");
+		expect(mention.reference.blockId).toBe(sectionId);
+		expect(mention.images.map((image) => image.mediaAssetId)).toEqual(["main-image"]);
+	});
 });

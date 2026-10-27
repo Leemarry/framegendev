@@ -194,6 +194,52 @@ describe("mention resolver", () => {
 		expect(result.text).toContain("陈远正文。");
 		expect(result.text).toContain("林书彤正文。");
 	});
+
+	it("repairs a stale section id by its unique heading title", () => {
+		const document = createMarkdownDocument({
+			id: "character-doc",
+			title: "角色册",
+			category: "character",
+			content: [
+				"<!-- section-id: section_current -->",
+				"## 周正华",
+				"",
+				"38 岁。",
+				"",
+				"![周正华图](/api/v1/media-assets/zhou-image/content)",
+				"",
+				"<!-- section-id: section_other -->",
+				"## 周正娟",
+				"",
+				"26 岁。",
+			].join("\n"),
+		});
+
+		const result = resolveMentionPayload(
+			{
+				blockId: "section_stale",
+				category: "character",
+				documentId: "character-doc",
+				kind: "section",
+				title: "周正华",
+			},
+			[document],
+		);
+
+		expect(result.status).toBe("ok");
+		expect(result.reference).toMatchObject({
+			blockId: "section_current",
+			documentId: "character-doc",
+			kind: "section",
+			title: "周正华",
+		});
+		expect(result.images).toEqual([
+			{
+				mediaAssetId: "zhou-image",
+				url: "/api/v1/media-assets/zhou-image/content",
+			},
+		]);
+	});
 });
 
 const createMarkdownDocument = (

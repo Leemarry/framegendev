@@ -27,9 +27,16 @@ import { cn } from "@/shared/lib/utils";
 
 export interface MaterialLibraryImportDialogProps {
 	assetKind?: MaterialImportAssetKind;
+	/** Optional content rendered above the library grid; receives the draft selection. */
+	beforeGrid?: (
+		selectedAssets: MediaAsset[],
+		toggleSelection: (assetId: string) => void,
+	) => React.ReactNode;
 	confirming?: boolean;
 	confirmLabel?: string;
 	description?: string;
+	/** Keep already selected assets out of the grid (the caller renders a selected section). */
+	hideSelectedAssets?: boolean;
 	mediaAssets: MediaAsset[];
 	onConfirmSelection: (assets: MediaAsset[]) => Promise<void> | void;
 	onOpenChange: (open: boolean) => void;
@@ -103,6 +110,8 @@ const initialMaterialImportState: MaterialImportState = {
 
 export const MaterialLibraryImportDialog: React.FC<MaterialLibraryImportDialogProps> = ({
 	assetKind = "image",
+	beforeGrid,
+	hideSelectedAssets = false,
 	mediaAssets,
 	confirming = false,
 	confirmLabel,
@@ -140,15 +149,21 @@ export const MaterialLibraryImportDialog: React.FC<MaterialLibraryImportDialogPr
 		() =>
 			availableMediaAssets.filter((asset) => {
 				if (asset.kind !== assetKind) return false;
+				if (hideSelectedAssets && state.selectedAssetIds.includes(asset.id)) return false;
 				const normalizedQuery = state.query.trim().toLowerCase();
 				if (!normalizedQuery) return true;
 				return asset.filename.toLowerCase().includes(normalizedQuery);
 			}),
-		[assetKind, availableMediaAssets, state.query],
+		[assetKind, availableMediaAssets, hideSelectedAssets, state.query, state.selectedAssetIds],
 	);
 	const filteredAssetCount = useMemo(
-		() => availableMediaAssets.filter((asset) => asset.kind === assetKind).length,
-		[assetKind, availableMediaAssets],
+		() =>
+			availableMediaAssets.filter(
+				(asset) =>
+					asset.kind === assetKind &&
+					(!hideSelectedAssets || !state.selectedAssetIds.includes(asset.id)),
+			).length,
+		[assetKind, availableMediaAssets, hideSelectedAssets, state.selectedAssetIds],
 	);
 	const draftSelectedAssetIdSet = useMemo(
 		() => new Set(state.selectedAssetIds),
@@ -328,6 +343,9 @@ export const MaterialLibraryImportDialog: React.FC<MaterialLibraryImportDialogPr
 				</>
 			}
 		>
+			{beforeGrid?.(selectedAssets, (assetId) =>
+				dispatch({ type: "selectionToggled", assetId, selectionMode }),
+			)}
 			{filteredAssetCount === 0 ? (
 				<div className="flex min-h-56 items-center justify-center rounded-sm border border-dashed border-border bg-muted px-4 text-center text-xs text-muted-foreground">
 					{kindCopy.emptyMessage}
