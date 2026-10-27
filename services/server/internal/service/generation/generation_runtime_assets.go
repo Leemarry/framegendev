@@ -18,7 +18,8 @@ func (workflow *GenerationService) resolveGenerationReferences(
 	request generationMessageRequest,
 ) ([]string, error) {
 	if !route.SupportsReferenceURLs {
-		if len(request.ReferenceURLs) > 0 || len(request.ReferenceAssetIDs) > 0 {
+		hasExplicitReferences := len(request.ReferenceURLs) > 0 || len(request.ReferenceAssetIDs) > 0
+		if hasExplicitReferences && (strings.HasPrefix(route.ID, "custom-") || route.Kind == coregeneration.KindImage) {
 			return nil, fmt.Errorf("route %q does not support reference media", route.ID)
 		}
 		return []string{}, nil
