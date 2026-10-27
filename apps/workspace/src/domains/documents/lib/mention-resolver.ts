@@ -14,7 +14,13 @@ import {
 	stripSectionIdCommentLines,
 } from "@/domains/documents/lib/sections";
 import type { DocumentCategory, MarkdownDocument } from "@/domains/documents/stores";
+import {
+	extractMarkdownBodyImages,
+	stripMarkdownImageSyntax,
+} from "@/domains/documents/lib/markdown-image-references";
 import type { ProjectAsset } from "@/domains/workspace/api/project-assets";
+
+export { mediaAssetIdFromGeneratedSource } from "@/domains/documents/lib/markdown-image-references";
 
 export interface ResolvedMentionImage {
 	mediaAssetId?: string;
@@ -29,10 +35,6 @@ export interface ResolvedMention {
 }
 
 const mentionLinkPattern = /@\[((?:\\.|[^\]\\])*)\]\((?:<([^>]+)>|([^\s)]+))\)/g;
-const markdownImageLinePattern = /^!\[([^\]]*)\]\((?:<([^>]+)>|([^\s)]+))\)$/;
-const placeholderImageAltPrefix = "mediago-drama-section-image-pending:";
-const legacyPlaceholderImageAltPrefix = "media-cli-section-image-pending:";
-const placeholderImageAltPrefixes = [placeholderImageAltPrefix, legacyPlaceholderImageAltPrefix];
 const documentCategories = new Set<DocumentCategory>(
 	documentCategoryDescriptors.map((descriptor) => descriptor.key),
 );
@@ -196,15 +198,6 @@ export const mentionReferenceKey = (reference: AgentReference) =>
 		? `asset:${reference.assetId ?? reference.documentId}`
 		: `${reference.documentId}:${reference.kind === "section" ? (reference.blockId ?? "") : ""}`;
 
-export const mediaAssetIdFromGeneratedSource = (source: string) => {
-	const match = source.match(
-		/\/api(?:\/v1)?\/(?:projects\/[^/]+\/)?(?:media\/assets|media-assets)\/([^/?#]+)\/content/i,
-	);
-	if (!match?.[1]) return null;
-
-	return decodeURIComponent(match[1]);
-};
-
 const sectionMarkdownByBlockId = (document: MarkdownDocument, blockId: string) => {
 	const lines = document.content.split("\n");
 	let headingIndex = findMarkdownSectionHeadingLine(lines, {
@@ -270,43 +263,21 @@ const extractMentionImages = (markdown: string): ResolvedMentionImage[] => {
 	const images: ResolvedMentionImage[] = [];
 	const seen = new Set<string>();
 
-	for (const line of markdown.split("\n")) {
-		const image = markdownImageFromLine(line.trim());
-		if (!image || isPlaceholderImage(image)) continue;
-
-		const mediaAssetId = mediaAssetIdFromGeneratedSource(image.url) ?? undefined;
-		const key = mediaAssetId ?? image.url;
+	for (const image of extractMarkdownBodyImages(markdown)) {
+		const key = image.mediaAssetId ?? image.url;
 		if (seen.has(key)) continue;
 
 		seen.add(key);
 		images.push({
 			url: image.url,
-			...(mediaAssetId ? { mediaAssetId } : {}),
+			...(image.mediaAssetId ? { mediaAssetId: image.mediaAssetId } : {}),
 		});
 	}
 
 	return images;
 };
 
-const stripImageLines = (markdown: string) =>
-	markdown
-		.split("\n")
-		.filter((line) => !markdownImageFromLine(line.trim()))
-		.join("\n");
-
-const markdownImageFromLine = (line: string) => {
-	const match = markdownImageLinePattern.exec(line);
-	if (!match) return null;
-
-	return {
-		alt: match[1],
-		url: match[2] ?? match[3] ?? "",
-	};
-};
-
-const isPlaceholderImage = (image: { alt: string; url: string }) =>
-	placeholderImageAltPrefixes.some((prefix) => image.alt.startsWith(prefix)) ||
-	image.url.startsWith("data:image/svg+xml");
+const stripImageLines = (markdown: string) => stripMarkdownImageSyntax(markdown);
 
 const normalizeCategory = (value: string | null): DocumentCategory | undefined => {
 	if (value === legacySourceMaterialDocumentCategory) return referenceDocumentCategory;

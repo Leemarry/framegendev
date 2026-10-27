@@ -174,9 +174,10 @@ type GenerationOptimizeAndGenerateResponse struct {
 
 // GenerationDocumentContext identifies the source document section for generation.
 type GenerationDocumentContext struct {
-	ProjectID  string `json:"projectId,omitempty"`
-	DocumentID string `json:"documentId,omitempty"`
-	SectionID  string `json:"sectionId,omitempty"`
+	ProjectID       string `json:"projectId,omitempty"`
+	DocumentID      string `json:"documentId,omitempty"`
+	SectionID       string `json:"sectionId,omitempty"`
+	DocumentVersion *int   `json:"documentVersion,omitempty"`
 }
 
 // GenerationVoicePreviewRequest creates a short audio sample for a voice.
@@ -463,6 +464,35 @@ type StoryboardVideoDocumentGroup struct {
 	DocumentID    string                `json:"documentId"`
 	DocumentTitle string                `json:"documentTitle"`
 	Reels         []StoryboardVideoReel `json:"reels"`
+// SectionReferenceImageRecord is one explicit additional reference image bound
+// to a document section. The cover/main image remains in selected-assets.
+type SectionReferenceImageRecord struct {
+	ID         string `json:"id"`
+	ProjectID  string `json:"projectId"`
+	DocumentID string `json:"documentId"`
+	SectionID  string `json:"sectionId"`
+	AssetID    string `json:"assetId"`
+	Kind       string `json:"kind"`
+	Title      string `json:"title,omitempty"`
+	URL        string `json:"url,omitempty"`
+	PosterURL  string `json:"posterUrl,omitempty"`
+	MIMEType   string `json:"mimeType,omitempty"`
+	SortOrder  int    `json:"sortOrder"`
+	CreatedAt  string `json:"createdAt,omitempty"`
+	UpdatedAt  string `json:"updatedAt,omitempty"`
+}
+
+// SectionReferenceImagesResponse lists explicit section reference images.
+type SectionReferenceImagesResponse struct {
+	Assets []SectionReferenceImageRecord `json:"assets"`
+}
+
+// UpdateSectionReferenceImagesRequest replaces one section's explicit additional
+// reference images in selection order.
+type UpdateSectionReferenceImagesRequest struct {
+	AssetIDs []string `json:"assetIds"`
+}
+
 }
 
 // StoryboardVideoReel is one storyboard group section with generated video assets.

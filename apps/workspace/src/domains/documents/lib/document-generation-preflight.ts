@@ -1,6 +1,7 @@
 import { markdownSectionContextFromDocument } from "./markdown-section-context";
 import type { MarkdownDocument } from "@/domains/documents/stores";
 import type { WorkspaceDocumentResource } from "@/domains/workspace/api/workspace";
+import { markdownImageFingerprint } from "./markdown-image-references";
 import { createSectionGenerationPrompt } from "./section-generation-prompt";
 import { documentSectionHeadingText, sectionIdBeforeHeadingLine } from "./sections";
 
@@ -35,6 +36,7 @@ export const documentGenerationPreflight = (
 			else if (
 				!local ||
 				local.headingText !== resource.title ||
+				markdownImageFingerprint(local.markdown) !== markdownImageFingerprint(resource.markdown) ||
 				createSectionGenerationPrompt(local.markdown).replace(/\r/g, "") !==
 					createSectionGenerationPrompt(resource.markdown).replace(/\r/g, "")
 			)

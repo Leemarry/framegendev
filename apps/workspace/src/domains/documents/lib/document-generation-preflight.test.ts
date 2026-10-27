@@ -61,6 +61,17 @@ it.each([
 		).get("section_a"),
 	).toContain("补充");
 });
+it("detects image-only changes even when prompt cleanup hides them", () => {
+	const documentMarkdown = `${resource.markdown}\n![参考图](image-a.png)`;
+	const resourceMarkdown = `${resource.markdown}\n![参考图](image-b.png)`;
+	expect(
+		documentGenerationPreflight(
+			{ ...document, content: `<!-- section-id: section_a -->\n${documentMarkdown}` },
+			[{ ...resource, markdown: resourceMarkdown }],
+		).get("section_a"),
+	).toContain("不一致");
+});
+
 it("allows an H2 entity with H3 variants, while still blocking dirty documents, conflicts and stale resource snapshots", () => {
 	const markdown = `${resource.markdown}\n### 正面\n正面描述`;
 	expect(

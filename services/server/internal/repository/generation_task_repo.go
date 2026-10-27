@@ -473,6 +473,57 @@ func (repo *GenerationTaskRepository) HasProjectSelectedAssetForResource(project
 			projectID,
 			resourceType,
 			resourceID,
+// ListProjectSectionReferenceImages returns explicit additional reference images
+// for project document sections, ordered by selection order.
+func (repo *GenerationTaskRepository) ListProjectSectionReferenceImages(projectID string, documentID string) ([]domain.ProjectSectionReferenceImageModel, error) {
+	projectID = domain.CleanProjectID(projectID)
+	documentID = strings.TrimSpace(documentID)
+	models := []domain.ProjectSectionReferenceImageModel{}
+	if projectID == "" {
+		return models, nil
+	}
+	query := repo.db.
+		Preload("Asset.Project").
+		Where("project_id = ?", projectID)
+	if documentID != "" {
+		query = query.Where("document_id = ?", documentID)
+	}
+	if err := query.Order("document_id ASC, section_id ASC, sort_order ASC, created_at ASC").Find(&models).Error; err != nil {
+		return nil, fmt.Errorf("listing project section reference images: %w", err)
+	}
+	return models, nil
+}
+
+// ReplaceProjectSectionReferenceImages atomically replaces the additional
+// references bound to one stable section. The selected asset table is untouched.
+func (repo *GenerationTaskRepository) ReplaceProjectSectionReferenceImages(
+	projectID string,
+	documentID string,
+	sectionID string,
+	rows []domain.ProjectSectionReferenceImageModel,
+) error {
+	projectID = domain.CleanProjectID(projectID)
+	documentID = strings.TrimSpace(documentID)
+	sectionID = strings.TrimSpace(sectionID)
+	if projectID == "" || documentID == "" || sectionID == "" {
+		return nil
+	}
+	return repo.db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Unscoped().
+			Where("project_id = ? AND document_id = ? AND section_id = ?", projectID, documentID, sectionID).
+			Delete(&domain.ProjectSectionReferenceImageModel{}).Error; err != nil {
+			return fmt.Errorf("deleting project section reference images: %w", err)
+		}
+		if len(rows) == 0 {
+			return nil
+		}
+		if err := tx.Create(&rows).Error; err != nil {
+			return fmt.Errorf("creating project section reference images: %w", err)
+		}
+		return nil
+	})
+}
+
 		)
 	query = query.Where("assets.kind = ?", kind)
 	if sourceDocumentID != "" {

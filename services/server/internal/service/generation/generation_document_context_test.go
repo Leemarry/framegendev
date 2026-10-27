@@ -2,6 +2,7 @@ package generation
 
 import (
 	"fmt"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -124,12 +125,13 @@ func TestApplyGenerationDocumentContextFillsPromptAndAssetMention(t *testing.T) 
 	}
 }
 
-func TestApplyGenerationDocumentContextIgnoresCurrentSectionImages(t *testing.T) {
+func TestApplyGenerationDocumentContextUsesCurrentSectionBodyImage(t *testing.T) {
 	workflow := NewGenerationService(nil, nil, nil)
 	workflow.SetDocumentResolver(fakeGenerationDocumentResolver{
 		documents: map[string]mediamcp.WorkspaceDocument{
 			"story-doc": {
-				ID: "story-doc",
+				ID:       "story-doc",
+				Category: "character",
 				Content: strings.Join([]string{
 					"# 第一集",
 					"",
@@ -155,11 +157,82 @@ func TestApplyGenerationDocumentContextIgnoresCurrentSectionImages(t *testing.T)
 	if err := workflow.applyGenerationDocumentContext(&payload); err != nil {
 		t.Fatalf("applyGenerationDocumentContext() error = %v", err)
 	}
-	if len(payload.ReferenceAssetIDs) != 0 {
-		t.Fatalf("reference asset ids = %#v, want none", payload.ReferenceAssetIDs)
+	if len(payload.ReferenceAssetIDs) != 1 || payload.ReferenceAssetIDs[0] != "existing-image" {
+		t.Fatalf("reference asset ids = %#v, want existing-image", payload.ReferenceAssetIDs)
 	}
 	if len(payload.ReferenceURLs) != 0 {
 		t.Fatalf("reference urls = %#v, want none", payload.ReferenceURLs)
+	}
+}
+
+func TestApplyGenerationDocumentContextFallsBackToCurrentSectionMainImage(t *testing.T) {
+	db := filepath.Join(t.TempDir(), "settings.db")
+	project := "project-a"
+	seedGenerationTaskProject(t, db, project)
+	seedGenerationTaskAsset(t, db, "main-image", "image", project)
+	tasks := newTestGenerationTaskService(t, db, nil)
+	if err := tasks.Upsert(GenerationTaskRecord{
+		ID:           "main-task",
+		ProjectID:    project,
+		DocumentID:   "story-doc",
+		SectionID:    "section_story",
+		CapabilityID: "character",
+		Kind:         "image",
+		Status:       "completed",
+		Assets: []GenerationAsset{{
+			Kind:     "image",
+			AssetID:  "main-image",
+			URL:      "/api/v1/media-assets/main-image/content",
+			Selected: true,
+		}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	workflow := NewGenerationService(nil, tasks, nil)
+	workflow.SetDocumentResolver(fakeGenerationDocumentResolver{
+		documents: map[string]mediamcp.WorkspaceDocument{
+			"story-doc": {
+				ID:       "story-doc",
+				Category: "character",
+				Content:  "<!-- section-id: section_story -->\n## 陈远\n\n只有文字，没有正文图片。",
+			},
+		},
+	})
+	payload := generationMessageRequest{
+		ProjectID: project,
+		Kind:      "image",
+		DocumentContext: &GenerationDocumentContext{
+			DocumentID: "story-doc",
+			SectionID:  "section_story",
+		},
+	}
+	if err := workflow.applyGenerationDocumentContext(&payload); err != nil {
+		t.Fatalf("applyGenerationDocumentContext() error = %v", err)
+	}
+	if len(payload.ReferenceAssetIDs) != 1 || payload.ReferenceAssetIDs[0] != "main-image" {
+		t.Fatalf("reference asset ids = %#v, want main-image", payload.ReferenceAssetIDs)
+	}
+}
+
+func TestApplyGenerationDocumentContextRejectsStaleDocumentVersion(t *testing.T) {
+	workflow := NewGenerationService(nil, nil, nil)
+	workflow.SetDocumentResolver(fakeGenerationDocumentResolver{
+		documents: map[string]mediamcp.WorkspaceDocument{
+			"story-doc": {ID: "story-doc", Version: 7, Content: "## 陈远\n\n描述"},
+		},
+	})
+	stale := 6
+	payload := generationMessageRequest{
+		ProjectID: "project-a",
+		DocumentContext: &GenerationDocumentContext{
+			DocumentID:      "story-doc",
+			SectionID:       "section_story",
+			DocumentVersion: &stale,
+		},
+	}
+	if err := workflow.applyGenerationDocumentContext(&payload); err == nil ||
+		!strings.Contains(err.Error(), "文档版本已变化") {
+		t.Fatalf("error = %v, want document version conflict", err)
 	}
 }
 

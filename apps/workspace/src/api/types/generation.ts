@@ -293,6 +293,7 @@ export interface GenerationVoicePreviewAsset {
 	url: string;
 	mimeType: string;
 }
+	documentVersion?: number;
 
 export interface ImportGenerationMediaAssetsRequest {
 	kind?: Kind;

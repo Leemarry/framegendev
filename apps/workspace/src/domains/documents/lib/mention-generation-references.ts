@@ -1,5 +1,8 @@
 import type { AgentReference } from "@/domains/agent/api/agent";
-import type { SelectedGenerationAsset } from "@/domains/generation/api/generation";
+import type {
+	SectionReferenceImage,
+	SelectedGenerationAsset,
+} from "@/domains/generation/api/generation";
 import { generationAssetSource } from "@/domains/generation/hooks/useGenerationWorkspace.helpers";
 import type { ProjectAsset } from "@/domains/workspace/api/project-assets";
 import type { MarkdownDocument } from "@/domains/documents/stores";
@@ -9,6 +12,7 @@ import {
 	mentionReferenceKey,
 	resolveMentionPayload,
 } from "@/domains/documents/lib/mention-resolver";
+import { extractMarkdownBodyImages } from "@/domains/documents/lib/markdown-image-references";
 import { mentionDisplayText } from "@/domains/documents/lib/mention-suggestion";
 import type { MediaAsset } from "@/domains/workspace/api/media";
 
@@ -25,6 +29,7 @@ export interface MentionReferenceBinding {
 	documentId?: string;
 	kind?: string;
 	url?: string;
+	referenceName?: string;
 }
 
 export interface MentionReferenceAudio {
@@ -35,6 +40,22 @@ export interface MentionReferenceAudio {
 export type ResolvedMentionWithSelectedAssets = ResolvedMention & {
 	selectedAudios?: MentionReferenceAudio[];
 };
+
+const visualMentionCategories = new Set(["character", "scene", "prop"]);
+
+// Mirrors the server's media-generation guard: visual document mentions need at
+// least one reference image, otherwise the request will be rejected with 400.
+export const missingVisualMentionImageTitles = (mentions: readonly ResolvedMention[]): string[] =>
+	mentions.flatMap((mention) => {
+		if (mention.status !== "ok" || mention.reference.kind === "asset") return [];
+		const category = mention.reference.category?.trim().toLowerCase();
+		if (!category || !visualMentionCategories.has(category) || mention.images.length > 0) {
+			return [];
+		}
+
+		const title = mention.reference.title.trim();
+		return title ? [title] : [];
+	});
 
 const mentionPreviewTimestamp = "1970-01-01T00:00:00.000Z";
 const selectedGenerationResourceTypes = new Set<SelectedGenerationAsset["resourceType"]>([
@@ -49,28 +70,52 @@ export const resolveMentionPayloadWithSelectedAssets = (
 	allDocuments: MarkdownDocument[],
 	allAssets: ProjectAsset[] = [],
 	selectedAssets: SelectedGenerationAsset[] = [],
+	sectionReferenceImages: readonly SectionReferenceImage[] = [],
 ): ResolvedMentionWithSelectedAssets => {
 	const mention = resolveMentionPayload(reference, allDocuments, allAssets);
-	if (
-		mention.status !== "ok" ||
-		mention.reference.kind === "asset" ||
-		selectedAssets.length === 0
-	) {
-		return mention;
-	}
+	if (mention.status !== "ok" || mention.reference.kind === "asset") return mention;
 
 	const selectedImages = selectedImagesForMention(mention.reference, selectedAssets);
+	const additionalImages = sectionReferenceImagesForMention(
+		mention.reference,
+		sectionReferenceImages,
+	);
 	const selectedAudios = selectedAudiosForMention(mention.reference, selectedAssets);
-	if (selectedImages.length === 0 && selectedAudios.length === 0) return mention;
+	const preferredImages = uniqueMentionImages([...selectedImages, ...additionalImages]);
+	if (preferredImages.length === 0 && selectedAudios.length === 0) return mention;
 
 	return {
 		...mention,
-		...(selectedImages.length > 0
-			? { images: uniqueMentionImages([...mention.images, ...selectedImages]) }
-			: {}),
+		// A selected main/additional group replaces body fallback images for @
+		// mentions. Only when no group exists do referenced-section body images
+		// remain the fallback.
+		images: preferredImages.length > 0 ? preferredImages : uniqueMentionImages(mention.images),
 		...(selectedAudios.length > 0 ? { selectedAudios: uniqueMentionAudios(selectedAudios) } : {}),
 	};
 };
+
+const sectionReferenceImagesForMention = (
+	reference: AgentReference,
+	sectionReferenceImages: readonly SectionReferenceImage[],
+): ResolvedMention["images"] =>
+	reference.kind === "section" && reference.blockId
+		? sectionReferenceImages.flatMap((image) => {
+				if (
+					image.documentId !== reference.documentId ||
+					image.sectionId !== reference.blockId ||
+					image.kind.trim().toLowerCase() !== "image" ||
+					!image.url
+				) {
+					return [];
+				}
+				return [
+					{
+						...(image.assetId ? { mediaAssetId: image.assetId } : {}),
+						url: image.url,
+					},
+				];
+			})
+		: [];
 
 export const buildMentionReferenceInputs = (
 	mentions: readonly ResolvedMentionWithSelectedAssets[],
@@ -223,26 +268,55 @@ export const uniqueResolvedMention = (
 	) === index;
 
 export const extractDocumentImageAssets = (documentId: string, markdown: string): MediaAsset[] =>
-	Array.from(markdown.matchAll(/!\[[^\]]*\]\((?:<([^>]+)>|([^\s)]+))\)/g)).flatMap(
-		(match, index) => {
-			const url = match[1] ?? match[2] ?? "";
-			if (!url) return [];
+	extractMarkdownBodyImages(markdown).map((image, index) => ({
+		createdAt: mentionPreviewTimestamp,
+		filename: `文档图片 ${index + 1}`,
+		id: `document-image:${documentId}:${index}:${image.url}`,
+		kind: "image" as const,
+		mimeType: "image/*",
+		sizeBytes: 0,
+		sourceUrl: image.url,
+		updatedAt: mentionPreviewTimestamp,
+		url: image.url,
+	}));
 
-			return [
-				{
-					createdAt: mentionPreviewTimestamp,
-					filename: `文档图片 ${index + 1}`,
-					id: `document-image:${documentId}:${index}:${url}`,
-					kind: "image" as const,
-					mimeType: "image/*",
-					sizeBytes: 0,
-					sourceUrl: url,
-					updatedAt: mentionPreviewTimestamp,
-					url,
-				},
-			];
-		},
-	);
+/** Preview body images that the server will inject for this same section. */
+export const buildDocumentBodyPreviewReferences = (
+	documentId: string,
+	markdown: string,
+	mediaAssets: MediaAsset[],
+): MediaAsset[] => {
+	const references: MediaAsset[] = [];
+	const seen = new Set<string>();
+	for (const image of extractMarkdownBodyImages(markdown)) {
+		const matchedAsset =
+			mediaAssets.find(
+				(asset) =>
+					asset.kind === "image" &&
+					((image.mediaAssetId && asset.id === image.mediaAssetId) ||
+						asset.url === image.url ||
+						asset.sourceUrl === image.url),
+			) ?? null;
+		const reference =
+			matchedAsset ??
+			({
+				createdAt: mentionPreviewTimestamp,
+				filename: image.alt || "本段图片",
+				id: `document-body:${documentId}:${image.order}:${image.url}`,
+				kind: "image",
+				mimeType: "image/*",
+				sizeBytes: 0,
+				sourceUrl: image.url,
+				updatedAt: mentionPreviewTimestamp,
+				url: image.url,
+			} satisfies MediaAsset);
+		const key = reference.id || reference.url;
+		if (seen.has(key)) continue;
+		seen.add(key);
+		references.push(reference);
+	}
+	return references;
+};
 
 const findMediaAssetForMentionMedia = (
 	media: ResolvedMention["images"][number] | MentionReferenceAudio,
@@ -463,11 +537,13 @@ const mentionReferenceBinding = (
 		documentId: mention.reference.documentId,
 		kind: mention.reference.kind,
 		...(url ? { url } : {}),
+		...(mention.reference.title.trim() ? { referenceName: mention.reference.title.trim() } : {}),
 	};
 };
 
 const mentionReferenceBindingKey = (binding: MentionReferenceBinding) =>
 	[
+		binding.referenceName ?? "",
 		binding.kind ?? "",
 		binding.documentId ?? "",
 		binding.blockId ?? "",

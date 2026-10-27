@@ -426,9 +426,10 @@ func selectionDocumentContextFromMCP(input *mediamcp.GenerationDocumentContext) 
 		return nil
 	}
 	return &serviceselection.GenerationDocumentContext{
-		ProjectID:  input.ProjectID,
-		DocumentID: input.DocumentID,
-		SectionID:  input.SectionID,
+		ProjectID:       input.ProjectID,
+		DocumentID:      input.DocumentID,
+		SectionID:       input.SectionID,
+		DocumentVersion: input.DocumentVersion,
 	}
 }
 

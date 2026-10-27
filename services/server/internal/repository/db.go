@@ -239,6 +239,7 @@ func EnsureWorkspaceSchema(db *gorm.DB) error {
 		&domain.GenerationTaskDeletedSlotModel{},
 		&domain.ProjectSelectedAssetModel{},
 		&domain.ProjectReferenceAssetModel{},
+		&domain.ProjectSectionReferenceImageModel{},
 		&domain.GenerationNotificationModel{},
 	); err != nil {
 		return fmt.Errorf("initializing workspace database: %w", err)

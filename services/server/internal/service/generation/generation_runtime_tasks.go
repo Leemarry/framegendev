@@ -12,6 +12,7 @@ import (
 	"time"
 
 	coregeneration "github.com/mediago-dev/mediago-drama/packages/core/pkg/generation"
+	"github.com/mediago-dev/mediago-drama/services/server/internal/domain"
 	"github.com/mediago-dev/mediago-drama/services/server/internal/service/media"
 )
 
@@ -482,6 +483,114 @@ func (workflow *GenerationService) hydrateSelectedAssetRequestFromMedia(request 
 	}
 	if strings.TrimSpace(request.SourceType) == "" {
 		request.SourceType = "uploaded"
+	}
+}
+
+// ListSectionReferenceImages returns explicit additional reference images for
+// one project document. The single selected/main image is returned separately
+// by ListSelectedGenerationAssets.
+func (workflow *GenerationService) ListSectionReferenceImages(projectID string, documentID string) (SectionReferenceImagesResponse, error) {
+	projectID = GenerationProjectIDForRequest(projectID, "")
+	if projectID == "" {
+		return SectionReferenceImagesResponse{Assets: []SectionReferenceImageRecord{}}, nil
+	}
+	if workflow.generationTasks == nil {
+		return SectionReferenceImagesResponse{Assets: []SectionReferenceImageRecord{}}, nil
+	}
+	models, err := workflow.generationTasks.repo.ListProjectSectionReferenceImages(projectID, documentID)
+	if err != nil {
+		return SectionReferenceImagesResponse{}, err
+	}
+	assets := make([]SectionReferenceImageRecord, 0, len(models))
+	for _, model := range models {
+		assets = append(assets, sectionReferenceImageRecordFromModel(model))
+	}
+	return SectionReferenceImagesResponse{Assets: assets}, nil
+}
+
+// ReplaceSectionReferenceImages replaces one section's explicit additional
+// reference images. The main selected image is intentionally not touched.
+func (workflow *GenerationService) ReplaceSectionReferenceImages(
+	projectID string,
+	documentID string,
+	sectionID string,
+	assetIDs []string,
+) (SectionReferenceImagesResponse, int, error) {
+	projectID = GenerationProjectIDForRequest(projectID, "")
+	documentID = strings.TrimSpace(documentID)
+	sectionID = strings.TrimSpace(sectionID)
+	if projectID == "" || documentID == "" || sectionID == "" {
+		return SectionReferenceImagesResponse{}, http.StatusBadRequest, fmt.Errorf("projectId, documentId and sectionId are required")
+	}
+	if workflow.generationTasks == nil {
+		return SectionReferenceImagesResponse{}, http.StatusInternalServerError, fmt.Errorf("generation task service is not configured")
+	}
+	if workflow.documents != nil {
+		document, err := workflow.documents.RequireWorkspaceDocument(projectID, documentID)
+		if err != nil {
+			return SectionReferenceImagesResponse{}, http.StatusNotFound, fmt.Errorf("document not found: %s", documentID)
+		}
+		if _, ok := generationDocumentSectionByBlockID(document, sectionID); !ok {
+			return SectionReferenceImagesResponse{}, http.StatusNotFound, fmt.Errorf("section not found: %s", sectionID)
+		}
+	}
+
+	seen := map[string]bool{}
+	rows := make([]domain.ProjectSectionReferenceImageModel, 0, len(assetIDs))
+	for index, rawID := range assetIDs {
+		assetID := strings.TrimSpace(rawID)
+		if assetID == "" || seen[assetID] {
+			continue
+		}
+		seen[assetID] = true
+		if workflow.mediaAssets == nil {
+			return SectionReferenceImagesResponse{}, http.StatusInternalServerError, fmt.Errorf("media asset service is not configured")
+		}
+		asset, ok, err := workflow.mediaAssets.Get(assetID)
+		if err != nil {
+			return SectionReferenceImagesResponse{}, http.StatusInternalServerError, fmt.Errorf("loading reference asset %s: %w", assetID, err)
+		}
+		if !ok || !mediaAssetMatchesGenerationProject(asset.ProjectID, projectID) {
+			return SectionReferenceImagesResponse{}, http.StatusNotFound, fmt.Errorf("reference asset not found: %s", assetID)
+		}
+		if !strings.EqualFold(strings.TrimSpace(asset.Kind), "image") {
+			return SectionReferenceImagesResponse{}, http.StatusBadRequest, fmt.Errorf("reference asset must be an image: %s", assetID)
+		}
+		rows = append(rows, domain.ProjectSectionReferenceImageModel{
+			ID:         fmt.Sprintf("section-ref:%s:%s:%s:%s", projectID, documentID, sectionID, assetID),
+			ProjectID:  projectID,
+			DocumentID: documentID,
+			SectionID:  sectionID,
+			AssetID:    assetID,
+			SortOrder:  index,
+		})
+	}
+	if err := workflow.generationTasks.repo.ReplaceProjectSectionReferenceImages(projectID, documentID, sectionID, rows); err != nil {
+		return SectionReferenceImagesResponse{}, http.StatusInternalServerError, err
+	}
+	response, err := workflow.ListSectionReferenceImages(projectID, documentID)
+	if err != nil {
+		return SectionReferenceImagesResponse{}, http.StatusInternalServerError, err
+	}
+	return response, http.StatusOK, nil
+}
+
+func sectionReferenceImageRecordFromModel(model domain.ProjectSectionReferenceImageModel) SectionReferenceImageRecord {
+	asset := model.Asset
+	return SectionReferenceImageRecord{
+		ID:         model.ID,
+		ProjectID:  model.ProjectID,
+		DocumentID: model.DocumentID,
+		SectionID:  model.SectionID,
+		AssetID:    model.AssetID,
+		Kind:       asset.Kind,
+		Title:      asset.Filename,
+		URL:        asset.URL,
+		PosterURL:  asset.PosterURL,
+		MIMEType:   asset.MIMEType,
+		SortOrder:  model.SortOrder,
+		CreatedAt:  domain.StringFromTime(model.CreatedAt),
+		UpdatedAt:  domain.StringFromTime(model.UpdatedAt),
 	}
 }
 

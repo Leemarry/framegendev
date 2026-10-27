@@ -82,9 +82,10 @@ func generationDocumentContextFromMCP(input *mediamcp.GenerationDocumentContext,
 		return nil
 	}
 	return &servicegeneration.GenerationDocumentContext{
-		ProjectID:  firstNonEmpty(input.ProjectID, defaultProjectID),
-		DocumentID: strings.TrimSpace(input.DocumentID),
-		SectionID:  strings.TrimSpace(input.SectionID),
+		ProjectID:       firstNonEmpty(input.ProjectID, defaultProjectID),
+		DocumentID:      strings.TrimSpace(input.DocumentID),
+		SectionID:       strings.TrimSpace(input.SectionID),
+		DocumentVersion: input.DocumentVersion,
 	}
 }
 

@@ -118,6 +118,26 @@ export interface SelectedGenerationAssetsFilters {
 	sectionId?: string | null;
 	sourceDocumentId?: string | null;
 }
+
+export interface SectionReferenceImage {
+	assetId: string;
+	createdAt?: string;
+	documentId: string;
+	id: string;
+	kind: string;
+	mimeType?: string;
+	posterUrl?: string;
+	projectId: string;
+	sectionId: string;
+	sortOrder: number;
+	title?: string;
+	updatedAt?: string;
+	url?: string;
+}
+
+export interface SectionReferenceImagesResponse {
+	assets: SectionReferenceImage[];
+}
 export type GenerationTask = GenerationTaskRecord & {
 	conversationId?: string;
 	sessionId?: string;
@@ -375,6 +395,37 @@ export const getGenerationNotifications = async (projectId?: string | null) => {
 			: generationNotificationsKey,
 	);
 	return response.data;
+export const sectionReferenceImagesQueryKey = (
+	projectId?: string | null,
+	documentId?: string | null,
+) =>
+	[
+		"/document-section-reference-images",
+		projectId?.trim() || "",
+		documentId?.trim() || "",
+	] as const;
+
+export const getSectionReferenceImages = async (projectId: string, documentId?: string | null) => {
+	const response = await httpClient.get<SectionReferenceImagesResponse>(
+		`/projects/${encodeURIComponent(projectId)}/document-section-reference-images`,
+		{ params: documentId?.trim() ? { documentId: documentId.trim() } : undefined },
+	);
+	return response.data;
+};
+
+export const putSectionReferenceImages = async (
+	projectId: string,
+	documentId: string,
+	sectionId: string,
+	assetIds: string[],
+) => {
+	const response = await httpClient.put<SectionReferenceImagesResponse>(
+		`/projects/${encodeURIComponent(projectId)}/documents/${encodeURIComponent(documentId)}/sections/${encodeURIComponent(sectionId)}/reference-images`,
+		{ assetIds },
+	);
+	return response.data;
+};
+
 };
 
 export const markGenerationNotificationRead = async (id: string) => {

@@ -11,6 +11,7 @@ import type {
 	GenerationBatchRequest,
 	GenerationMessageRequest,
 	GenerationNotificationOpenTarget,
+	SectionReferenceImage,
 	SelectedGenerationAsset,
 } from "@/domains/generation/api/generation";
 import type { BatchGenerationSettings } from "@/domains/generation/components/BatchGenerationSettingsDialog";
@@ -40,6 +41,8 @@ export type SectionBatchGenerationDialogState =
 export interface SectionBatchGenerationReferenceContext {
 	allAssets: ProjectAsset[];
 	allDocuments: MarkdownDocument[];
+	documentVersions?: Record<string, number>;
+	sectionReferenceImages?: SectionReferenceImage[];
 	selectedGenerationAssets: SelectedGenerationAsset[];
 }
 
@@ -142,6 +145,7 @@ const generationBatchRequestForSection = ({
 	capabilityId,
 	documentContext: {
 		documentId,
+		documentVersion: referenceContext.documentVersions?.[documentId],
 		projectId,
 		sectionId: section.blockId,
 	},
@@ -201,6 +205,7 @@ const batchMentionReferenceInputs = (
 	const mentions = parseMentionsFromMarkdown(mentionMarkdown)
 		.map((reference) =>
 			resolveMentionPayloadWithSelectedAssets(
+				context.sectionReferenceImages ?? [],
 				reference,
 				context.allDocuments,
 				context.allAssets,

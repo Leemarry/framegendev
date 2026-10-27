@@ -787,9 +787,10 @@ func generationDocumentContextFromIntent(
 		return nil
 	}
 	return &mediamcp.GenerationDocumentContext{
-		ProjectID:  input.ProjectID,
-		DocumentID: input.DocumentID,
-		SectionID:  input.SectionID,
+		ProjectID:       input.ProjectID,
+		DocumentID:      input.DocumentID,
+		SectionID:       input.SectionID,
+		DocumentVersion: input.DocumentVersion,
 	}
 }
 
@@ -916,9 +917,10 @@ func canonicalGenerationDocumentContext(
 		return nil
 	}
 	return &mediamcp.GenerationDocumentContext{
-		ProjectID:  firstNonEmpty(input.ProjectID, effectiveProjectID),
-		DocumentID: strings.TrimSpace(input.DocumentID),
-		SectionID:  strings.TrimSpace(input.SectionID),
+		ProjectID:       firstNonEmpty(input.ProjectID, effectiveProjectID),
+		DocumentID:      strings.TrimSpace(input.DocumentID),
+		SectionID:       strings.TrimSpace(input.SectionID),
+		DocumentVersion: input.DocumentVersion,
 	}
 }
 

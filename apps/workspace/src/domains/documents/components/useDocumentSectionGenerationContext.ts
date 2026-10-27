@@ -44,10 +44,11 @@ export const useDocumentSectionGenerationContext = ({
 		() => projectId?.trim() || workspaceProjectId?.trim() || "",
 		[projectId, workspaceProjectId],
 	);
-	const documentCategory = useMemo(
-		() => allDocuments.find((document) => document.id === activeSection.documentId)?.category,
+	const activeDocument = useMemo(
+		() => allDocuments.find((document) => document.id === activeSection.documentId),
 		[activeSection.documentId, allDocuments],
 	);
+	const documentCategory = useMemo(() => activeDocument?.category, [activeDocument]);
 	const { data: projectsData } = useSWR(normalizedProjectId ? projectsKey : null, getProjects);
 	const projectName = useMemo(
 		() => projectsData?.projects.find((project) => project.id === normalizedProjectId)?.name ?? "",
@@ -95,8 +96,9 @@ export const useDocumentSectionGenerationContext = ({
 			...(normalizedProjectId ? { projectId: normalizedProjectId } : {}),
 			documentId,
 			sectionId: activeSectionId,
+			...(activeDocument ? { documentVersion: activeDocument.version } : {}),
 		};
-	}, [activeSection.blockId, activeSection.documentId, normalizedProjectId]);
+	}, [activeDocument, activeSection.blockId, activeSection.documentId, normalizedProjectId]);
 	const notificationTarget = useMemo<GenerationNotificationOpenTarget | undefined>(() => {
 		if (!normalizedProjectId) return undefined;
 

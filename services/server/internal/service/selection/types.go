@@ -201,9 +201,10 @@ type GenerationPlanIntentItem struct {
 // GenerationDocumentContext identifies a source document section bound to an
 // intent item.
 type GenerationDocumentContext struct {
-	ProjectID  string `json:"projectId,omitempty"`
-	DocumentID string `json:"documentId,omitempty"`
-	SectionID  string `json:"sectionId,omitempty"`
+	ProjectID       string `json:"projectId,omitempty"`
+	DocumentID      string `json:"documentId,omitempty"`
+	SectionID       string `json:"sectionId,omitempty"`
+	DocumentVersion *int   `json:"documentVersion,omitempty"`
 }
 
 // GenerationNotificationSectionTarget identifies the document section opened

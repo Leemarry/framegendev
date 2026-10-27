@@ -1,5 +1,6 @@
 import type { MarkdownSectionContext } from "@/domains/documents/components/MarkdownHybridEditor";
 import { createSectionGenerationPrompt } from "@/domains/documents/lib/section-generation-prompt";
+import { stripMarkdownImageSyntax } from "@/domains/documents/lib/markdown-image-references";
 import {
 	documentSectionHeadingLevel,
 	documentSectionHeadingText,
@@ -46,12 +47,12 @@ export const markdownSectionContextFromDocument = (
 };
 
 export const markdownSectionPlainText = (markdown: string) =>
-	stripSectionIdCommentLines(markdown)
+	stripMarkdownImageSyntax(stripSectionIdCommentLines(markdown))
 		.split("\n")
 		.map((line) =>
 			line
+				.trim()
 				.replace(/^#{1,6}\s+/u, "")
-				.replace(/!\[[^\]]*\]\((?:<[^>]+>|[^\s)]+)\)/gu, "")
 				.replace(/@\[((?:\\.|[^\]\\])*)\]\((?:<[^>]+>|[^\s)]+)\)/gu, "$1")
 				.replace(/\*\*/gu, "")
 				.trim(),

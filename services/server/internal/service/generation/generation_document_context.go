@@ -15,7 +15,6 @@ var (
 	generationDocumentHeadingPattern          = regexp.MustCompile(`^(#{1,6})\s+(.+?)\s*$`)
 	generationDocumentSectionHeadingPattern   = regexp.MustCompile(`^##\s+(.+?)\s*$`)
 	generationDocumentMentionPattern          = regexp.MustCompile(`@\[((?:\\.|[^\]\\])*)\]\((?:<([^>]+)>|([^\s)]+))\)`)
-	generationDocumentImageLinePattern        = regexp.MustCompile(`^!\[([^\]]*)\]\((?:<([^>]+)>|([^\s)]+))\)$`)
 	generationDocumentSectionIDCommentPattern = regexp.MustCompile(`^\s*<!--\s*section-id:\s*([A-Za-z0-9_-]+)\s*-->\s*$`)
 )
 
@@ -92,6 +91,13 @@ func (workflow *GenerationService) applyGenerationDocumentContext(payload *gener
 	if err != nil {
 		return err
 	}
+	if context.DocumentVersion != nil && document.Version != *context.DocumentVersion {
+		return fmt.Errorf(
+			"文档版本已变化：期望 v%d，当前 v%d，请保存并刷新后重试",
+			*context.DocumentVersion,
+			document.Version,
+		)
+	}
 
 	// 资源归属由服务端推断，不依赖调用方自报：显式 resourceType（或旧式
 	// capabilityId=资源类型）优先，否则取目标文档的 category。
@@ -112,14 +118,93 @@ func (workflow *GenerationService) applyGenerationDocumentContext(payload *gener
 		payload.Prompt = strings.TrimSpace(stripGenerationDocumentImageLines(stripGenerationSectionIDCommentLines(markdown)))
 	}
 
+	if generationUsesCurrentSectionImageReferences(payload, sectionID) {
+		assetIDs, referenceURLs := generationImageReferencesFromMarkdown(markdown)
+		if len(assetIDs) == 0 && len(referenceURLs) == 0 {
+			assetIDs, referenceURLs, err = workflow.currentSectionSelectedImageReferences(
+				payload.ProjectID,
+				documentID,
+				sectionID,
+			)
+			if err != nil {
+				return err
+			}
+		}
+		payload.ReferenceAssetIDs = uniqueCompactStrings(append(payload.ReferenceAssetIDs, assetIDs...))
+		payload.ReferenceURLs = uniqueCompactStrings(append(payload.ReferenceURLs, referenceURLs...))
+	}
+
 	sourceMarkdown := markdown
 	if payload.Prompt != "" {
 		sourceMarkdown += "\n\n" + payload.Prompt
 	}
-	assetIDs, referenceURLs := workflow.generationMentionReferencesFromMarkdown(payload.ProjectID, sourceMarkdown)
+	assetIDs, referenceURLs, resolveErr := workflow.resolveDocumentMentionImages(payload.ProjectID, sourceMarkdown, payload.Kind == "image" || payload.Kind == "video")
+	if resolveErr != nil {
+		return resolveErr
+	}
 	payload.ReferenceAssetIDs = uniqueCompactStrings(append(payload.ReferenceAssetIDs, assetIDs...))
 	payload.ReferenceURLs = uniqueCompactStrings(append(payload.ReferenceURLs, referenceURLs...))
 	return nil
+}
+
+func generationUsesCurrentSectionImageReferences(payload *generationMessageRequest, sectionID string) bool {
+	if payload == nil || sectionID == "" {
+		return false
+	}
+	kind := strings.ToLower(strings.TrimSpace(payload.Kind))
+	if kind != "" && kind != "image" {
+		return false
+	}
+	switch strings.ToLower(strings.TrimSpace(GenerationResourceTypeForRequest(*payload))) {
+	case "character", "scene", "prop":
+		return true
+	default:
+		return false
+	}
+}
+
+func (workflow *GenerationService) currentSectionSelectedImageReferences(
+	projectID string,
+	documentID string,
+	sectionID string,
+) ([]string, []string, error) {
+	if workflow == nil || workflow.generationTasks == nil {
+		return nil, nil, nil
+	}
+	response, err := workflow.ListSelectedGenerationAssets(projectID, SelectedGenerationAssetQuery{
+		SourceDocumentID: documentID,
+		ResourceID:       sectionID,
+	})
+	if err != nil {
+		return nil, nil, fmt.Errorf("loading current section reference image: %w", err)
+	}
+	assetIDs := []string{}
+	referenceURLs := []string{}
+	for _, asset := range response.Assets {
+		if !strings.EqualFold(strings.TrimSpace(asset.Kind), "image") {
+			continue
+		}
+		if asset.MediaAssetID != "" {
+			assetIDs = append(assetIDs, asset.MediaAssetID)
+		} else if strings.TrimSpace(asset.URL) != "" {
+			referenceURLs = append(referenceURLs, asset.URL)
+		}
+	}
+	extras, err := workflow.ListSectionReferenceImages(projectID, documentID)
+	if err != nil {
+		return nil, nil, fmt.Errorf("loading current section additional reference images: %w", err)
+	}
+	for _, asset := range extras.Assets {
+		if asset.SectionID != sectionID || !strings.EqualFold(strings.TrimSpace(asset.Kind), "image") {
+			continue
+		}
+		if asset.AssetID != "" {
+			assetIDs = append(assetIDs, asset.AssetID)
+		} else if strings.TrimSpace(asset.URL) != "" {
+			referenceURLs = append(referenceURLs, asset.URL)
+		}
+	}
+	return uniqueCompactStrings(assetIDs), uniqueCompactStrings(referenceURLs), nil
 }
 
 func (workflow *GenerationService) generationReferencesFromMarkdown(projectID string, markdown string) ([]string, []string) {
@@ -239,55 +324,6 @@ func generationMentionReferenceFromHref(href string) (generationMentionReference
 	default:
 		return generationMentionReference{}, false
 	}
-}
-
-func generationImageReferencesFromMarkdown(markdown string) ([]string, []string) {
-	assetIDs := []string{}
-	referenceURLs := []string{}
-	seen := map[string]bool{}
-
-	for _, line := range strings.Split(markdown, "\n") {
-		alt, source, ok := generationMarkdownImageFromLine(strings.TrimSpace(line))
-		if !ok || isGenerationPlaceholderImage(alt, source) {
-			continue
-		}
-		if assetID := libraryAssetIDFromGenerationAssetURL(source); assetID != "" {
-			key := "asset:" + assetID
-			if !seen[key] {
-				seen[key] = true
-				assetIDs = append(assetIDs, assetID)
-			}
-			continue
-		}
-		key := "url:" + source
-		if !seen[key] {
-			seen[key] = true
-			referenceURLs = append(referenceURLs, source)
-		}
-	}
-
-	return assetIDs, referenceURLs
-}
-
-func generationMarkdownImageFromLine(line string) (string, string, bool) {
-	match := generationDocumentImageLinePattern.FindStringSubmatch(line)
-	if len(match) == 0 {
-		return "", "", false
-	}
-	source := ""
-	if len(match) > 2 && match[2] != "" {
-		source = match[2]
-	} else if len(match) > 3 {
-		source = match[3]
-	}
-	source = strings.TrimSpace(source)
-	return match[1], source, source != ""
-}
-
-func isGenerationPlaceholderImage(alt string, source string) bool {
-	return strings.HasPrefix(alt, "mediago-drama-section-image-pending:") ||
-		strings.HasPrefix(alt, "media-cli-section-image-pending:") ||
-		strings.HasPrefix(source, "data:image/svg+xml")
 }
 
 func generationDocumentSectionByBlockID(document mediamcp.WorkspaceDocument, blockID string) (generationDocumentSection, bool) {
@@ -441,19 +477,6 @@ func stripGenerationSectionIDCommentLines(markdown string) string {
 	result := make([]string, 0, len(lines))
 	for _, line := range lines {
 		if generationDocumentSectionIDCommentPattern.MatchString(line) {
-			continue
-		}
-		result = append(result, line)
-	}
-	return strings.Join(result, "\n")
-}
-
-func stripGenerationDocumentImageLines(markdown string) string {
-	lines := strings.Split(markdown, "\n")
-	result := make([]string, 0, len(lines))
-	for _, line := range lines {
-		_, _, ok := generationMarkdownImageFromLine(strings.TrimSpace(line))
-		if ok {
 			continue
 		}
 		result = append(result, line)

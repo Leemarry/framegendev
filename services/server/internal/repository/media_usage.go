@@ -22,8 +22,10 @@ SELECT a.id AS asset_id,
   EXISTS (SELECT 1 FROM generation_task_assets o JOIN generation_tasks t ON t.id = o.task_id
     WHERE o.asset_id = a.id AND o.selected = 0 AND (@scope = '' OR t.project_id = @scope)
     AND NOT EXISTS (SELECT 1 FROM generation_task_deleted_slots d WHERE d.task_id = o.task_id AND d.slot_index = o.slot_index)) AS candidate,
-  EXISTS (SELECT 1 FROM project_reference_assets r WHERE r.asset_id = a.id
-    AND (@scope = '' OR r.project_id = @scope)) AS reference
+  (EXISTS (SELECT 1 FROM project_reference_assets r WHERE r.asset_id = a.id
+    AND (@scope = '' OR r.project_id = @scope))
+   OR EXISTS (SELECT 1 FROM project_section_reference_images s WHERE s.asset_id = a.id
+    AND s.deleted_at IS NULL AND (@scope = '' OR s.project_id = @scope))) AS reference
 FROM assets a WHERE a.project_id IS NULL OR a.project_id = NULLIF(@scope, '')`,
 		sql.Named("scope", domain.CleanProjectID(projectID))).Scan(&rows).Error
 	if err != nil {

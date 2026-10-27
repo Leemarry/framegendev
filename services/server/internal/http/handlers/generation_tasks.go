@@ -36,6 +36,8 @@ type GenerationTaskService interface {
 	ListGenerationTasks(query service.GenerationTaskListQuery) (dto.GenerationTasksResponse, error)
 	ListSelectedGenerationAssets(projectID string, query service.SelectedGenerationAssetQuery) (dto.SelectedGenerationAssetsResponse, error)
 	ListStoryboardVideoResources(projectID string) (dto.StoryboardVideoResourcesResponse, error)
+	ListSectionReferenceImages(projectID string, documentID string) (dto.SectionReferenceImagesResponse, error)
+	ReplaceSectionReferenceImages(projectID string, documentID string, sectionID string, assetIDs []string) (dto.SectionReferenceImagesResponse, int, error)
 	UpdateSelectedGenerationAsset(projectID string, payload dto.UpdateSelectedGenerationAssetRequest) (dto.UpdateSelectedGenerationAssetResponse, int, error)
 	DeleteSelectedGenerationAsset(projectID string, id string) (bool, error)
 	GetGenerationTask(id string) (dto.GenerationTaskRecord, bool, error)
@@ -622,6 +624,78 @@ func (handler GenerationTasks) HandleStoryboardVideoResources(context *gin.Conte
 // @Param projectId path string true "Project ID"
 // @Param payload body SwaggerObject true "Selected asset payload"
 // @Success 200 {object} SwaggerEnvelope
+// HandleListSectionReferenceImages godoc
+// @Summary 获取段落附加参考图
+// @Description 返回项目中显式绑定到文档段落的附加参考图；主图仍从选中资产接口读取。
+// @Tags Generation
+// @Produce json
+// @Param projectId path string true "Project ID"
+// @Param documentId query string false "Document ID"
+// @Success 200 {object} SwaggerEnvelope
+// @Failure 500 {object} SwaggerEnvelope
+// @Router /api/v1/projects/{projectId}/document-section-reference-images [get]
+func (handler GenerationTasks) HandleListSectionReferenceImages(context *gin.Context) {
+	projectID, ok := requiredProjectID(context)
+	if !ok {
+		return
+	}
+	assets, err := handler.service.ListSectionReferenceImages(
+		projectID,
+		strings.TrimSpace(context.Query("documentId")),
+	)
+	if err != nil {
+		httpresponse.Fail(context, http.StatusInternalServerError, "internal error", err)
+		return
+	}
+	httpresponse.OK(context, assets)
+}
+
+// HandlePutSectionReferenceImages godoc
+// @Summary 替换段落附加参考图
+// @Description 按顺序替换一个段落显式绑定的附加参考图，不影响当前主图。
+// @Tags Generation
+// @Accept json
+// @Produce json
+// @Param projectId path string true "Project ID"
+// @Param documentId path string true "Document ID"
+// @Param sectionId path string true "Section ID"
+// @Param payload body SwaggerObject true "Reference image asset ids"
+// @Success 200 {object} SwaggerEnvelope
+// @Failure 400 {object} SwaggerEnvelope
+// @Failure 404 {object} SwaggerEnvelope
+// @Failure 500 {object} SwaggerEnvelope
+// @Router /api/v1/projects/{projectId}/documents/{documentId}/sections/{sectionId}/reference-images [put]
+func (handler GenerationTasks) HandlePutSectionReferenceImages(context *gin.Context) {
+	projectID, ok := requiredProjectID(context)
+	if !ok {
+		return
+	}
+	documentID, ok := requiredPathParam(context, "documentId", "documentId")
+	if !ok {
+		return
+	}
+	sectionID, ok := requiredPathParam(context, "sectionId", "sectionId")
+	if !ok {
+		return
+	}
+	payload, err := decodeJSON[dto.UpdateSectionReferenceImagesRequest](context)
+	if err != nil {
+		httpresponse.ErrorFromStatus(context, http.StatusBadRequest, err)
+		return
+	}
+	response, status, err := handler.service.ReplaceSectionReferenceImages(
+		projectID,
+		documentID,
+		sectionID,
+		payload.AssetIDs,
+	)
+	if err != nil {
+		httpresponse.ErrorFromStatus(context, status, err)
+		return
+	}
+	httpresponse.OK(context, response)
+}
+
 // @Failure 400 {object} SwaggerEnvelope
 // @Failure 404 {object} SwaggerEnvelope
 // @Failure 500 {object} SwaggerEnvelope

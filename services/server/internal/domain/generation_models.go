@@ -154,6 +154,29 @@ func (ProjectSelectedAssetModel) TableName() string {
 // GenerationConversationModel is the GORM model for generation conversations.
 type GenerationConversationModel struct {
 	ID        string    `gorm:"column:id;primaryKey"`
+// ProjectSectionReferenceImageModel stores explicit additional reference images
+// bound to one stable document section. The selected asset table continues to
+// own the single cover/main image; this table only contains additional choices.
+type ProjectSectionReferenceImageModel struct {
+	ID         string         `gorm:"column:id;primaryKey"`
+	ProjectID  string         `gorm:"column:project_id;not null;uniqueIndex:project_section_reference_images_unique,priority:1;index:project_section_reference_images_section_idx,priority:1"`
+	DocumentID string         `gorm:"column:document_id;not null;uniqueIndex:project_section_reference_images_unique,priority:2;index:project_section_reference_images_section_idx,priority:2"`
+	SectionID  string         `gorm:"column:section_id;not null;uniqueIndex:project_section_reference_images_unique,priority:3;index:project_section_reference_images_section_idx,priority:3"`
+	AssetID    string         `gorm:"column:asset_id;not null;uniqueIndex:project_section_reference_images_unique,priority:4;index:project_section_reference_images_asset_idx"`
+	SortOrder  int            `gorm:"column:sort_order;not null;default:0"`
+	DeletedAt  gorm.DeletedAt `gorm:"column:deleted_at;index:project_section_reference_images_deleted_idx"`
+	CreatedAt  time.Time      `gorm:"column:created_at;not null;autoCreateTime:nano"`
+	UpdatedAt  time.Time      `gorm:"column:updated_at;not null;autoUpdateTime:nano"`
+
+	Project WorkspaceProjectModel `gorm:"foreignKey:ProjectID;references:ID;constraint:OnDelete:CASCADE"`
+	Asset   AssetModel            `gorm:"foreignKey:AssetID;references:ID;constraint:OnDelete:CASCADE"`
+}
+
+// TableName returns the backing table name.
+func (ProjectSectionReferenceImageModel) TableName() string {
+	return "project_section_reference_images"
+}
+
 	ScopeID   string    `gorm:"column:scope_id;not null;default:'studio';index:generation_conversations_scope_kind_idx,priority:1"`
 	Kind      string    `gorm:"column:kind;not null;index:generation_conversations_scope_kind_idx,priority:2"`
 	Title     string    `gorm:"column:title;not null"`

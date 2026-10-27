@@ -77,9 +77,10 @@ type GenerationBatchOutput struct {
 
 // GenerationDocumentContext identifies the source document section for generation.
 type GenerationDocumentContext struct {
-	ProjectID  string `json:"projectId,omitempty"`
-	DocumentID string `json:"documentId,omitempty"`
-	SectionID  string `json:"sectionId,omitempty"`
+	ProjectID       string `json:"projectId,omitempty"`
+	DocumentID      string `json:"documentId,omitempty"`
+	SectionID       string `json:"sectionId,omitempty"`
+	DocumentVersion *int   `json:"documentVersion,omitempty"`
 }
 
 // GenerationReferenceBinding maps a document mention to a concrete reference.

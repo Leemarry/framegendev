@@ -313,6 +313,63 @@ func generationTaskModelIDs(tasks []domain.GenerationTaskModel) []string {
 	return ids
 }
 
+func TestGenerationTaskRepositoryReplacesSectionReferenceImagesInOrder(t *testing.T) {
+	repo, err := NewGenerationTaskRepository(filepath.Join(t.TempDir(), "workspace.db"))
+	if repo != nil {
+		testutil.CloseDB(t, repo.db)
+	}
+	if err != nil {
+		t.Fatalf("NewGenerationTaskRepository() error = %v", err)
+	}
+	seedGenerationProject(t, repo, "alpha")
+	for _, id := range []string{"image-a", "image-b", "image-c"} {
+		asset := domain.AssetModel{
+			ID:            id,
+			ProjectID:     domain.StringPtr("alpha"),
+			Kind:          "image",
+			Filename:      id + ".png",
+			MIMEType:      "image/png",
+			URL:           "/api/v1/media-assets/" + id + "/content",
+			StorageStatus: "ready",
+		}
+		if err := repo.db.Create(&asset).Error; err != nil {
+			t.Fatalf("creating asset %s: %v", id, err)
+		}
+	}
+
+	rows := []domain.ProjectSectionReferenceImageModel{
+		{ID: "ref-b", ProjectID: "alpha", DocumentID: "doc-1", SectionID: "section-1", AssetID: "image-b", SortOrder: 1},
+		{ID: "ref-a", ProjectID: "alpha", DocumentID: "doc-1", SectionID: "section-1", AssetID: "image-a", SortOrder: 0},
+	}
+	if err := repo.ReplaceProjectSectionReferenceImages("alpha", "doc-1", "section-1", rows); err != nil {
+		t.Fatalf("ReplaceProjectSectionReferenceImages() error = %v", err)
+	}
+	got, err := repo.ListProjectSectionReferenceImages("alpha", "doc-1")
+	if err != nil {
+		t.Fatalf("ListProjectSectionReferenceImages() error = %v", err)
+	}
+	if len(got) != 2 || got[0].AssetID != "image-a" || got[1].AssetID != "image-b" {
+		t.Fatalf("reference images = %+v, want image-a then image-b", got)
+	}
+	if got[0].Asset.URL == "" {
+		t.Fatalf("asset relation not preloaded: %+v", got[0])
+	}
+
+	replacement := []domain.ProjectSectionReferenceImageModel{
+		{ID: "ref-c", ProjectID: "alpha", DocumentID: "doc-1", SectionID: "section-1", AssetID: "image-c", SortOrder: 0},
+	}
+	if err := repo.ReplaceProjectSectionReferenceImages("alpha", "doc-1", "section-1", replacement); err != nil {
+		t.Fatalf("replacing reference images: %v", err)
+	}
+	got, err = repo.ListProjectSectionReferenceImages("alpha", "doc-1")
+	if err != nil {
+		t.Fatalf("listing replaced reference images: %v", err)
+	}
+	if len(got) != 1 || got[0].AssetID != "image-c" {
+		t.Fatalf("reference images after replace = %+v, want image-c only", got)
+	}
+}
+
 func TestGenerationTaskRepositoryListsBatchInItemOrder(t *testing.T) {
 	repo, err := NewGenerationTaskRepository(filepath.Join(t.TempDir(), "workspace.db"))
 	if repo != nil {

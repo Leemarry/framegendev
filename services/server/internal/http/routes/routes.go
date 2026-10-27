@@ -460,6 +460,14 @@ func registerProjectRoutes(projectRoutes *gin.RouterGroup, handlers Handlers) {
 	registerAgentRoutes(projectRoutes, handlers)
 	registerProjectGenerationNotificationRoutes(projectRoutes, handlers.GenerationTasks)
 }
+	projectRoutes.GET(
+		"/document-section-reference-images",
+		handlers.GenerationTasks.HandleListSectionReferenceImages,
+	)
+	projectRoutes.PUT(
+		"/documents/:documentId/sections/:sectionId/reference-images",
+		handlers.GenerationTasks.HandlePutSectionReferenceImages,
+	)
 
 func registerWorkspaceRoutes(projectRoutes *gin.RouterGroup, handlers Handlers) {
 	projectRoutes.GET("/workspace/state", handlers.Workspace.HandleGetWorkspaceState)
