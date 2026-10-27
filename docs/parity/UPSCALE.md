@@ -629,6 +629,64 @@ data.upscale?: { scale: 2 | 4; dtype?: "fp8" | "bf16"; auto?: boolean }
 - 闪烁只测了两段 12 帧素材，没上整集长片。
 - 2× 快速档的 1.8 秒/帧已经是这张卡的天花板（GPU 利用率 100%、功耗贴 88W 上限），再快只能换硬件或换算法。
 
+## 15. 长片 OOM：按 CPU 预算分段（2026-10-27）
+
+### 15.1 现象
+
+用户上传一段 640×640、241 帧（10.5 秒 @24fps）的片子点 4×，节点上直接红字：
+
+```
+[enforce fail at alloc_cpu.cpp:117] data. DefaultCPUAllocator: not enough memory:
+you tried to allocate 18953011200 bytes.
+```
+
+不是显存，是内存。
+
+### 15.2 根因
+
+`comfy_extras/nodes_upscale_model.py` 的 `execute` 里，超分结果整批搬一次：
+
+```python
+s = torch.clamp(s.movedim(-3, -1), min=0, max=1.0).to(intermediate_device())
+```
+
+`--lowvram` 下 `intermediate_device()` 是 CPU，`movedim` + `clamp` 会新开一整块连续 float32：
+
+`241 帧 × 2560 × 2560 × 3 通道 × 4 字节 = 18,953,011,200`（和报错数字一分不差）
+
+机器 31.7 GB 总内存、当时可用 15.8 GB，于是失败。8 帧 720P 只要 1.4 GB，所以此前所有测试都没暴露这条上限。
+
+### 15.3 修法：分段跑
+
+新增 `services/upscale/app/segments.py`：
+
+- `frame_bytes` / `plan_chunk_frames`：按 `宽×倍数 × 高×倍数 × 3 × 4` 算单帧字节，用预算（`UPSCALE_CPU_BUDGET_MB`，默认 2048）算出每段帧数；算不出分辨率/帧数或单帧就超预算时返回 0，仍走原来的单次路径（不瞎切）。
+- `split_video`：ffmpeg `select=between(n,a,b)` + `setpts` 帧精确切段，每段重编码 CRF 12。
+- `concat_videos`：`-f concat -c copy` 拼回整片。
+- `jobs.py`：`_run` 先探源片尺寸帧数 → `_chunk_frames` 决定要不要切 → `_run_segmented` 逐段提交、逐段拉结果、拼回、再按源帧数 `align_video_frames`。进度按段推进。
+
+质量档（FlashVSR）不切：它每段要重付约 6 分钟初始化，切了反而更慢；而且它有自己的分块解码。
+
+### 15.4 顺带修掉的两个 bug
+
+1. **后缀误判**：文件名 `段01 10.5s｜餐桌·房本拍上桌` 没有扩展名，`Path(name).suffix` 会把 `10.5s` 里的点当成分隔符，得到 `.5s｜餐桌…`，ffmpeg 认不出容器格式直接失败。新增 `video_suffix()` 白名单（`.mp4/.mov/.mkv/.webm/.avi/.m4v`），其余一律按 `.mp4`；分段产物固定 `.mp4` 并显式 `-f mp4`。
+2. **ffmpeg 输出解码崩溃**：`text=True` 默认按 GBK 解码，ffmpeg 的 UTF-8 stderr 抛 `UnicodeDecodeError` 后 `stderr` 变成 `None`，随后 `.strip()` 抛 `'NoneType' object has no attribute 'strip'`。所有 ffmpeg/ffprobe 调用改成 `encoding="utf-8", errors="replace"`。
+
+### 15.5 实测（同一段 640×640 / 241 帧 / 24fps 素材）
+
+| 档位 | 分段 | 耗时 | 单帧 | 输出 | 帧数核对 |
+| --- | --- | --- | --- | --- | --- |
+| 2× 快速 | 3 段（109/109/23） | 214.1 秒 | 0.9 秒 | 1280×1280 | 241 ✓ |
+| 4× 快速 | 9 段（27×8 + 25） | 1085.0 秒 | 4.5 秒 | 2560×2560 | 241 ✓ |
+
+改之前 4× 是直接 OOM 失败，现在完整出片。
+
+### 15.6 局限
+
+- 分段会在输入端重编码一次（CRF 12，视觉无损）；要完全不重编码只能整段一次跑，而那条路在长片上必然 OOM。
+- 逐帧链路本来就不保留音轨，分段也不处理音频。
+- 分段数取决于预算：720P 的 4× 单帧 168.8 MB，2 GB 预算只能切 12 帧一段，长片会切成很多段、每段一次 ComfyUI 提交；想少切就把 `UPSCALE_CPU_BUDGET_MB` 调大（前提是内存够）。
+
 
 
 

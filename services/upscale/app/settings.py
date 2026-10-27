@@ -46,12 +46,20 @@ class Settings:
     dtype: str = _env("UPSCALE_DTYPE", "fp16")
     request_timeout: int = _env_int("UPSCALE_REQUEST_TIMEOUT", 60)
     job_timeout: int = _env_int("UPSCALE_JOB_TIMEOUT", 7200)
+    # 逐帧超分要把整批帧一次性落到 CPU（float32 RGB），超过这个预算就分段跑。
+    # 241 帧 640×640 的 4× 产物要 18.95 GB 连续内存，32G 机器直接 OOM。
+    cpu_budget_mb: int = _env_int("UPSCALE_CPU_BUDGET_MB", 2048)
     work_dir: str = _env("UPSCALE_WORK_DIR", "")
 
     @property
     def api_prefix(self) -> str:
         """所有端点共用的前缀。"""
         return "/v1"
+
+    @property
+    def cpu_budget_bytes(self) -> int:
+        """分段预算（字节）。"""
+        return max(0, self.cpu_budget_mb) * 1024 * 1024
 
     def resolve_image_model(self, requested: str) -> str:
         """把请求里的模型标识映射成 ComfyUI 的权重文件名。

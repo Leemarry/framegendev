@@ -21,6 +21,7 @@ from typing import Any
 from .comfy import ComfyClient, ComfyError
 from .pipelines import image_graph, output_node_id, video_frame_graph, video_graph
 from .schemas import JobError, JobView
+from .segments import concat_videos, plan_chunk_frames, split_video, video_suffix
 from .settings import Settings
 
 
@@ -176,17 +177,15 @@ class JobManager:
         job.progress = 0.1
         sampler = asyncio.create_task(self._sample_vram(job))
         try:
+            chunk_frames = 0
             if job.kind == "video":
-                job.source_frames = probe_media_bytes(job.source, job.source_name)
-            uploaded = await self.client.upload(
-                job.source_name, job.source, "application/octet-stream"
-            )
-            job.progress = 0.2
-            graph = self._graph(job, uploaded)
-            prompt_id = await self.client.submit(graph, job.job_id)
-            entry = await self._wait(job, prompt_id)
-            job.progress = 0.9
-            await self._collect(job, graph, entry)
+                width, height, _, frames = probe_media_bytes(job.source, job.source_name)
+                job.source_frames = frames
+                chunk_frames = self._chunk_frames(job, width, height, frames)
+            if chunk_frames:
+                await self._run_segmented(job, chunk_frames)
+            else:
+                await self._run_single(job)
             job.status = "succeeded"
             job.progress = 1.0
         except ComfyError as error:
@@ -202,6 +201,71 @@ class JobManager:
             job.finished_at = time.time()
             job.cost_ms = int((job.finished_at - job.started_at) * 1000)
             job.source = b""
+
+    def _chunk_frames(self, job: JobRecord, width: int, height: int, frames: int) -> int:
+        """超过 CPU 预算就返回每段帧数；质量档不切（每段要重付 6 分钟初始化）。"""
+        if self._video_mode(job) != "fast":
+            return 0
+        return plan_chunk_frames(
+            frames=frames,
+            width=width,
+            height=height,
+            factor=job.scale,
+            budget_bytes=self.settings.cpu_budget_bytes,
+        )
+
+    async def _run_single(self, job: JobRecord) -> None:
+        """一次提交跑完整片。"""
+        uploaded = await self.client.upload(
+            job.source_name, job.source, "application/octet-stream"
+        )
+        job.progress = 0.2
+        graph = self._graph(job, uploaded)
+        prompt_id = await self.client.submit(graph, job.job_id)
+        entry = await self._wait(job, prompt_id)
+        job.progress = 0.9
+        await self._collect(job, graph, entry)
+
+    async def _run_segmented(self, job: JobRecord, chunk_frames: int) -> None:
+        """切成小段逐段超分，再拼回整片。
+
+        ComfyUI 的 ImageUpscaleWithModel 会把整批帧一次性搬到 CPU float32，
+        长片会直接把内存打爆（241 帧 640×640 的 4× = 18.95 GB），所以按预算分段。
+        """
+        suffix = video_suffix(job.source_name)
+        source = self.work_dir / f"{job.job_id}.src{suffix}"
+        source.write_bytes(job.source)
+        parts_dir = self.work_dir / f"{job.job_id}-parts"
+        outputs: list[Path] = []
+        try:
+            parts = await asyncio.to_thread(split_video, source, parts_dir, chunk_frames)
+            total = len(parts)
+            for index, part in enumerate(parts):
+                uploaded = await self.client.upload(
+                    part.name, part.read_bytes(), "application/octet-stream"
+                )
+                graph = self._graph(job, uploaded)
+                prompt_id = await self.client.submit(graph, job.job_id)
+                job.progress = 0.2 + 0.7 * index / total
+                entry = await self._wait(
+                    job, prompt_id, ceiling=0.2 + 0.7 * (index + 1) / total
+                )
+                target = self.work_dir / f"{job.job_id}-out{index:03d}.mp4"
+                await self._download(graph, entry, target)
+                outputs.append(target)
+                job.progress = 0.2 + 0.7 * (index + 1) / total
+            final = self.work_dir / f"{job.job_id}.mp4"
+            await asyncio.to_thread(concat_videos, outputs, final)
+            if job.source_frames > 0:
+                await asyncio.to_thread(align_video_frames, final, job.source_frames)
+            job.result_path = final
+            job.content_type = "video/mp4"
+            job.width, job.height, job.fps, job.frames = probe_media(final)
+        finally:
+            source.unlink(missing_ok=True)
+            for path in outputs:
+                path.unlink(missing_ok=True)
+            shutil.rmtree(parts_dir, ignore_errors=True)
 
     def _graph(self, job: JobRecord, uploaded: str) -> dict[str, Any]:
         if job.kind == "video":
@@ -231,7 +295,10 @@ class JobManager:
         """视频档位：请求没指定就用服务端默认，非法值在 submit 里已被拒。"""
         return job.mode or self.settings.video_default_mode
 
-    async def _wait(self, job: JobRecord, prompt_id: str) -> dict[str, Any]:
+    async def _wait(
+        self, job: JobRecord, prompt_id: str, *, ceiling: float = 0.85
+    ) -> dict[str, Any]:
+        """等 ComfyUI 出结果；分段跑时用 ceiling 把进度限制在本段窗口内。"""
         deadline = time.time() + self.settings.job_timeout
         while time.time() < deadline:
             if job.cancel_requested:
@@ -244,28 +311,31 @@ class JobManager:
                 if status.get("status_str") == "error":
                     raise ComfyError(_error_message(status))
                 return entry
-            job.progress = min(0.85, job.progress + 0.01)
+            job.progress = min(ceiling, job.progress + 0.01)
             await asyncio.sleep(1)
         # 超时必须让 ComfyUI 停手，否则服务已经放弃、GPU 还在空烧几十分钟。
         await self.client.interrupt()
         raise ComfyError(f"job timed out after {self.settings.job_timeout}s")
 
-    async def _collect(self, job: JobRecord, graph: dict[str, Any], entry: dict[str, Any]) -> None:
-        node_id = output_node_id(graph)
-        images = (entry.get("outputs", {}).get(node_id) or {}).get("images") or []
-        if not images:
-            raise ComfyError("comfyui returned no output file")
-        first = images[0]
+    async def _download(
+        self, graph: dict[str, Any], entry: dict[str, Any], target: Path
+    ) -> str:
+        """把 ComfyUI 的产物拉回本地，返回 content-type。"""
+        first = _first_output(graph, entry)
         content, content_type = await self.client.fetch(
             first["filename"], first.get("subfolder", ""), first.get("type", "output")
         )
+        target.write_bytes(content)
+        return content_type
+
+    async def _collect(self, job: JobRecord, graph: dict[str, Any], entry: dict[str, Any]) -> None:
+        first = _first_output(graph, entry)
         suffix = Path(first["filename"]).suffix or (".mp4" if job.kind == "video" else ".png")
         target = self.work_dir / f"{job.job_id}{suffix}"
-        target.write_bytes(content)
+        job.content_type = await self._download(graph, entry, target)
         if job.kind == "video" and job.source_frames > 0:
             await asyncio.to_thread(align_video_frames, target, job.source_frames)
         job.result_path = target
-        job.content_type = content_type
         job.width, job.height, job.fps, job.frames = probe_media(target)
 
     async def _sample_vram(self, job: JobRecord) -> None:
@@ -315,17 +385,29 @@ def probe_media(path: Path) -> tuple[int, int, float, int]:
         return 0, 0, 0.0, 0
 
 
-def probe_media_bytes(data: bytes, name: str) -> int:
-    """把上传的源素材临时落盘再探帧数，探完即删。"""
-    suffix = Path(name).suffix or ".mp4"
+def probe_media_bytes(data: bytes, name: str) -> tuple[int, int, float, int]:
+    """把上传的源素材临时落盘再探测，探完即删。
+
+    返回 (宽, 高, 帧率, 帧数)；探测失败全为 0，调用方按「不知道」处理。
+    """
+    suffix = video_suffix(name)
     handle, raw = tempfile.mkstemp(suffix=suffix)
     os.close(handle)
     path = Path(raw)
     try:
         path.write_bytes(data)
-        return probe_media(path)[3]
+        return probe_media(path)
     finally:
         path.unlink(missing_ok=True)
+
+
+def _first_output(graph: dict[str, Any], entry: dict[str, Any]) -> dict[str, Any]:
+    """取产物节点里的第一个文件描述。"""
+    node_id = output_node_id(graph)
+    images = (entry.get("outputs", {}).get(node_id) or {}).get("images") or []
+    if not images:
+        raise ComfyError("comfyui returned no output file")
+    return images[0]
 
 
 def align_video_frames(path: Path, target_frames: int) -> bool:
