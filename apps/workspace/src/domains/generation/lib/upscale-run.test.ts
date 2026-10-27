@@ -134,7 +134,7 @@ describe("estimateUpscale", () => {
 		expect(estimateUpscale(Number.NaN, 2)).toBeUndefined();
 	});
 
-	// 实测 720P→1440P：逐帧 9.3 秒/帧，FlashVSR 44.7 秒/帧，差近 5 倍。
+	// 实测 720P→1440P：逐帧 1.8 秒/帧，FlashVSR 44.7 秒/帧，差约 25 倍。
 	it("快速档的预估必须显著低于高质量档", () => {
 		const fast = estimateUpscale(4, 2, "fast")!;
 		const quality = estimateUpscale(4, 2, "quality")!;

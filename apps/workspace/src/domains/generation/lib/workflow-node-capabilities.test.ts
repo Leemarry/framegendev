@@ -327,7 +327,7 @@ describe("超分档位", () => {
 		expect(upscaleChoices("image")?.every((choice) => choice.mode === undefined)).toBe(true);
 	});
 
-	// 实测（720P→1440P，8G）：逐帧 3.5–9.3 秒/帧，FlashVSR 44.7–51.8 秒/帧。
+	// 实测（720P→1440P，8G）：逐帧 2× 1.8–1.9 秒/帧、4× 8.7 秒/帧，FlashVSR 44.7–51.8 秒/帧。
 	// 默认给快速档；高质量档保留但要用户明确选；视频 4× 只留快速档（FlashVSR 4× 停不下来）。
 	it("视频给快速两档 + 高质量 2×", () => {
 		expect(upscaleChoices("video")?.map((choice) => `${choice.mode}-${choice.factor}`)).toEqual([

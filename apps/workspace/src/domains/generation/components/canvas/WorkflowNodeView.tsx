@@ -332,7 +332,7 @@ export function WorkflowNodeView({ data, selected }: NodeProps<CanvasNode>) {
 	 * 点「超分」：直接在右侧派生一个素材节点开始跑。
 	 *
 	 * 视频有两种档位（快速=逐帧、高质量=FlashVSR），成本差一个数量级：
-	 * 实测 720P→1440P 逐帧 3.5–9.3 秒/帧，FlashVSR 44.7–51.8 秒/帧。
+	 * 实测 720P→1440P 逐帧 1.8（2×）–8.7（4×）秒/帧，FlashVSR 44.7–51.8 秒/帧。
 	 * 所以只对高质量档给预估和二次确认，快速档直接跑。
 	 */
 	const startUpscale = async (scale: 2 | 4, mode?: UpscaleVideoMode) => {
