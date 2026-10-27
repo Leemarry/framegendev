@@ -133,19 +133,19 @@ export const DocumentGenerationResult = ({
 						<span className="text-xs">{versions.length === 0 ? "正在生成" : "正在生成新版本"}</span>
 					</div>
 				)}
-				{onReplaceSectionReferences ? (
-					<DocumentSectionReferenceManager
-						bodyReferenceCount={bodyReferenceCount}
-						category={resource.sourceCategory}
-						className="absolute bottom-2 right-2 z-10"
-						documentId={resource.documentId}
-						referenceAssets={sectionReferenceImages}
-						sectionId={resource.sectionId}
-						selectedAssets={selectedAssets}
-						onReplace={onReplaceSectionReferences}
-					/>
-				) : null}
 			</div>
+			{onReplaceSectionReferences ? (
+				<DocumentSectionReferenceManager
+					bodyReferenceCount={bodyReferenceCount}
+					category={resource.sourceCategory}
+					className="px-3 pt-2"
+					documentId={resource.documentId}
+					referenceAssets={sectionReferenceImages}
+					sectionId={resource.sectionId}
+					selectedAssets={selectedAssets}
+					onReplace={onReplaceSectionReferences}
+				/>
+			) : null}
 			<div className="document-result-title">
 				<h3
 					className="min-w-0 truncate font-semibold"

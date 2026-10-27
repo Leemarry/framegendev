@@ -1,5 +1,6 @@
-import { ImagePlus, Loader2, Star, X } from "lucide-react";
+import { Loader2, Plus, X } from "lucide-react";
 import { useMemo, useState } from "react";
+import { PhotoProvider, PhotoView } from "react-photo-view";
 import type {
 	SectionReferenceImage,
 	SelectedGenerationAsset,
@@ -20,8 +21,9 @@ import { Button } from "@/shared/components/ui/button";
 import { cn } from "@/shared/lib/utils";
 
 /**
- * Compact section-level reference picker. The main image stays owned by the
- * selected-generation asset, while this dialog only manages additional images.
+ * Inline secondary-reference strip. Each attached image is visible immediately
+ * and opens in the same PhotoView lightbox as the main image; the small plus
+ * button is only for adding another reference.
  */
 export const DocumentSectionReferenceManager = ({
 	bodyReferenceCount = 0,
@@ -104,68 +106,66 @@ export const DocumentSectionReferenceManager = ({
 		void replace(
 			referenceAssets.filter((item) => item.assetId !== assetId).map((item) => item.assetId),
 		);
+	const addReference = (assetId: string) =>
+		void replace([...referenceAssets.map((item) => item.assetId), assetId]);
 
 	return (
-		<div className={cn("flex items-center gap-2", className)}>
+		<div className={cn("flex flex-wrap items-center gap-1.5", className)}>
+			<PhotoProvider>
+				{referenceAssets.map((asset, index) => {
+					const src =
+						asset.url ?? `/api/v1/media-assets/${encodeURIComponent(asset.assetId)}/content`;
+					const label = asset.title ?? `副图 ${index + 1}`;
+					return (
+						<div key={asset.id} className="group relative">
+							<PhotoView src={src}>
+								<button
+									type="button"
+									className="block size-9 overflow-hidden rounded-sm border border-border bg-muted"
+									aria-label={`预览副图 ${index + 1}`}
+									title={label}
+								>
+									<img src={src} alt={label} className="size-full object-cover" loading="lazy" />
+								</button>
+							</PhotoView>
+							<button
+								type="button"
+								className="absolute -right-1 -top-1 flex size-4 items-center justify-center rounded-full bg-background text-muted-foreground shadow-sm ring-1 ring-border hover:text-error-foreground"
+								aria-label={`移出副图 ${index + 1}`}
+								onClick={() => removeReference(asset.assetId)}
+							>
+								<X className="size-2.5" />
+							</button>
+						</div>
+					);
+				})}
+			</PhotoProvider>
 			<Button
 				type="button"
-				size="sm"
-				variant="secondary"
-				className="h-7 gap-1 rounded-sm px-2 text-xs shadow-sm"
+				variant="outline"
+				size="icon"
+				className="size-9 rounded-sm"
+				aria-label="添加副图参考"
+				title="添加副图参考"
 				onClick={() => setOpen(true)}
 			>
-				<ImagePlus className="size-3.5" />
-				副图
-				{referenceAssets.length > 0 ? (
-					<span className="rounded-sm bg-background/70 px-1 text-[10px]">
-						{referenceAssets.length}
-					</span>
-				) : null}
+				<Plus className="size-4" />
 			</Button>
 			<AlertDialog open={open} onOpenChange={setOpen}>
 				<AlertDialogContent className="max-h-[85vh] max-w-2xl overflow-y-auto">
 					<AlertDialogHeader>
 						<AlertDialogTitle className="flex items-center gap-2">
-							<ImagePlus className="size-4" />
-							副图参考
+							<Plus className="size-4" />
+							添加副图参考
 						</AlertDialogTitle>
 						<AlertDialogDescription>
-							主图由当前生成结果决定，副图会与主图一起作为本段 @
+							副图会与主图一起作为本段 @
 							引用的参考图。正文图片自动参与本段生成，引用块图片不会自动参与。
 							{bodyReferenceCount > 0 ? ` 当前正文自动参考 ${bodyReferenceCount} 张。` : ""}
 						</AlertDialogDescription>
 					</AlertDialogHeader>
 
 					<section className="space-y-2">
-						<p className="text-xs font-medium">当前参考组（主图优先）</p>
-						<div className="flex flex-wrap gap-2">
-							{main ? (
-								<ReferenceChip
-									src={generationAssetSource(main)}
-									title={main.title ?? main.mediaAssetId ?? "主图"}
-									badge="主图"
-								/>
-							) : null}
-							{referenceAssets.map((asset, index) => (
-								<ReferenceChip
-									key={asset.id}
-									src={
-										asset.url ?? `/api/v1/media-assets/${encodeURIComponent(asset.assetId)}/content`
-									}
-									title={asset.title ?? asset.assetId}
-									badge={`副图 ${index + 1}`}
-									onRemove={() => removeReference(asset.assetId)}
-								/>
-							))}
-							{!main && referenceAssets.length === 0 ? (
-								<p className="text-xs text-muted-foreground">
-									尚未选定主图或副图，生成时会回退使用本段正文图片。
-								</p>
-							) : null}
-						</div>
-					</section>
-
-					<section className="space-y-2 border-t border-border pt-3">
 						<p className="text-xs font-medium">
 							{categoryDescriptor
 								? `从项目已选${categoryDescriptor.label}图加入`
@@ -188,12 +188,7 @@ export const DocumentSectionReferenceManager = ({
 														key={asset.id}
 														className="flex min-w-0 items-center gap-2 rounded-sm border border-border px-2 py-1.5 text-left text-xs hover:border-primary hover:bg-muted"
 														disabled={saving}
-														onClick={() =>
-															void replace([
-																...referenceAssets.map((item) => item.assetId),
-																asset.mediaAssetId ?? "",
-															])
-														}
+														onClick={() => addReference(asset.mediaAssetId ?? "")}
 													>
 														{generationAssetSource(asset) ? (
 															<img
@@ -203,7 +198,7 @@ export const DocumentSectionReferenceManager = ({
 															/>
 														) : null}
 														<span className="min-w-0 truncate">{asset.title || "未命名图片"}</span>
-														<ImagePlus className="ml-auto size-3.5 shrink-0" />
+														<Plus className="ml-auto size-3.5 shrink-0" />
 													</button>
 												))}
 											</div>
@@ -232,38 +227,5 @@ export const DocumentSectionReferenceManager = ({
 				</AlertDialogContent>
 			</AlertDialog>
 		</div>
-	);
-};
-
-const ReferenceChip = ({
-	src,
-	title,
-	badge,
-	onRemove,
-}: {
-	src: string;
-	title: string;
-	badge: string;
-	onRemove?: () => void;
-}) => {
-	return (
-		<span className="flex max-w-56 items-center gap-2 rounded-sm border border-border px-2 py-1 text-xs">
-			{src ? <img src={src} alt="" className="size-8 rounded-sm object-cover" /> : null}
-			<span className="min-w-0 truncate">{title || "参考图"}</span>
-			<span className="flex shrink-0 items-center gap-0.5 text-muted-foreground">
-				{badge === "主图" ? <Star className="size-3" /> : null}
-				{badge}
-			</span>
-			{onRemove ? (
-				<button
-					type="button"
-					className="shrink-0 text-muted-foreground hover:text-error-foreground"
-					aria-label={`移出参考 ${title}`}
-					onClick={onRemove}
-				>
-					<X className="size-3.5" />
-				</button>
-			) : null}
-		</span>
 	);
 };
