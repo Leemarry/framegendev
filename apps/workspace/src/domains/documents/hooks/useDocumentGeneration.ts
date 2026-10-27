@@ -20,6 +20,7 @@ import {
 import type { BatchGenerationSettings } from "@/domains/generation/components/BatchGenerationSettingsDialog";
 import { useGenerationSettingsForm } from "@/domains/generation/hooks/useGenerationSettingsForm";
 import { useSelectedGenerationAssets } from "@/domains/generation/hooks/useSelectedGenerationAssets";
+import { useSectionReferenceImages } from "@/domains/generation/hooks/useSectionReferenceImages";
 import { useBatchGenerationSettingsPreferenceStore } from "@/domains/generation/stores/batch-generation-settings";
 import { sectionBatchGenerationItems } from "@/domains/generation/lib/section-batch-requests";
 import { rememberedImageBatchSettings } from "@/domains/generation/lib/remembered-batch-settings";
@@ -56,6 +57,7 @@ export const useDocumentGeneration = (projectId: string, document: MarkdownDocum
 		},
 	);
 	const selected = useSelectedGenerationAssets(projectId);
+	const sectionReferences = useSectionReferenceImages(projectId, document.id);
 	const preferenceCategory = generationPreferenceCategory(document.category);
 	const settingsForm = useGenerationSettingsForm({
 		kind: "image",
@@ -164,7 +166,14 @@ export const useDocumentGeneration = (projectId: string, document: MarkdownDocum
 		let sent = false;
 		try {
 			const snapshot = document.content;
-			if (history.error || !history.data || selected.error || selected.isLoading)
+			if (
+				history.error ||
+				!history.data ||
+				selected.error ||
+				selected.isLoading ||
+				sectionReferences.error ||
+				sectionReferences.isLoading
+			)
 				throw new Error("任务历史或参考素材尚未读取成功，请重试");
 			const fresh = await feed.mutate();
 			const current = useDocumentsStore
@@ -206,6 +215,8 @@ export const useDocumentGeneration = (projectId: string, document: MarkdownDocum
 				{
 					allAssets: context.assets,
 					allDocuments: context.documents,
+					documentVersions: { [document.id]: current.version },
+					sectionReferenceImages: sectionReferences.assets,
 					selectedGenerationAssets: selected.assets,
 				},
 			);
@@ -268,6 +279,7 @@ export const useDocumentGeneration = (projectId: string, document: MarkdownDocum
 		feed,
 		history,
 		selected,
+		sectionReferences,
 		settingsOpen,
 		setSettingsOpen,
 		intent,

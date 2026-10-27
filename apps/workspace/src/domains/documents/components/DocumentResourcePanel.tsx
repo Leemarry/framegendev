@@ -302,3 +302,13 @@ export const DocumentResourcePanel = ({
 		</>
 	);
 };
+									sectionReferenceImages={
+										controller.sectionReferences?.assets.filter(
+											(asset) =>
+												asset.documentId === resource.documentId &&
+												asset.sectionId === resource.sectionId,
+										) ?? []
+									}
+									onReplaceSectionReferences={
+										controller.sectionReferences?.replaceSectionReferences
+									}

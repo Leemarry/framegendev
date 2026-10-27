@@ -14,9 +14,11 @@ import {
 import type { MediaAsset } from "@/domains/workspace/api/media";
 import type { ProjectAsset } from "@/domains/workspace/api/project-assets";
 import { DocumentMentionHoverPopover } from "@/domains/documents/components/DocumentMentionHoverPopover";
+import { DocumentSectionReferenceManager } from "@/domains/documents/components/DocumentSectionReferenceManager";
 import { createDocumentMentionExtension } from "@/domains/documents/components/extensions/document-mention";
 import type { MarkdownSectionContext } from "@/domains/documents/components/MarkdownHybridEditor";
 import {
+	buildDocumentBodyPreviewReferences,
 	buildMentionPreviewReferences,
 	buildMentionReferenceInputs,
 	extractDocumentImageAssets,
@@ -30,6 +32,7 @@ import {
 	type MediaGenerationWorkspaceViewMode,
 } from "@/domains/generation/components/MediaGenerationWorkspace";
 import { selectedGenerationAssetKeysForSection } from "@/domains/generation/lib/selected-asset-keys";
+import { useSectionReferenceImages } from "@/domains/generation/hooks/useSectionReferenceImages";
 import { PromptEditor, type PromptEditorProps } from "@/domains/generation/components/PromptEditor";
 import { parseMentionsFromMarkdown } from "@/domains/documents/lib/mention-resolver";
 import { useDocumentSectionGenerationContext } from "@/domains/documents/components/useDocumentSectionGenerationContext";
@@ -113,6 +116,15 @@ export const DocumentSectionGenerator: React.FC<DocumentSectionGeneratorProps> =
 		[removedMentionMediaKeys],
 	);
 	const mediaAssets = useDocumentsMediaAssets();
+	const bodyReferencePreview = useMemo(
+		() =>
+			buildDocumentBodyPreviewReferences(
+				activeSection.documentId,
+				activeSection.markdown,
+				mediaAssets,
+			),
+		[activeSection.documentId, activeSection.markdown, mediaAssets],
+	);
 	const latestMentionPreviewRef = useRef<MentionPreviewReferences>({
 		assetMediaKeys: {},
 		assetMentionKeys: {},
@@ -138,6 +150,12 @@ export const DocumentSectionGenerator: React.FC<DocumentSectionGeneratorProps> =
 				: mentionSelectedGenerationAssets,
 		[generationKind, mentionSelectedGenerationAssets],
 	);
+	const { assetsBySection: sectionReferenceImagesBySection, replaceSectionReferences } =
+		useSectionReferenceImages(normalizedProjectId, activeSection.documentId);
+	const activeSectionReferenceImages = useMemo(
+		() => sectionReferenceImagesBySection.get(activeSection.blockId) ?? [],
+		[activeSection.blockId, sectionReferenceImagesBySection],
+	);
 	const resolvedSelectedAssetKeys = useMemo(
 		() =>
 			selectedAssetKeys ??
@@ -158,10 +176,17 @@ export const DocumentSectionGenerator: React.FC<DocumentSectionGeneratorProps> =
 						allDocuments,
 						allAssets,
 						referenceSelectedGenerationAssets,
+						activeSectionReferenceImages,
 					),
 				)
 				.filter(uniqueResolvedMention),
-		[activeSection.markdown, allAssets, allDocuments, referenceSelectedGenerationAssets],
+		[
+			activeSection.markdown,
+			activeSectionReferenceImages,
+			allAssets,
+			allDocuments,
+			referenceSelectedGenerationAssets,
+		],
 	);
 	const resolveActiveMentionsFromPrompt = useCallback(
 		(promptMarkdown: string) =>
@@ -174,12 +199,24 @@ export const DocumentSectionGenerator: React.FC<DocumentSectionGeneratorProps> =
 		(promptMarkdown: string) => {
 			const mentions = resolveActiveMentionsFromPrompt(promptMarkdown);
 			const preview = buildMentionPreviewReferences(mentions, mediaAssets);
+			const existingKeys = new Set(
+				preview.references.flatMap((asset) => [asset.id, asset.url, asset.sourceUrl ?? ""]),
+			);
+			const bodyReferences = bodyReferencePreview.filter(
+				(asset) => !existingKeys.has(asset.id) && !existingKeys.has(asset.url),
+			);
+			const references = [...preview.references, ...bodyReferences];
+			const badges = { ...preview.badges };
+			for (const asset of bodyReferences) {
+				badges[asset.id] = "本段图片自动参考";
+			}
+			const mergedPreview = { ...preview, badges, references };
 
-			latestMentionPreviewRef.current = preview;
+			latestMentionPreviewRef.current = mergedPreview;
 
-			return { mentions, preview };
+			return { mentions, preview: mergedPreview };
 		},
-		[mediaAssets, resolveActiveMentionsFromPrompt],
+		[bodyReferencePreview, mediaAssets, resolveActiveMentionsFromPrompt],
 	);
 	const getMentionReferenceInputs = useCallback(
 		(promptMarkdown: string) =>
@@ -201,7 +238,17 @@ export const DocumentSectionGenerator: React.FC<DocumentSectionGeneratorProps> =
 	}, [activeSection.blockId, activeSection.documentId, activeSection.markdown]);
 
 	return (
-		<>
+		<div className="flex min-h-0 flex-1 flex-col gap-2">
+			{generationKind === "image" && normalizedProjectId ? (
+				<DocumentSectionReferenceManager
+					bodyReferenceCount={bodyReferencePreview.length}
+					documentId={activeSection.documentId}
+					referenceAssets={activeSectionReferenceImages}
+					sectionId={activeSection.blockId}
+					selectedAssets={mentionSelectedGenerationAssets}
+					onReplace={replaceSectionReferences}
+				/>
+			) : null}
 			<MediaGenerationWorkspace
 				kind={generationKind}
 				defaultHistorySourceLabel={
@@ -262,7 +309,7 @@ export const DocumentSectionGenerator: React.FC<DocumentSectionGeneratorProps> =
 				onViewModeChange={onViewModeChange}
 				viewMode={viewMode}
 			/>
-		</>
+		</div>
 	);
 };
 

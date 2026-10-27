@@ -32,6 +32,16 @@ vi.mock("@/domains/generation/lib/refresh-selected-assets", () => ({
 vi.mock("@/domains/generation/hooks/useSelectedGenerationAssets", () => ({
 	useSelectedGenerationAssets: () => ({ assets: [], isLoading: false }),
 }));
+vi.mock("@/domains/generation/hooks/useSectionReferenceImages", () => ({
+	useSectionReferenceImages: () => ({
+		assets: [],
+		assetsBySection: {},
+		replaceSectionReferences: vi.fn(),
+		error: undefined,
+		isLoading: false,
+		mutate: vi.fn(),
+	}),
+}));
 vi.mock("@/domains/generation/hooks/useGenerationSettingsForm", () => ({
 	useGenerationSettingsForm: () => ({
 		isReady: true,
@@ -108,7 +118,8 @@ beforeEach(() => {
 	useDocumentsStore.setState({ projectId: "p", documents: [document], assets: [] });
 	useDocumentGenerationStore.setState({ activeScope: null, eligible: [], scopes: {} });
 	useBatchGenerationSettingsPreferenceStore.setState({
-		settingsByKind: { image: { routeId: "r" } },
+		settingsByCategory: { prop: { image: { routeId: "r" } } },
+		settingsByKind: {},
 	});
 	mocks.resources.mockResolvedValue({ resources: [resource] });
 	mocks.history.mockResolvedValue([]);
@@ -147,7 +158,10 @@ it("submits remembered settings directly, snapshots the section and refuses over
 	expect(useDocumentsStore.getState().documents[0]).toEqual(document);
 });
 it("opens settings only for empty memory and reports invalid memory inline", async () => {
-	useBatchGenerationSettingsPreferenceStore.setState({ settingsByKind: {} });
+	useBatchGenerationSettingsPreferenceStore.setState({
+		settingsByCategory: {},
+		settingsByKind: {},
+	});
 	const { result } = mount();
 	await waitFor(() => expect(result.current.eligible).toHaveLength(1));
 	act(() => result.current.start(["section_a"]));
@@ -155,7 +169,8 @@ it("opens settings only for empty memory and reports invalid memory inline", asy
 	act(() => {
 		result.current.setSettingsOpen(false);
 		useBatchGenerationSettingsPreferenceStore.setState({
-			settingsByKind: { image: { routeId: "removed" } },
+			settingsByCategory: { prop: { image: { routeId: "removed" } } },
+			settingsByKind: {},
 		});
 	});
 	act(() => result.current.start(["section_a"]));

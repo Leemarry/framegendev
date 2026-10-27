@@ -5,8 +5,11 @@ import { PhotoView } from "react-photo-view";
 import type { WorkspaceDocumentResource } from "@/domains/workspace/api/workspace";
 import {
 	updateSelectedGenerationAsset,
+	type SectionReferenceImage,
 	type SelectedGenerationAsset,
 } from "@/domains/generation/api/generation";
+import { extractMarkdownBodyImages } from "@/domains/documents/lib/markdown-image-references";
+import { DocumentSectionReferenceManager } from "./DocumentSectionReferenceManager";
 import type { DocumentGenerationVersion } from "@/domains/generation/lib/document-generation-history";
 import type { ResourceGenerationStatus } from "@/domains/generation/lib/resource-generation-status";
 import { refreshSelectedGenerationAssetDependents } from "@/domains/generation/lib/refresh-selected-assets";
@@ -26,6 +29,8 @@ export const DocumentGenerationResult = ({
 	status,
 	submissionError,
 	onGenerate,
+	sectionReferenceImages = [],
+	onReplaceSectionReferences,
 }: {
 	projectId: string;
 	resource: WorkspaceDocumentResource;
@@ -38,6 +43,8 @@ export const DocumentGenerationResult = ({
 	status?: ResourceGenerationStatus;
 	submissionError?: string;
 	onGenerate: (instruction: string) => void;
+	sectionReferenceImages?: SectionReferenceImage[];
+	onReplaceSectionReferences?: (sectionId: string, assetIds: string[]) => Promise<void>;
 }) => {
 	const { mutate } = useSWRConfig();
 	const [previewKey, setPreviewKey] = useState<string | null>(null);
@@ -62,6 +69,7 @@ export const DocumentGenerationResult = ({
 	const index = preview ? versions.indexOf(preview) : -1;
 	const current = Boolean(preview && selectedVersion?.key === preview.key);
 	const src = preview?.src || (selected ? generationAssetSource(selected) : "");
+	const bodyReferenceCount = extractMarkdownBodyImages(resource.markdown).length;
 	const select = async () => {
 		if (!preview || saving) return;
 		setSaving(true);
@@ -137,6 +145,18 @@ export const DocumentGenerationResult = ({
 					{versions.length ? `版本 ${index + 1} / ${versions.length}` : (status?.label ?? "未开始")}
 				</span>
 			</div>
+			{onReplaceSectionReferences ? (
+				<div className="px-3 pb-2">
+					<DocumentSectionReferenceManager
+						bodyReferenceCount={bodyReferenceCount}
+						documentId={resource.documentId}
+						referenceAssets={sectionReferenceImages}
+						sectionId={resource.sectionId}
+						selectedAssets={selectedAssets}
+						onReplace={onReplaceSectionReferences}
+					/>
+				</div>
+			) : null}
 			{versions.length > 0 && (
 				<div className="document-result-versions">
 					<div className="document-result-thumbnails">

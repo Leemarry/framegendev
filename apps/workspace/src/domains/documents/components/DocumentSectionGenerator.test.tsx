@@ -113,12 +113,14 @@ describe("DocumentSectionGenerator", () => {
 				blockId: "section_character",
 				documentId: "character-doc",
 				kind: "section",
+				referenceName: "沈阔（普通状态）",
 			},
 		]);
 		expect(capturedWorkspaceProps?.documentContext).toEqual({
 			projectId: "project-a",
 			documentId: "story-doc",
 			sectionId: "section_current",
+			documentVersion: 1,
 		});
 		expect(capturedWorkspaceProps?.extraPrompt).toBeUndefined();
 		expect(capturedWorkspaceProps?.kind).toBe("image");
@@ -302,6 +304,7 @@ describe("DocumentSectionGenerator", () => {
 				blockId: "section_character",
 				documentId: "character-doc",
 				kind: "section",
+				referenceName: "沈阔（普通状态）",
 			},
 		]);
 	});
@@ -386,6 +389,7 @@ describe("DocumentSectionGenerator", () => {
 				blockId: "section_character",
 				documentId: "character-doc",
 				kind: "section",
+				referenceName: "沈阔（普通状态）",
 			},
 		]);
 	});
@@ -450,6 +454,7 @@ describe("DocumentSectionGenerator", () => {
 				blockId: "section_character",
 				documentId: "character-doc",
 				kind: "section",
+				referenceName: "沈阔（普通状态）",
 			},
 		]);
 	});
@@ -529,6 +534,7 @@ describe("DocumentSectionGenerator", () => {
 				blockId: "section_character",
 				documentId: "character-doc",
 				kind: "section",
+				referenceName: "沈阔（普通状态）",
 			},
 		]);
 	});
@@ -608,6 +614,7 @@ describe("DocumentSectionGenerator", () => {
 				blockId: "section_character",
 				documentId: "character-doc",
 				kind: "section",
+				referenceName: "沈阔（普通状态）",
 			},
 		]);
 	});
@@ -645,7 +652,7 @@ describe("DocumentSectionGenerator", () => {
 			/>,
 		);
 
-		expect(resolveReferencePreviewAssets(capturedWorkspaceProps)).toHaveLength(3);
+		expect(resolveReferencePreviewAssets(capturedWorkspaceProps)).toHaveLength(2);
 		expect(resolveReferencePreviewAssets(capturedWorkspaceProps, "")).toEqual([]);
 		expect(resolveReferenceAssetIds(capturedWorkspaceProps, "")).toEqual([]);
 		expect(resolveReferenceBindings(capturedWorkspaceProps, "")).toEqual([]);

@@ -28,6 +28,7 @@ import {
 } from "@/domains/generation/api/generation";
 import { MediaGenerationDialog } from "@/domains/generation/components/MediaGenerationDialog";
 import { useSelectedGenerationAssets } from "@/domains/generation/hooks/useSelectedGenerationAssets";
+import { useSectionReferenceImages } from "@/domains/generation/hooks/useSectionReferenceImages";
 import {
 	type MediaGenerationDialogRequest,
 	useMediaGenerationStore,
@@ -160,6 +161,7 @@ export const ProjectOverview: React.FC = () => {
 	);
 	const { assets: selectedGenerationAssets, mutate: mutateSelectedResources } =
 		useSelectedGenerationAssets(projectId);
+	const sectionReferences = useSectionReferenceImages(projectId);
 	const { data: imageTaskData, mutate: mutateImageTasks } = useSWR(
 		projectId ? generationTasksQueryKey(null, "image", projectGenerationScopeId, projectId) : null,
 		() => getGenerationTasks(null, "image", projectGenerationScopeId, projectId),
@@ -369,10 +371,18 @@ export const ProjectOverview: React.FC = () => {
 	const confirmBatchGeneration = useCallback(
 		async (settings: BatchGenerationSettings) => {
 			if (!batchGenerationDialog || !projectId) return;
+			if (sectionReferences.error || sectionReferences.isLoading) {
+				toast.error("参考素材尚未读取成功，请重试");
+				return;
+			}
 			const kind = batchGenerationDialog.kind;
 			const items = sectionBatchGenerationItems(batchGenerationDialog, settings, projectId, {
 				allAssets: mentionAssets,
 				allDocuments: mentionDocuments,
+				documentVersions: Object.fromEntries(
+					mentionDocuments.map((item) => [item.id, item.version]),
+				),
+				sectionReferenceImages: sectionReferences.assets,
 				selectedGenerationAssets,
 			});
 			if (items.length === 0) return;
@@ -447,6 +457,7 @@ export const ProjectOverview: React.FC = () => {
 			mutateVideoTasks,
 			projectGenerationScopeId,
 			projectId,
+			sectionReferences,
 			selectedGenerationAssets,
 			toast,
 		],

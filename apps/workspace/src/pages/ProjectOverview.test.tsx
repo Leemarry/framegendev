@@ -65,6 +65,16 @@ vi.mock("@/shared/lib/http", () => ({
 		post: vi.fn(),
 	},
 }));
+vi.mock("@/domains/generation/hooks/useSectionReferenceImages", () => ({
+	useSectionReferenceImages: () => ({
+		assets: [],
+		assetsBySection: {},
+		replaceSectionReferences: vi.fn(),
+		error: undefined,
+		isLoading: false,
+		mutate: vi.fn(),
+	}),
+}));
 
 vi.mock("@/hooks/useToast", () => ({
 	useToast: () => toastMocks,
@@ -1013,6 +1023,7 @@ describe("ProjectOverview", () => {
 						capabilityId: "character",
 						documentContext: {
 							documentId: "characters",
+							documentVersion: 1,
 							projectId: "project-a",
 							sectionId: "section_lintong",
 						},
@@ -1038,19 +1049,14 @@ describe("ProjectOverview", () => {
 						referenceAssetIds: ["batch-ref", "character-a"],
 						referenceBindings: [
 							{
-								blockId: "section_lintong",
-								documentId: "characters",
-								kind: "section",
-								url: "https://example.test/lintong.png",
-							},
-							{
 								assetId: "character-a",
 								blockId: "section_lintong",
 								documentId: "characters",
 								kind: "section",
+								referenceName: "林书彤",
 							},
 						],
-						referenceUrls: ["https://example.test/lintong.png"],
+						referenceUrls: [],
 					}),
 				}),
 			],

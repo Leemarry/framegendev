@@ -2091,3 +2091,62 @@ screenplay  source      2              3            —              false
 相关三文件 20 项测试通过，包含类别切换回归；旧引用预览测试改为按扩展名称定位，避免新增扩展改变数组位置导致误报。数据安全八项：①持久字段、②解析失败处理、③迁移、④服务端 RawMessage、⑤画布双状态、⑥保存流程、⑦资产路径、⑧用户数据错误处理均未触碰。
 
 lint／format／build 通过。浏览器使用临时响应验证剧本与分镜 H2 菜单隐藏图片入口、保留复制等编辑操作，API 写请求为 0，前后服务端文档响应一致；截图 `.cache/delegates/block-menu-category-screenplay.png` 与 `block-menu-category-storyboard.png`。角色／场景／道具保留入口由组件回归覆盖；本轮浏览器角色临时样本未找到标题而超时，未将其计为浏览器通过。
+
+### 2026-10-24：角色／场景／道具出图规范改为单张干净合成板
+
+用户反馈批量出图把章节正文里的场景与道具一起画进画面，角色图不干净，且一张图里出现多个头会导致脸部漂移。三个 `*-image` skill 的默认产出从「多张独立资产」改为「一张合成板」：角色＝大头定妆照 1 个 + 无头身体视图 3 个（正／45°／背）+ 可选细节条；道具＝四角度板；场景＝空镜多角度板。同时把「只写本体，不写剧情、场景、持有者」写成硬约束，并区分「合成板是同一张图内的版面」与「多视图各自独立提示词」，避免被实现成数量参数。
+
+可选第二张（拆分立绘）默认关闭，必须串行并以第一张作参考图；`image-prompt-standard` 第八节同步改写，说明合成板与多资产的区别。
+
+本次只改内置 skill 文本（4 个文件），无代码、无持久结构改动；`go test ./packages/instructions/...` 通过。注意：批量生成按钮走前端直提接口、不经过 Agent，因此这批 skill 改动不会自动影响批量出图，还需在提示词库补对应补充提示词条目，或后续做按文档类别的自动匹配。
+
+同日补充：实际发给图片模型的文字在**提示词库内置条目**里（`packages/instructions/pkg/pack/builtin/assets/prompts/*.md`，用户在提示词库可覆盖），不在 skill 里。已同步改写 `character-multi-view`（角色设定合成板）、`scene-four-view`（场景空镜多角度板），并新增 `prop-multi-angle`（道具多角度板），内置条目数 10 → 11。批量生成弹窗的「补充提示词」勾选这三条即生效；目前仍需手动勾选，按文档类别自动选中尚未实现。
+
+### 2026-10-25：段落图片悬停与资源栏边界修正
+
+连线中点的段落名称恢复为整段悬停时显示。此前 mouseout 在 H2 与正文的 margin 空白处清空状态，且 DOM 顺序判断将右栏空白误归到最后一节；现在以正文内 H2 到下一 H2 的纵向范围判断同一段，末段止于最后内容块，离开整个工作区才处理 mouseleave。空图片卡也保留 section 标识；切换文档重挂连线监听，避免引用旧资源栏。
+
+资源栏原 align-self:flex-start / max-height:100dvh 导致空态背景不到底，有内容时又超过工作区实际高度并被父级裁切。改为由工作区高度约束并拉伸，末张卡片及展开后的重新生成表单在本栏内滚动；窄屏仍限制到工作区的一半。
+
+自动展开直接读取 DocumentResourcePanel 既有任务与选用图片：当前文档已有图片、任务开始或新增结果时展开。已观察记录只存组件 ref；同一文档的轮询不会反复打开用户关闭的栏，重新进入文档重新判断。不另建请求或持久偏好。新增回归覆盖标签、段落空白、空段落末尾、空图片卡、自动展开、关闭后轮询与新结果。当前会话未提供浏览器控制工具，本轮未复验真实浏览器布局和末项按钮点击，不沿用 10/24 实测结论作为本轮验收。
+
+数据安全八项：①无持久字段变更；②无静默重置；③无迁移；④无服务端 RawMessage 改动；⑤无画布双状态改动；⑥沿用既有生成与保存链路；⑦未移动或删除资产路径；⑧未改变数据错误提示或失败保留策略。
+
+验证：相关 5 个测试文件共 20 项通过；工作区全量 lint、format、build（含 TypeScript）通过，构建保留既有大 chunk 与动态导入提示。
+
+### 2026-10-25：右侧栏宽度统一（生成结果 = 评论）
+
+写作页右侧同一位置轮流显示「生成结果」与「评论」两栏，之前宽度不一致：结果栏固定 356px，评论栏是 `w-[min(420px,90vw)] / md:w-[30%] md:min-w-80`，宽屏下比结果栏宽。现在把 356px 抽成 `--document-rail-width`（`apps/workspace/src/styles/document-generation.css` 的 `:root`），`.document-resource-panel` 与新增的 `.document-comments-rail` 都引用它；评论栏窄屏仍退回覆盖层并限制 90vw，md 以上恢复 356px。内边距同时从 `px-5` 改为 `px-4`，卡片内容列与结果栏对齐（356 − 16×2）。
+
+未改动分镜资源栏（`StoryboardTimelinePanel` 仍是 320px）；若也要统一，把它换成同一个变量即可。验证：CommentsGutter / DocumentResourcePanel / WritingWorkspace 共 11 项测试通过；lint 通过。本轮 build 与 format 未过，原因是工作区其它未完成改动的既有报错（WorkflowNodeView 的 `setUpscaleOpen`、canvasIcons 缺 `upscale`、custom-providers 缺 `openai-videos`、ProjectOverview 的 `activeTab` 提前使用），与本次两个文件无关。
+
+### 2026-10-25：右侧栏互斥，评论优先
+
+问题：角色图片的策展栏（`resourcePanel=open`）默认会因为已有图片/新结果自动展开。用户点「评论」（选区气泡的评论、正文批注标记、头部/编辑器批注按钮都会写 `showComments=true`）时，资源栏仍占着右侧位置，评论栏被 `!resourcesOpen` 挡掉，看起来像点了没反应，两个面板实际都想占同一块位置。
+
+改为三层收口：①`WritingWorkspace` 的 `resourcesOpen` 追加 `!showComments`，评论一开资源栏当帧就收起，不存在共存帧；②同一组件里的 effect 在 `showComments` 为真时从 URL 撤掉 `resourcePanel` 参数，任何入口（含自动展开留下的旧参数、刷新恢复）都会收敛到「只有评论」；③`DocumentResourcePanel` 新增 `autoOpen` 属性，评论栏占用右侧时传 `false`，新生成结果照常记录但不再自动抢回右侧位置，手动打开仍然有效。反向仍然保留：打开资源栏会先 `setShowComments(false)`。
+
+顺带修掉同一父节点下 `DocumentGenerationConnections` 与 `DocumentResourcePanel` 的 key 重复（`projectId:documentId` 相同），分别加 `connections:` / `resources:` / `timeline:` 前缀，避免 React 复用错节点。
+
+验证：`WritingWorkspace`、`DocumentResourcePanel`、`CommentsGutter`、`DocumentHeaderActions` 共 19 项测试通过（新增「评论打开时资源栏关闭且 URL 参数被清掉」「评论占用时新结果不自动展开」两条回归）；`oxlint` 0 错误，改动文件 `oxfmt --check` 通过。数据安全八项均未触碰：无持久字段、无迁移、无 RawMessage、无画布状态、无资产路径改动。
+
+### 2026-10-25：评论栏长批注看不全
+
+评论栏是按正文段落位置绝对定位的镜像视图，标签页是 `overflow-hidden`，滚轮又会转给正文编辑器。因此一条很长的批注（例如 Agent 写回的多段说明）会从卡片顶部一路延伸到面板底边之外，卡片尾部被裁掉且无法滚动——正文到底后也没有多余滚动空间，最后几行永远看不到。
+
+改为「卡片内部滚动 + 底部留白」：`CommentsGutter` 测量评论栏可视高度（`paneHeight`）和卡片在面板内的偏移（`paneTop + top`），用 `commentCardMaxHeight()` 算出卡片最大高度＝面板高度 − 顶部偏移 − 20px，超出部分在卡片正文区域内部滚动，底部始终留 20px 空白；标题行和底部操作条 `shrink-0` 不随内容滚动。滚轮处理同时改为：卡片内部还能滚就交给浏览器，否则仍转发给正文编辑器，保持原有滚动联动。
+
+验证：`CommentsGutter` 3 项、`DocumentGenerationConnections` 8 项测试通过（新增 `commentCardMaxHeight` 的 20px 留白与最小高度断言）；`oxlint` 0 错误，改动文件 `oxfmt --check` 通过。仅涉及视图层，未改批注数据结构与持久化。
+
+### 2026-10-27：段落自动参考与多图角色参考组
+
+目标是把「图片作为生成参考」从隐式块引用语义收敛为两套明确来源：
+
+- **当前段落自身生成**：角色/场景/道具的 image 生成读取本段 Markdown 正文图片（`![...](...)`），正文图优先；没有正文图时回退当前 section 的已选主图和附加参考组。块引用（`>`）和代码块中的图片不参与自动提取。
+- **跨段落 @ 引用**：先取该 section 的主图（`project_selected_assets`）和显式附加参考组；只有两者都为空时才回退被引用 section 的正文图。`@A` 不递归解析 A 内的 `@B`。
+- **显式参考组**：新增 `project_section_reference_images`（project/document/section/asset + sort_order），主图仍由 `project_selected_assets` 的单选语义维护；附加参考组不改变主图。接口为 `GET /api/v1/projects/{projectId}/document-section-reference-images?documentId=...` 与 `PUT /api/v1/projects/{projectId}/documents/{documentId}/sections/{sectionId}/reference-images`，请求体 `{ assetIds: string[] }`。
+- **前后端 Markdown 解析统一**：前端用 Tiptap `MarkdownManager` 解析 image 节点，服务端用 Goldmark `ast.Walk`；两边都排除 blockquote/code 图片，支持列表、表格和 reference-style 图片。前端另提供图片指纹，生成预检会检测「只改图片、提示词清洗后相同」的正文变化。
+- **生成请求**：`documentContext.documentVersion` 从当前文档写入请求，服务端在版本不一致时拒绝；批量接口逐 section 解析，不把上一段的参考图带到下一段。任务继续把最终 `referenceAssetIds/referenceUrls` 写入既有 `generation_task_references` 快照。
+- **UI**：生成结果卡与段落生成弹窗提供 section 级「管理参考图」，显示主图、附加参考和正文自动参考数量，可加入/移出附加参考；不在正文每张图片旁增加开关。引用块图片要参与时，必须显式加入参考组或设为主图。
+
+验证边界：本轮只做代码与单元/集成测试，未调用即梦/可灵真实额度，未做浏览器验收；供应商参考数量继续走既有 route capability/limit 校验，不按供应商硬编码。相关实现与测试文件：`generation_image_references.go`、`generation_document_context.go`、`generation_mention_images.go`、`generation_runtime_tasks.go`、`repository/generation_task_repo.go`、`markdown-image-references.ts`、`mention-generation-references.ts`、`document-generation-preflight.ts`、`DocumentSectionReferenceManager.tsx`。
