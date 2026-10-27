@@ -96,6 +96,7 @@ export const DocumentSectionGenerator: React.FC<DocumentSectionGeneratorProps> =
 		allAssets,
 		allDocuments,
 		conversationScopeId,
+		documentCategory,
 		documentContext,
 		historyScopeId,
 		modelPreferenceScopeId,
@@ -242,6 +243,7 @@ export const DocumentSectionGenerator: React.FC<DocumentSectionGeneratorProps> =
 			{generationKind === "image" && normalizedProjectId ? (
 				<DocumentSectionReferenceManager
 					bodyReferenceCount={bodyReferencePreview.length}
+					category={documentCategory}
 					documentId={activeSection.documentId}
 					referenceAssets={activeSectionReferenceImages}
 					sectionId={activeSection.blockId}

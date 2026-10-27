@@ -133,6 +133,18 @@ export const DocumentGenerationResult = ({
 						<span className="text-xs">{versions.length === 0 ? "正在生成" : "正在生成新版本"}</span>
 					</div>
 				)}
+				{onReplaceSectionReferences ? (
+					<DocumentSectionReferenceManager
+						bodyReferenceCount={bodyReferenceCount}
+						category={resource.sourceCategory}
+						className="absolute bottom-2 right-2 z-10"
+						documentId={resource.documentId}
+						referenceAssets={sectionReferenceImages}
+						sectionId={resource.sectionId}
+						selectedAssets={selectedAssets}
+						onReplace={onReplaceSectionReferences}
+					/>
+				) : null}
 			</div>
 			<div className="document-result-title">
 				<h3
@@ -145,18 +157,6 @@ export const DocumentGenerationResult = ({
 					{versions.length ? `版本 ${index + 1} / ${versions.length}` : (status?.label ?? "未开始")}
 				</span>
 			</div>
-			{onReplaceSectionReferences ? (
-				<div className="px-3 pb-2">
-					<DocumentSectionReferenceManager
-						bodyReferenceCount={bodyReferenceCount}
-						documentId={resource.documentId}
-						referenceAssets={sectionReferenceImages}
-						sectionId={resource.sectionId}
-						selectedAssets={selectedAssets}
-						onReplace={onReplaceSectionReferences}
-					/>
-				</div>
-			) : null}
 			{versions.length > 0 && (
 				<div className="document-result-versions">
 					<div className="document-result-thumbnails">
