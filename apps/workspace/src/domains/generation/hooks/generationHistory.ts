@@ -387,5 +387,33 @@ export const referenceAssetsFromInputs = (
 	}),
 ];
 
-const referenceAssetsFromTask = (task: GenerationTask, mediaAssets: MediaAsset[]) =>
-	referenceAssetsFromInputs(task.referenceUrls ?? [], task.referenceAssetIds ?? [], mediaAssets);
+const referenceAssetsFromTask = (
+	task: GenerationTask,
+	mediaAssets: MediaAsset[],
+): GenerationAsset[] => {
+	const typed = (task.referenceMedia ?? []).flatMap((reference) => {
+		const source = reference.url?.trim();
+		if (!source && !reference.base64) return [];
+		return [
+			{
+				kind: reference.kind,
+				url:
+					source ||
+					`data:${reference.mimeType || "application/octet-stream"};base64,${reference.base64}`,
+				base64: reference.base64,
+				mimeType: reference.mimeType,
+				referenceName: reference.referenceName,
+				referenceRole: reference.role,
+			},
+		];
+	});
+	const typedSources = new Set(
+		typed.map((asset) => asset.url).filter((url): url is string => Boolean(url)),
+	);
+	const legacy = referenceAssetsFromInputs(
+		task.referenceUrls ?? [],
+		task.referenceAssetIds ?? [],
+		mediaAssets,
+	).filter((asset) => !asset.url || !typedSources.has(asset.url));
+	return [...typed, ...legacy];
+};

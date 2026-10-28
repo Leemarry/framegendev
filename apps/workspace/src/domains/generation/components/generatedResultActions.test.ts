@@ -1,10 +1,11 @@
 import { act, renderHook } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { GenerationAsset } from "@/domains/generation/api/generation";
 import type { GenerationEntry } from "@/domains/generation/hooks/useGenerationWorkspace.helpers";
 
 const downloadMocks = vi.hoisted(() => ({
 	downloadLocalFileWithDirectoryPicker: vi.fn(),
+	saveFileToBrowserDownload: vi.fn((file: File) => file.name),
 }));
 
 const toastMocks = vi.hoisted(() => ({
@@ -14,6 +15,14 @@ const toastMocks = vi.hoisted(() => ({
 	copySuccess: vi.fn(),
 }));
 
+const runtimeMock = vi.hoisted(() => ({ current: "electron" as "electron" | "browser" }));
+
+vi.mock("@/shared/desktop/runtime", () => ({
+	desktopRuntime: () => runtimeMock.current,
+	isDesktopRuntime: () => runtimeMock.current !== "browser",
+	isElectronRuntime: () => runtimeMock.current === "electron",
+}));
+
 vi.mock("@/domains/workspace/lib/downloads", async () => {
 	const actual = await vi.importActual<typeof import("@/domains/workspace/lib/downloads")>(
 		"@/domains/workspace/lib/downloads",
@@ -21,6 +30,7 @@ vi.mock("@/domains/workspace/lib/downloads", async () => {
 	return {
 		...actual,
 		downloadLocalFileWithDirectoryPicker: downloadMocks.downloadLocalFileWithDirectoryPicker,
+		saveFileToBrowserDownload: downloadMocks.saveFileToBrowserDownload,
 	};
 });
 
@@ -29,6 +39,7 @@ vi.mock("@/hooks/useToast", () => ({
 }));
 
 import {
+	downloadGeneratedAssetToDirectory,
 	generatedAssetSaveKey,
 	generationAssetFile,
 	useGeneratedResultActions,
@@ -36,6 +47,7 @@ import {
 
 beforeEach(() => {
 	vi.clearAllMocks();
+	runtimeMock.current = "electron";
 });
 
 describe("generationAssetFile", () => {
@@ -126,5 +138,68 @@ describe("useGeneratedResultActions", () => {
 				title: "第 01 组 总时长：00:08",
 			}),
 		);
+	});
+});
+
+describe("downloadGeneratedAssetToDirectory", () => {
+	const videoAsset = {
+		downloadPath: "/tmp/source.mp4",
+		kind: "video",
+		mimeType: "video/mp4",
+		title: "镜01",
+		url: "/api/v1/media-assets/video-a/content",
+	} satisfies GenerationAsset;
+
+	beforeEach(() => {
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async () => new Response(new Blob(["bytes"], { type: "video/mp4" }))),
+		);
+	});
+
+	afterEach(() => {
+		vi.unstubAllGlobals();
+	});
+
+	it("copies the local file into a picked directory on desktop", async () => {
+		downloadMocks.downloadLocalFileWithDirectoryPicker.mockResolvedValue({
+			filename: "镜01.mp4",
+			path: "/tmp/export/镜01.mp4",
+		});
+
+		const saved = await downloadGeneratedAssetToDirectory(videoAsset, videoAsset.url!, "镜01");
+
+		expect(saved).toBe("/tmp/export/镜01.mp4");
+		expect(downloadMocks.saveFileToBrowserDownload).not.toHaveBeenCalled();
+	});
+
+	it("downloads through the browser when no desktop picker exists", async () => {
+		runtimeMock.current = "browser";
+
+		const saved = await downloadGeneratedAssetToDirectory(videoAsset, videoAsset.url!, "镜01");
+
+		expect(downloadMocks.downloadLocalFileWithDirectoryPicker).not.toHaveBeenCalled();
+		expect(downloadMocks.saveFileToBrowserDownload).toHaveBeenCalledTimes(1);
+		expect(saved).toBe("镜01.mp4");
+	});
+
+	it("still downloads in the browser when the asset has no local path", async () => {
+		runtimeMock.current = "browser";
+
+		const saved = await downloadGeneratedAssetToDirectory(
+			{ ...videoAsset, downloadPath: undefined },
+			videoAsset.url!,
+			"镜01",
+		);
+
+		expect(saved).toBe("镜01.mp4");
+	});
+
+	it("reports a missing download address instead of failing silently", async () => {
+		runtimeMock.current = "browser";
+
+		await expect(
+			downloadGeneratedAssetToDirectory({ ...videoAsset, downloadPath: undefined }, "", "镜01"),
+		).rejects.toThrow("没有可下载的文件地址");
 	});
 });

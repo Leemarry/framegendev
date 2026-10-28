@@ -5,33 +5,29 @@ import {
 	customModelKindLabels,
 	customProviderModeOf,
 	deleteCustomProvider,
+	exportCustomProvider,
 	saveCustomProvider,
 	type CustomProvider,
 } from "../../api/custom-providers";
+import {
+	ModelCapabilitySummary,
+	ProviderTestSummary,
+	downloadProviderJSON,
+} from "./ProviderDialogShared";
+import { customModelKey } from "../../lib/custom-provider-inference";
 
-/**
- * 一个自定义/聚合供应商在列表里的卡片。
- *
- * 两个区块（聚合平台接入、自定义供应商）共用这一份渲染，避免同一张卡片写两遍。
- * 差异只有「配置」按钮打开哪个对话框，由调用方通过 `onConfigure` 决定。
- */
-
-export function exportProvider(provider: CustomProvider) {
-	const url = URL.createObjectURL(
-		new Blob([JSON.stringify(provider.definition, null, 2)], { type: "application/json" }),
+async function exportProvider(provider: CustomProvider) {
+	downloadProviderJSON(
+		await exportCustomProvider(provider.definition.id),
+		`${provider.definition.id}.provider.json`,
 	);
-	const anchor = document.createElement("a");
-	anchor.href = url;
-	anchor.download = `${provider.definition.id}.provider.json`;
-	anchor.click();
-	window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 export interface CustomProviderCardProps {
 	provider: CustomProvider;
 	disabled: boolean;
 	onConfigure: () => void;
-	onTest: () => void;
+	onTest: (modelIndex?: number) => void;
 	/** 启停、清钥、删除都走同一条「执行 + 刷新 + 提示」通道。 */
 	run: (provider: CustomProvider, operation: () => Promise<unknown>) => Promise<void>;
 }
@@ -44,9 +40,19 @@ export function CustomProviderCard({
 	run,
 }: CustomProviderCardProps) {
 	const definition = provider.definition;
-	const latest = provider.tests.at(-1);
+	const latest =
+		provider.tests
+			.slice()
+			.reverse()
+			.find((test) => test.revision === provider.revision) ?? provider.tests.at(-1);
 	const mode = customProviderModeOf(definition);
-	const kinds = [...new Set(definition.models.map((model) => customModelKindLabels[model.kind]))];
+	const counts = new Map<string, number>();
+	for (const model of definition.models) {
+		const kind = customModelKindLabels[model.kind] ?? "未确认";
+		counts.set(kind, (counts.get(kind) ?? 0) + 1);
+	}
+	const kinds = [...counts].map(([kind, count]) => `${kind} ${count}`);
+	const canTest = definition.enabled && (provider.configured || definition.auth?.type === "none");
 	return (
 		<article
 			className="flex min-h-52 min-w-0 flex-col gap-3 rounded-lg border border-border bg-card p-4"
@@ -55,27 +61,58 @@ export function CustomProviderCard({
 			<div className="flex items-start justify-between gap-2">
 				<h4 className="break-words font-medium">{definition.name}</h4>
 				<span className="shrink-0 rounded bg-muted px-2 py-1 text-xs">
-					{!definition.enabled ? "已停用" : provider.configured ? "配置完整" : "未配置密钥"}
+					{!definition.enabled
+						? "已停用"
+						: provider.configured || definition.auth?.type === "none"
+							? "配置完整"
+							: "未配置密钥"}
 				</span>
 			</div>
 			<p className="break-all text-xs text-muted-foreground">{definition.baseURL}</p>
 			<p className="text-xs text-muted-foreground">
-				{mode === "aggregate" ? "自动获取" : "手动配置"} · {kinds.join(" / ")} ·{" "}
-				{definition.models.length} 个模型
+				来源：
+				{mode === "aggregate"
+					? "自动获取"
+					: definition.schemaVersion === 1
+						? "旧版配置"
+						: "导入配置"}{" "}
+				· {kinds.join(" / ")} · {definition.models.length} 个模型
 			</p>
-			<div className="min-h-10 text-xs text-muted-foreground">
-				{latest ? (
-					<>
-						<span>
-							{latest.passed ? "测试通过" : "测试失败"} · {latest.modelId} · {latest.operation}
-						</span>
-						<br />
-						<span>{new Date(latest.testedAt).toLocaleString()}</span>
-					</>
-				) : (
-					"未测试"
-				)}
-			</div>
+			<p className="text-xs text-muted-foreground">
+				密钥：
+				{definition.auth?.type === "none"
+					? "无需鉴权"
+					: provider.configured
+						? provider.masked || "已保存"
+						: "未配置"}
+			</p>
+			<details className="text-sm">
+				<summary className="cursor-pointer">模型与测试状态（{definition.models.length}）</summary>
+				<div className="mt-3 max-h-80 space-y-3 overflow-y-auto">
+					{definition.models.map((model, index) => {
+						const test = provider.tests
+							.slice()
+							.reverse()
+							.find((item) => item.modelId === model.id && item.protocol === model.protocol);
+						return (
+							<div key={customModelKey(model)} className="space-y-1 border-t border-border pt-2">
+								<p className="break-all font-medium">{model.name}</p>
+								<ModelCapabilitySummary model={model} />
+								<ProviderTestSummary result={test} revision={provider.revision} />
+								<Button
+									size="sm"
+									variant="outline"
+									disabled={disabled || !canTest || model.kind === "unknown"}
+									onClick={() => onTest(index)}
+								>
+									测试 {model.name}
+								</Button>
+							</div>
+						);
+					})}
+				</div>
+			</details>
+			<ProviderTestSummary result={latest} revision={provider.revision} />
 			<div className="mt-auto flex flex-wrap gap-1">
 				<Button size="sm" variant="outline" disabled={disabled} onClick={onConfigure}>
 					配置
@@ -83,12 +120,17 @@ export function CustomProviderCard({
 				<Button
 					size="sm"
 					variant="outline"
-					disabled={disabled || !definition.enabled || !provider.configured}
-					onClick={onTest}
+					disabled={disabled || !canTest}
+					onClick={() => onTest()}
 				>
 					测试
 				</Button>
-				<Button size="sm" variant="ghost" onClick={() => exportProvider(provider)}>
+				<Button
+					size="sm"
+					variant="ghost"
+					disabled={disabled}
+					onClick={() => void run(provider, () => exportProvider(provider))}
+				>
 					导出
 				</Button>
 				<Button

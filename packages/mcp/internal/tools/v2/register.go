@@ -23,6 +23,10 @@ type Dispatcher interface {
 	AskUserSelection(ctx context.Context, projectID string, input mediamcp.AskUserSelectionInput) (mediamcp.AskUserSelectionOutput, error)
 	AskUserForm(ctx context.Context, projectID string, input mediamcp.AskUserFormInput) (mediamcp.AskUserSelectionOutput, error)
 	AwaitUserSelection(ctx context.Context, projectID string, input mediamcp.AwaitUserSelectionInput) (mediamcp.AskUserSelectionOutput, error)
+	RunAutomation(ctx context.Context, projectID string, input mediamcp.RunAutomationInput) (mediamcp.AutomationRunOutput, error)
+	GetAutomationRun(ctx context.Context, projectID string, input mediamcp.AutomationRunInput) (mediamcp.AutomationRunOutput, error)
+	RetryAutomationRun(ctx context.Context, projectID string, input mediamcp.AutomationRetryInput) (mediamcp.AutomationRunOutput, error)
+	CheckDocument(ctx context.Context, projectID string, input mediamcp.CheckDocumentInput) (mediamcp.CheckDocumentOutput, error)
 }
 
 // Register installs document V2 tools on the MCP server.
@@ -31,6 +35,20 @@ func Register(server *mcpsdk.Server, dispatcher Dispatcher, options Options, clo
 	registerProjectConfigTools(server, dispatcher, options.ProjectID, closedWorld, logToolRegistered)
 	registerCommentTools(server, dispatcher, options.ProjectID, closedWorld, logToolRegistered)
 	registerSelectionTools(server, dispatcher, options.ProjectID, closedWorld, logToolRegistered)
+	registerAutomationTools(server, dispatcher, options.ProjectID, closedWorld, logToolRegistered)
+	registerValidateTools(server, dispatcher, options.ProjectID, closedWorld, logToolRegistered)
+}
+
+func registerAutomationTools(server *mcpsdk.Server, dispatcher Dispatcher, projectID string, closedWorld bool, logToolRegistered func(string)) {
+	add[mediamcp.RunAutomationInput](server, dispatcher, projectID, closedWorld, logToolRegistered, mediamcp.AgentDocumentTools.RunAutomation, func(ctx context.Context, dispatcher Dispatcher, projectID string, input mediamcp.RunAutomationInput) (any, error) {
+		return dispatcher.RunAutomation(ctx, projectID, input)
+	})
+	add[mediamcp.AutomationRunInput](server, dispatcher, projectID, closedWorld, logToolRegistered, mediamcp.AgentDocumentTools.GetAutomationRun, func(ctx context.Context, dispatcher Dispatcher, projectID string, input mediamcp.AutomationRunInput) (any, error) {
+		return dispatcher.GetAutomationRun(ctx, projectID, input)
+	})
+	add[mediamcp.AutomationRetryInput](server, dispatcher, projectID, closedWorld, logToolRegistered, mediamcp.AgentDocumentTools.RetryAutomationRun, func(ctx context.Context, dispatcher Dispatcher, projectID string, input mediamcp.AutomationRetryInput) (any, error) {
+		return dispatcher.RetryAutomationRun(ctx, projectID, input)
+	})
 }
 
 func registerSelectionTools(server *mcpsdk.Server, dispatcher Dispatcher, projectID string, closedWorld bool, logToolRegistered func(string)) {

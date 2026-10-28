@@ -19,6 +19,7 @@ import {
 	paramOptionLabel,
 } from "@/domains/generation/hooks/useGenerationWorkspace.helpers";
 import { cn } from "@/shared/lib/utils";
+import { ParamSuggestionInput } from "./ParamSuggestionInput";
 
 export { MaterialLibraryImportDialog } from "./MaterialLibraryImportDialog";
 
@@ -119,6 +120,16 @@ export const PrimaryParamControl: React.FC<{
 	const selectedLabel = selectedOption ? paramOptionLabel(selectedOption.label) : "未选择";
 	const denseOptions = options.length > 24;
 
+	if (param.allowCustom)
+		return (
+			<ParamSuggestionInput
+				param={param}
+				label={controlLabel}
+				value={value}
+				onChange={onChange}
+				className="h-[var(--generation-control-height)] w-32 bg-muted text-xs"
+			/>
+		);
 	if (options.length === 0) return null;
 	if (param.name === "voiceId") {
 		return (
@@ -750,6 +761,16 @@ const SecondaryParamInput: React.FC<{
 	param: GenerationParam;
 	value: unknown;
 }> = ({ onChange, param, value }) => {
+	if (param.type === "select" && param.allowCustom)
+		return (
+			<ParamSuggestionInput
+				param={param}
+				label={paramLabel(param.label)}
+				value={value}
+				onChange={onChange}
+				className="h-[var(--generation-control-height)] w-32 bg-muted text-xs"
+			/>
+		);
 	if (param.type === "select") {
 		const options = param.options ?? [];
 		const selectedValue = String(value ?? param.default ?? options[0]?.value ?? "");

@@ -49,6 +49,9 @@ func (store *Service) SaveProjectConfigPatchInput(projectID string, input mediam
 			next.Overview.CategoryDefaults = normalizeCategoryDefaults(input.Overview.CategoryDefaults)
 		}
 	}
+	if input.Cover != nil {
+		next.Cover = normalizeProjectCover(input.Cover)
+	}
 	if reflect.DeepEqual(next, config) {
 		return ProjectConfigMutationResult{Config: config, Changed: false}, nil
 	}
@@ -92,6 +95,24 @@ func (store *Service) loadProjectConfigUnlocked(projectID string) (mediamcp.Proj
 	return mcpProjectConfigFromManifest(manifest), nil
 }
 
+// projectCoverUnlocked reads a project's cover from its manifest. A missing or
+// unreadable manifest yields no cover: listing never fails because of a cover.
+// The caller must already hold store.mu.
+func (store *Service) projectCoverUnlocked(project workspaceProjectRecord) *mediamcp.ProjectCoverConfig {
+	projectDir := strings.TrimSpace(project.ProjectDir)
+	if project.Status == repository.ProjectStatusTrashed && strings.TrimSpace(project.TrashProjectDir) != "" {
+		projectDir = strings.TrimSpace(project.TrashProjectDir)
+	}
+	if projectDir == "" {
+		return nil
+	}
+	manifest, err := shared.ReadProjectManifestFile(filepath.Join(projectDir, "project.media.json"))
+	if err != nil {
+		return nil
+	}
+	return mcpProjectCoverFromManifest(manifest.Cover)
+}
+
 func mcpProjectConfigFromManifest(manifest shared.ProjectManifestFile) mediamcp.ProjectConfig {
 	return mediamcp.ProjectConfig{
 		SchemaVersion: manifest.SchemaVersion,
@@ -101,8 +122,38 @@ func mcpProjectConfigFromManifest(manifest shared.ProjectManifestFile) mediamcp.
 		Overview: mediamcp.ProjectOverviewConfig{
 			CategoryDefaults: normalizeCategoryDefaults(manifest.Overview.CategoryDefaults),
 		},
+		Cover:     mcpProjectCoverFromManifest(manifest.Cover),
 		CreatedAt: manifest.CreatedAt,
 	}
+}
+
+// mcpProjectCoverFromManifest converts a stored cover to the MCP config shape.
+func mcpProjectCoverFromManifest(cover *shared.ProjectManifestCoverFile) *mediamcp.ProjectCoverConfig {
+	if cover == nil {
+		return nil
+	}
+	return normalizeProjectCover(&mediamcp.ProjectCoverConfig{
+		AssetID:      cover.AssetID,
+		URL:          cover.URL,
+		RelativePath: cover.RelativePath,
+	})
+}
+
+// normalizeProjectCover trims a cover and returns nil when every field is empty,
+// so an all-empty patch clears the stored cover.
+func normalizeProjectCover(cover *mediamcp.ProjectCoverConfig) *mediamcp.ProjectCoverConfig {
+	if cover == nil {
+		return nil
+	}
+	normalized := mediamcp.ProjectCoverConfig{
+		AssetID:      strings.TrimSpace(cover.AssetID),
+		URL:          strings.TrimSpace(cover.URL),
+		RelativePath: strings.TrimSpace(cover.RelativePath),
+	}
+	if normalized.AssetID == "" && normalized.URL == "" && normalized.RelativePath == "" {
+		return nil
+	}
+	return &normalized
 }
 
 // normalizeCategoryDefaults trims and drops empty entries; returns nil when empty.
@@ -126,6 +177,15 @@ func normalizeCategoryDefaults(defaults map[string]string) map[string]string {
 }
 
 func projectManifestFromMCPConfig(config mediamcp.ProjectConfig) shared.ProjectManifestFile {
+	cover := normalizeProjectCover(config.Cover)
+	var manifestCover *shared.ProjectManifestCoverFile
+	if cover != nil {
+		manifestCover = &shared.ProjectManifestCoverFile{
+			AssetID:      cover.AssetID,
+			URL:          cover.URL,
+			RelativePath: cover.RelativePath,
+		}
+	}
 	return shared.ProjectManifestFile{
 		SchemaVersion: 1,
 		ProjectID:     domain.CleanProjectID(config.ProjectID),
@@ -134,6 +194,7 @@ func projectManifestFromMCPConfig(config mediamcp.ProjectConfig) shared.ProjectM
 		Overview: shared.ProjectManifestOverviewFile{
 			CategoryDefaults: normalizeCategoryDefaults(config.Overview.CategoryDefaults),
 		},
+		Cover:     manifestCover,
 		CreatedAt: strings.TrimSpace(config.CreatedAt),
 	}
 }

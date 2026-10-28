@@ -418,7 +418,7 @@ func (handler MediaAssets) HandleCopyAssetCatalogAsset(context *gin.Context) {
 
 func handleAssetCatalogMutationError(context *gin.Context, err error) {
 	switch {
-	case errors.Is(err, media.ErrAssetCatalogRevisionConflict):
+	case errors.Is(err, media.ErrAssetCatalogRevisionConflict), errors.Is(err, media.ErrMediaAssetInUse):
 		httpresponse.ErrorFromStatus(context, http.StatusConflict, err)
 	case errors.Is(err, media.ErrInvalidAssetCatalogMutation), errors.Is(err, media.ErrInvalidMediaAssetUpdate):
 		httpresponse.ErrorFromStatus(context, http.StatusBadRequest, err)

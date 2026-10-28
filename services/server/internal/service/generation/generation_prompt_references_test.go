@@ -38,6 +38,17 @@ func TestProviderPromptForGenerationRewritesReferenceNamesByAssetOrder(t *testin
 	}
 }
 
+func TestReplaceGenerationPromptReferenceNamesKeepsEveryImageForOneName(t *testing.T) {
+	prompt := replaceGenerationPromptReferenceNames("@吴桂兰 和 @周芷娟", []generationReferenceSlot{
+		{Names: []string{"吴桂兰"}, Token: "@图片1"},
+		{Names: []string{"吴桂兰"}, Token: "@图片2"},
+		{Names: []string{"周芷娟"}, Token: "@图片3"},
+	})
+	if prompt != "@图片1 @图片2 和 @图片3" {
+		t.Fatalf("same-name reference images were lost: %q", prompt)
+	}
+}
+
 func TestProviderPromptForGenerationRewritesDocumentMentions(t *testing.T) {
 	mediaAssets := newTestMediaAssets(t, filepath.Join(t.TempDir(), "settings.db"), t.TempDir())
 	asset := saveNamedPNGReferenceAsset(t, mediaAssets, "reference.png")

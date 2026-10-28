@@ -87,14 +87,14 @@ func validateCapabilities(m Model) error {
 		if !ok || m.Kind != generation.KindVideo {
 			return fmt.Errorf("生成模式 %q 无效", mode)
 		}
-		if info.min > m.MaxReferenceImages {
+		if info.min > m.MaxReferenceImages && (m.Capabilities == nil || m.Capabilities.Params.MaxReferenceImages != nil || m.MaxReferenceImages > 0) {
 			return fmt.Errorf("%s 需要声明至少 %d 张参考图", info.label, info.min)
 		}
 		if info.frames {
-			if m.Protocol != ComfyUI {
+			if m.Protocol != ComfyUI && !IsAsyncMediaProtocol(m.Protocol) {
 				return fmt.Errorf("当前协议尚未实现首尾帧映射，不能声明 %s", info.label)
 			}
-			if !strings.Contains(m.Workflow, "{{first_frame}}") || !strings.Contains(m.Workflow, "{{last_frame}}") {
+			if m.Protocol == ComfyUI && (!strings.Contains(m.Workflow, "{{first_frame}}") || !strings.Contains(m.Workflow, "{{last_frame}}")) {
 				return fmt.Errorf("首尾帧模式需要工作流声明 {{first_frame}} 和 {{last_frame}} 图片输入")
 			}
 		}
@@ -131,25 +131,108 @@ func validateCapabilities(m Model) error {
 			}
 		}
 	}
+	for _, name := range capabilityParams(m).RequiredParams {
+		if name == paramDurationEnabled || name == paramAudioEnabled {
+			return fmt.Errorf("%s 是平台开关，不能声明为必填参数", name)
+		}
+		if _, ok := byName[name]; !ok {
+			return fmt.Errorf("必填参数 %s 未在模型能力中声明", name)
+		}
+	}
+	if audio := capabilityParams(m).Audio; audio != nil && audio.Supported && strings.TrimSpace(m.wire().AudioField) == "" {
+		return fmt.Errorf("声明音频开关需同时声明 wire.audioField，否则无法确认上游字段名")
+	}
+	if durationRange := capabilityParams(m).DurationRange; durationRange != nil {
+		if durationRange.Min <= 0 || durationRange.Max < durationRange.Min || durationRange.Step < 0 {
+			return fmt.Errorf("时长范围需满足 0 < min <= max，且 step 不能为负")
+		}
+	}
 	return nil
+}
+
+// Optional parameters the user can switch off. The switch is a platform
+// concept, not an upstream field: when it is off the parameter is absent from
+// the request, which is deliberately different from sending a falsy value.
+const (
+	paramDurationEnabled = "durationEnabled"
+	paramAudioEnabled    = "audioEnabled"
+)
+
+// optionalParamSwitches ties each switch to the route param it controls.
+var optionalParamSwitches = []struct {
+	control string
+	target  string
+	label   string
+}{
+	{paramDurationEnabled, "duration", "时长"},
+	{paramAudioEnabled, "generateAudio", "音频"},
 }
 
 // prepareModelRequest supplies declared defaults and validates the same schema the
 // UI reads. It runs before any upload or generation request is sent.
 func prepareModelRequest(d Definition, m Model, request generation.Request) (generation.Request, error) {
+	m = d.NormalizeModel(m)
 	route := d.Route(m)
+	caps := capabilityParams(m)
+	disabled := map[string]bool{}
+	for _, item := range optionalParamSwitches {
+		enabled, present := adapterutil.BoolValue(request.Params[item.control])
+		if !present || enabled {
+			continue
+		}
+		// A required param cannot be switched off: silently dropping it would
+		// let the upstream reject the request with a much vaguer message.
+		if requiredParam(m, item.target) {
+			return request, fmt.Errorf("%s是本模型的必填参数，不能关闭", item.label)
+		}
+		disabled[item.target] = true
+	}
+	if caps.Audio != nil && !caps.Audio.Supported {
+		if _, ok := request.Params["generateAudio"]; ok {
+			return request, fmt.Errorf("模型未声明音频开关，不能传音频参数")
+		}
+	}
 	params := map[string]any{}
 	for _, spec := range route.Params {
-		if spec.Default != nil {
-			params[spec.Name] = spec.Default
+		// generateAudio is never defaulted into the request: "not sent" and
+		// "explicitly off" are different upstream states, so the flag only
+		// travels when the user actually toggled it. A required param is never
+		// defaulted either — filling in 5 秒 behind the user's back is exactly
+		// the kind of invented value this contract forbids.
+		if spec.Default == nil || spec.Required || disabled[spec.Name] || spec.Name == "generateAudio" {
+			continue
 		}
+		params[spec.Name] = spec.Default
 	}
 	for name, value := range request.Params {
 		params[name] = value
 	}
+	for _, item := range optionalParamSwitches {
+		delete(params, item.control)
+	}
+	for name := range disabled {
+		delete(params, name)
+	}
+	for _, spec := range route.Params {
+		if !spec.Required {
+			continue
+		}
+		if value, ok := params[spec.Name]; !ok || value == nil || value == "" {
+			return request, fmt.Errorf("请先设置%s，该模型的接口要求必填", spec.Label)
+		}
+	}
 	if len(m.VideoModes) > 0 {
 		mode := adapterutil.ParamString(request.Params, "videoMode")
-		count := len(adapterutil.CompactStrings(request.ReferenceURLs))
+		references, err := generation.NormalizeReferences(request)
+		if err != nil {
+			return request, err
+		}
+		count := 0
+		for _, reference := range references {
+			if reference.Kind == generation.KindImage {
+				count++
+			}
+		}
 		if mode == "" {
 			for _, candidate := range m.VideoModes {
 				info := videoModes[candidate]

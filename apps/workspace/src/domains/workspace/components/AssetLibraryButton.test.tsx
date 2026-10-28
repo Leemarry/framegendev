@@ -555,6 +555,34 @@ describe("AssetLibraryButton", () => {
 		expect(screen.getByRole("combobox", { name: "项目" })).toHaveTextContent("项目:");
 	});
 
+	it("hides text assets by default in the dialog and reveals them from the filter", async () => {
+		vi.mocked(getMediaAssets).mockResolvedValue({
+			assets: [
+				mediaAsset({ filename: "still.png", id: "still" }),
+				mediaAsset({
+					filename: "notes.txt",
+					id: "notes",
+					kind: "text",
+					mimeType: "text/plain",
+				}),
+			],
+		});
+
+		renderAssetLibraryButton("/");
+
+		fireEvent.click(screen.getByRole("button", { name: "打开素材库" }));
+
+		await screen.findByRole("dialog", { name: "全局素材库" });
+		await screen.findByRole("button", { name: "预览 still.png" });
+		expect(screen.queryByRole("button", { name: "预览 notes.txt" })).toBeNull();
+
+		fireEvent.click(screen.getByRole("button", { name: "筛选素材" }));
+		const hideText = screen.getByRole("checkbox", { name: "隐藏文本" });
+		expect(hideText).toBeChecked();
+		fireEvent.click(hideText);
+		expect(await screen.findByRole("button", { name: "预览 notes.txt" })).toBeTruthy();
+	});
+
 	it("renames a media asset from the preview panel", async () => {
 		vi.mocked(getMediaAssets).mockResolvedValue({
 			assets: [mediaAsset({ filename: "old-name.png", id: "media-a" })],

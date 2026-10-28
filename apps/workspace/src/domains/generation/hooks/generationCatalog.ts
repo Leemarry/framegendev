@@ -31,8 +31,20 @@ export const catalogOrFallback = (catalog?: GenerationModelsResponse): Generatio
 export const isConfiguredRoute = (route: GenerationRoute) =>
 	route.status === "available" && route.configured === true;
 
+export const referenceCapabilityOf = (route: GenerationRoute) =>
+	route.referenceCapability ?? (route.supportsReferenceUrls ? "supported" : "unsupported");
+
 export const referenceKindsForRoute = (route: GenerationRoute) => {
 	if (!route.supportsReferenceUrls) return new Set<MediaAsset["kind"]>();
+	if (route.referenceKinds?.length) {
+		const kinds = route.referenceKinds.filter(
+			(kind) => kind === "image" || kind === "video" || kind === "audio",
+		) as MediaAsset["kind"][];
+		return new Set(kinds);
+	}
+	if (route.referenceCapability === "unknown" && route.kind === "video") {
+		return new Set<MediaAsset["kind"]>(["image", "video", "audio"]);
+	}
 	if (route.adapter === "libtv.cli.video" || route.adapter === "pippit.cli.video") {
 		return new Set<MediaAsset["kind"]>(["image", "video", "audio"]);
 	}
@@ -125,6 +137,13 @@ export const routeParamValues = (
 	return result;
 };
 
+/**
+ * 平台开关参数：只控制「这一项要不要发」，不是上游字段。
+ * 它们不在路由声明里，但必须随路由一起保存，否则开关点了不会变。
+ */
+export const platformSwitchParamNames = ["durationEnabled", "audioEnabled"] as const;
+const platformSwitchParamNameSet = new Set<string>(platformSwitchParamNames);
+
 export const declaredRouteParamValues = (
 	params: GenerationParam[],
 	values: Record<string, unknown> | undefined,
@@ -133,7 +152,9 @@ export const declaredRouteParamValues = (
 
 	const declaredNames = new Set(params.map((param) => param.name));
 	const declaredValues = Object.fromEntries(
-		Object.entries(values).filter(([name]) => declaredNames.has(name)),
+		Object.entries(values).filter(
+			([name]) => declaredNames.has(name) || platformSwitchParamNameSet.has(name),
+		),
 	);
 	return routeParamValues(params, declaredValues);
 };
@@ -159,7 +180,9 @@ const normalizeSelectParamValue = (param: GenerationParam, value: unknown) => {
 	const selected = optionComparableString(value);
 	if (!selected) return undefined;
 
-	return param.options?.some((option) => option.value === selected) ? selected : undefined;
+	return param.allowCustom || param.options?.some((option) => option.value === selected)
+		? selected
+		: undefined;
 };
 
 const normalizeNumberParamValue = (param: GenerationParam, value: unknown) => {

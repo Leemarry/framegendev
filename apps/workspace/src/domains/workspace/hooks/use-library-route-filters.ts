@@ -3,6 +3,7 @@ import { useLocation, useNavigate } from "react-router-dom";
 import type { AssetLibrarySort } from "@/domains/workspace/lib/asset-library";
 import {
 	type LibraryRouteFilters,
+	normalizeLibraryRouteFilters,
 	patchLibraryRouteSearch,
 	readLibraryRouteFilters,
 } from "@/domains/workspace/lib/library-route-state";
@@ -48,7 +49,7 @@ export const useLibraryFilters = (
 	const patchFilters = useCallback(
 		(patch: Partial<LibraryRouteFilters>) => {
 			if (!controller) {
-				setLocalFilters((previous) => ({ ...previous, ...patch }));
+				setLocalFilters((previous) => normalizeLibraryRouteFilters({ ...previous, ...patch }));
 				return;
 			}
 

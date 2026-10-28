@@ -48,6 +48,48 @@ const response: GenerationMessageResponse = {
 };
 
 describe("workflow node generation", () => {
+	it("keeps connected video and audio types without changing stored graph data", () => {
+		const generator: WorkflowNode = { ...node, type: "videoGeneration" };
+		const sources: WorkflowNode[] = ["VIDEO", "AUDIO"].map((dataType) => ({
+			id: dataType,
+			type: dataType === "VIDEO" ? "videoNode" : "audioNode",
+			position: { x: 0, y: 0 },
+			data: {
+				label: dataType,
+				handles: getDefaultHandles(dataType === "VIDEO" ? "videoNode" : "audioNode"),
+				outputs: {
+					output: {
+						dataType: dataType as "VIDEO" | "AUDIO",
+						value: dataType === "VIDEO" ? "/clip.mp4" : "/voice.wav",
+					},
+				},
+			},
+		}));
+		const graph = {
+			...emptyWorkflowGraphV4(),
+			nodes: [...sources, generator],
+			edges: sources.map((source) => ({
+				id: source.id,
+				source: source.id,
+				sourceHandle: "output",
+				target: generator.id,
+				targetHandle: "in",
+			})),
+		};
+		const before = JSON.stringify(graph);
+		const request = workflowNodeRequest(
+			graph,
+			generator,
+			{ ...catalog, models: [{ ...catalog.models[0]!, kind: "video" }] },
+			scope,
+		);
+		expect(request.referenceUrls).toEqual(["/clip.mp4", "/voice.wav"]);
+		expect(request.referenceMedia).toEqual([
+			{ kind: "video", role: "reference", url: "/clip.mp4" },
+			{ kind: "audio", role: "reference", url: "/voice.wav" },
+		]);
+		expect(JSON.stringify(graph)).toBe(before);
+	});
 	it("retains declared frame semantics even when the settings popover was never opened", () => {
 		const generator: WorkflowNode = {
 			...node,
@@ -110,10 +152,16 @@ describe("workflow node generation", () => {
 		};
 		const first = workflowNodeRequest(graph, generator, h3Catalog, scope);
 		expect(first.params).toEqual({ videoMode: "endFrameOptional", duration: "4" });
+		expect(first.referenceMedia).toEqual([
+			{ kind: "image", role: "firstFrame", url: "data:image/png;base64,YQ==" },
+		]);
 		generator.data.config!.params!.videoMode = "startFrameOptional";
 		expect(workflowNodeRequest(graph, generator, h3Catalog, scope).params?.videoMode).toBe(
 			"startFrameOptional",
 		);
+		expect(workflowNodeRequest(graph, generator, h3Catalog, scope).referenceMedia).toEqual([
+			{ kind: "image", role: "lastFrame", url: "data:image/png;base64,YQ==" },
+		]);
 		source.data.outputs!.output.dataType = "AUDIO";
 		expect(() => workflowNodeRequest(graph, generator, h3Catalog, scope)).toThrow("只接受图片");
 	});
@@ -298,5 +346,47 @@ describe("workflow node generation", () => {
 				error: "provider unavailable",
 			}),
 		).toMatchObject({ status: "failed", error: "provider unavailable" });
+	});
+
+	/*
+	 * 文本节点是流式的：正文边收边写进 outputs，最后一次响应里 `text` 常常是空的。
+	 * 只认 `result.text` 会把状态判成还在生成，卡片就永远停在「生成中…」。
+	 */
+	it("treats streamed text as the result so the node leaves the generating state", () => {
+		const handles = getDefaultHandles("textNode");
+		const sourceId = handles.find((handle) => handle.type === "source")?.id ?? "output";
+		const textNode: WorkflowNode = {
+			id: "text-1",
+			type: "textNode",
+			position: { x: 0, y: 0 },
+			data: {
+				label: "文本",
+				handles,
+				config: { modelId: "configured-text", prompt: "写一段旁白" },
+				outputs: { [sourceId]: { dataType: "TEXT", value: "流式累积出来的正文" } },
+			},
+		};
+		const graph = { ...emptyWorkflowGraphV4(), nodes: [textNode] };
+
+		const result = workflowNodeResult(graph, textNode, {
+			...response,
+			assets: [],
+			text: "",
+			status: "completed",
+		});
+		expect(result.status).toBe("succeeded");
+		expect(result.outputs?.[sourceId]).toEqual({
+			dataType: "TEXT",
+			value: "流式累积出来的正文",
+		});
+
+		// 真的一点文本都没有时，要如实报失败，同样不能挂在生成中。
+		const emptyTextNode: WorkflowNode = {
+			...textNode,
+			data: { ...textNode.data, outputs: {} },
+		};
+		expect(
+			workflowNodeResult(graph, emptyTextNode, { ...response, assets: [], text: "" }).status,
+		).toBe("failed");
 	});
 });

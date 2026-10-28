@@ -1,0 +1,140 @@
+{
+  "name": "drama-plus",
+  "title": "短剧全流程包（drama-plus）",
+  "version": "1.5.0",
+  "description": "短剧全流程技能包：剧本、三册、视频段、人物与空间连续性、角色音色与声画表演；包含离线校验 CLI。",
+  "license": "MIT",
+  "homepage": "https://github.com/mediago-dev/mediago-drama",
+  "requires": {
+    "runtimes": [
+      "claude-code",
+      "codex",
+      "mediago-drama"
+    ],
+    "bins": [
+      "node"
+    ]
+  },
+  "entrypoints": {
+    "cli": "bin/drama-check.mjs"
+  },
+  "skills": [
+    {
+      "name": "drama-pipeline",
+      "title": "全流程编排（三种入口）",
+      "group": "编排",
+      "description": "用户要求制作一部剧、从剧本整理三册和分镜、处理缺图卡点或按引用依赖自动制作时使用。",
+      "gates": []
+    },
+    {
+      "name": "drama-bootstrap",
+      "title": "立项（只有想法时）",
+      "group": "写作",
+      "description": "用户只有一个想法、说不清要写什么时使用：一次问齐 13 个立项问题，产出立项书 + 角色/场景/道具清单，再进分集",
+      "gates": []
+    },
+    {
+      "name": "drama-novel-adapter",
+      "title": "小说改编（先问版权）",
+      "group": "写作",
+      "description": "用户给了一本小说时使用：先确认版权归属，再分批拆解（每 20 章一批）成事件/人物/钩子三栏，最后转成剧本；授权作品不许大改剧情",
+      "gates": []
+    },
+    {
+      "name": "drama-script-doctor",
+      "title": "已有剧本评估（不改原稿）",
+      "group": "写作",
+      "description": "用户项目里已经有剧本时使用：先判断能不能做、能不能爆，给出评估报告；用户同意改哪就只改哪，没同意的字一个字不动",
+      "gates": []
+    },
+    {
+      "name": "drama-season-architect",
+      "title": "全季结构",
+      "group": "写作",
+      "description": "排整季骨架，或用户说「排个季／60集大纲／怕写到后面塌／反派怎么升级／第二季怎么留」时使用：四层反派升级、伏笔账、分集地图九列、集间状态交接",
+      "gates": []
+    },
+    {
+      "name": "drama-hook-doctor",
+      "title": "钩子诊断",
+      "group": "写作",
+      "description": "诊断结尾钩子，或用户说「结尾不抓人／太平了／钩子不行／卡点不行／没人想看下一集」时使用：八类钩子判定、强度三问、叠加与去重，给出可执行改法而不是评价",
+      "gates": []
+    },
+    {
+      "name": "drama-entity-extract",
+      "title": "抽三册（角色/场景/道具）",
+      "group": "写作",
+      "description": "从剧本抽取角色、场景、道具三册时使用：三类分开抽、每个实体写存在理由与外形锚点、抽完先报数，缺一类就停下报错不许凑",
+      "gates": []
+    },
+    {
+      "name": "drama-character-prompt",
+      "title": "角色出图提示词（大头+三视图）",
+      "group": "出图",
+      "description": "写角色文档，或用户说「给角色出图／出定妆照／三视图／怎么画才像同一个人」时使用：大头定妆照 1 个 + 无头身体视图 3 个 + 细节条，一张图只允许一个头",
+      "gates": []
+    },
+    {
+      "name": "drama-scene-prompt",
+      "title": "场景出图提示词（场景家族+空景可抠）",
+      "group": "出图",
+      "description": "写场景文档，或用户说「场景图／空镜／这个景怎么出图／怎么抠图／同一场景不同集怎么保持一致」时使用：先建场景家族与空间关系，再出空景、无人物、无文字、留抠图边，锁全剧色卡，一张图只承担一个资产职责",
+      "gates": []
+    },
+    {
+      "name": "drama-prop-prompt",
+      "title": "道具出图提示词（多角度+尺度参照）",
+      "group": "出图",
+      "description": "写道具文档，或用户说「道具出图／画个道具／这东西得画几张」时使用：四角度或正背两面、带尺度参照、无人物无文字，保证关键道具跨镜一致",
+      "gates": []
+    },
+    {
+      "name": "drama-storyboard-shot",
+      "title": "分镜与空间连续性",
+      "group": "分镜",
+      "description": "编辑 storyboard、设计视频段、过肩或正反打，或修复人物复制、站位跳变、机位混乱、时长不一致时使用；不改剧本事实，不自行提交视频",
+      "gates": []
+    },
+    {
+      "name": "drama-emotion-performance",
+      "title": "表演与微表情（声画协同）",
+      "group": "分镜",
+      "description": "写分镜的动作字段，或给角色写表演提示词时使用：先定目标与阻碍，再把「她很委屈」翻成视线／呼吸／手／姿态／四区肌肉的可见动作，按景别设计强度与声画时序，修复模板化反应、口型冲突和切镜情绪归零",
+      "gates": []
+    },
+    {
+      "name": "drama-voice-director",
+      "gates": [],
+      "title": "声音导演与角色音色",
+      "description": "需要跨集保持角色音色、为角色选声、设计配音与口型、修复串音换声或校验对白时长时使用；不凭文字声线或文件名宣称声音已锁定",
+      "group": "声音"
+    },
+    {
+      "name": "drama-screenplay-writer",
+      "title": "剧本写作（Plus 格式契约）",
+      "group": "写作",
+      "description": "在 Plus 流程中创建或编辑 screenplay 类型文档、将已确认剧情或小说章节整理成单集剧本时使用。",
+      "gates": []
+    }
+  ],
+  "runtime": {
+    "priority": 200,
+    "overrides": {
+      "document-automation": "drama-pipeline",
+      "storyboard-writer": "drama-storyboard-shot",
+      "screenplay-writer": "drama-screenplay-writer",
+      "character-writer": "drama-character-prompt",
+      "scene-writer": "drama-scene-prompt",
+      "character-image": "drama-character-prompt",
+      "scene-image": "drama-scene-prompt",
+      "prop-image": "drama-prop-prompt",
+      "prop-writer": "drama-prop-prompt"
+    },
+    "dependsOn": [
+      "builtin/auto-mention-resolver",
+      "builtin/image-generation",
+      "builtin/video-generation"
+    ]
+  }
+}

@@ -1,0 +1,42 @@
+{
+  "target": "entities",
+  "version": 1,
+  "params": {
+    "minCharacterAnchors": 2,
+    "minSceneAnchors": 3
+  },
+  "gates": [
+    {
+      "id": "category-count",
+      "label": "角色／场景／道具三类都有产出，任一为 0 必须报错",
+      "severity": "error",
+      "check": "categoryCount"
+    },
+    {
+      "id": "character-anchors",
+      "label": "每个角色至少 2 条视觉锚",
+      "severity": "error",
+      "check": "characterAnchors",
+      "params": { "min": 2 }
+    },
+    {
+      "id": "scene-anchors",
+      "label": "每个场景至少 3 条固定锚点",
+      "severity": "error",
+      "check": "sceneAnchors",
+      "params": { "min": 3 }
+    },
+    {
+      "id": "prop-binding",
+      "label": "每个道具都有戏剧功能与尺度参照",
+      "severity": "error",
+      "check": "propBinding"
+    },
+    {
+      "id": "name-clean",
+      "label": "实体名不含括号补充说明",
+      "severity": "warning",
+      "check": "nameClean"
+    }
+  ]
+}

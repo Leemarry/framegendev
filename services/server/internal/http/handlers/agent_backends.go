@@ -1,13 +1,19 @@
 package handlers
 
 import (
+	stdcontext "context"
 	"errors"
 	"net/http"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	httpresponse "github.com/mediago-dev/mediago-drama/services/server/internal/http/response"
 	serviceagent "github.com/mediago-dev/mediago-drama/services/server/internal/service/agent"
 )
+
+// agentBackendHealthTimeout bounds the self-check: it spawns the harness once
+// to read its composed profile, which takes a couple of seconds at most.
+const agentBackendHealthTimeout = 20 * time.Second
 
 // AgentBackends handles configured ACP backend routes.
 type AgentBackends struct {
@@ -34,6 +40,25 @@ type AgentBackendSelection struct {
 // @Router /api/v1/agent/backends [get]
 func (handler AgentBackends) HandleListBackends(context *gin.Context) {
 	httpresponse.OK(context, handler.store.ListBackends())
+}
+
+// HandleBackendHealth godoc
+// @Summary Agent 后端自检
+// @Description 检查本地 Agent 后端能否正常使用：启动器、profile 配置、凭据来源、可选模型。
+// @Tags Agent
+// @Produce json
+// @Param id path string true "Backend id"
+// @Success 200 {object} SwaggerEnvelope
+// @Failure 503 {object} SwaggerEnvelope
+// @Router /api/v1/agent/backends/{id}/health [get]
+func (handler AgentBackends) HandleBackendHealth(context *gin.Context) {
+	if handler.store == nil {
+		httpresponse.Error(context, http.StatusServiceUnavailable, "agent backend service is unavailable")
+		return
+	}
+	ctx, cancel := stdcontext.WithTimeout(context.Request.Context(), agentBackendHealthTimeout)
+	defer cancel()
+	httpresponse.OK(context, handler.store.Health(ctx, context.Param("id")))
 }
 
 // HandleSelectBackend godoc

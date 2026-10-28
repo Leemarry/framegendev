@@ -25,6 +25,7 @@ func promptBuildOptionsWithMaxSectionChars(_ agentRunRequest, maxSectionChars in
 	for _, skill := range skills {
 		descriptors = append(descriptors, serviceprompt.SkillDescriptor{
 			Name:        skill.Name,
+			Revision:    skill.Revision,
 			Description: skill.Description,
 		})
 	}

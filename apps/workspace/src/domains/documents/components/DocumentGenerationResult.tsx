@@ -102,7 +102,7 @@ export const DocumentGenerationResult = ({
 	};
 	return (
 		<article
-			data-generation-result={src ? resource.blockId : undefined}
+			data-generation-result={resource.blockId}
 			className={cn("document-result-card", "border-border", checked && "ring-1 ring-primary/10")}
 		>
 			<div className="document-result-media">

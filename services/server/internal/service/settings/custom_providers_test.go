@@ -157,11 +157,63 @@ func TestCustomProviderTestInvalidationAndDiscovery(t *testing.T) {
 	}
 	d.Enabled = false
 	item, err = service.SaveCustomProvider(ctx, d.ID, CustomProviderMutation{Definition: d, Revision: item.Revision})
-	if err != nil || len(item.Tests) != 0 {
+	if err != nil || len(item.Tests) != 1 || item.Tests[0].Revision == item.Revision {
 		t.Fatal(item, err)
 	}
 	if _, _, _, err := service.ResolveCustomRoute(ctx, d.RouteID(d.Models[0])); err == nil {
 		t.Fatal("disabled provider resolved")
+	}
+}
+
+func TestResolveMigratedCustomRouteMatchesRecreatedProviderByHost(t *testing.T) {
+	service := customSettings(t, filepath.Join(t.TempDir(), "settings.db"))
+	legacy := custom.Definition{
+		SchemaVersion: 1,
+		ID:            "yf-token6688-com",
+		Name:          "Legacy relay",
+		BaseURL:       "https://yf.token6688.com/v1",
+		Enabled:       true,
+		Models: []custom.Model{{
+			ID:         "seedance-2-0-promo",
+			Name:       "Seedance 2.0 Promo",
+			Kind:       generation.KindVideo,
+			Protocol:   custom.Videos,
+			Generation: true,
+			PollPath:   "/videos/{id}",
+		}},
+	}
+	current := legacy
+	current.ID = "token6688"
+	current.Name = "Current relay"
+	key := "current-key"
+	if _, err := service.SaveCustomProvider(context.Background(), "", CustomProviderMutation{Definition: current, APIKey: &key}); err != nil {
+		t.Fatal(err)
+	}
+
+	definition, model, gotKey, err := service.ResolveMigratedCustomRoute(context.Background(), legacy.RouteID(legacy.Models[0]), legacy.Models[0].ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if definition.ID != current.ID || model.ID != current.Models[0].ID || gotKey != key {
+		t.Fatalf("migrated route = %q/%q/%q, want %q/%q/%q", definition.ID, model.ID, gotKey, current.ID, current.Models[0].ID, key)
+	}
+}
+
+func TestDeleteCustomProviderBlocksActiveGenerationTasks(t *testing.T) {
+	service := customSettings(t, filepath.Join(t.TempDir(), "settings.db"))
+	key := "private-key"
+	created, err := service.SaveCustomProvider(context.Background(), "", CustomProviderMutation{Definition: customDefinition(), APIKey: &key})
+	if err != nil {
+		t.Fatal(err)
+	}
+	service.SetCustomProviderTaskUsageChecker(func(context.Context, string) (int, error) { return 1, nil })
+	if err := service.DeleteCustomProvider(context.Background(), created.Definition.ID, created.Revision); !errors.Is(err, ErrCustomProviderInUse) {
+		t.Fatalf("delete with active task error = %v, want ErrCustomProviderInUse", err)
+	}
+
+	service.SetCustomProviderTaskUsageChecker(func(context.Context, string) (int, error) { return 0, nil })
+	if err := service.DeleteCustomProvider(context.Background(), created.Definition.ID, created.Revision); err != nil {
+		t.Fatal(err)
 	}
 }
 

@@ -196,7 +196,7 @@ func NewHandlerWithConfig(staticFS fs.FS, config Config) http.Handler {
 	promptPackHandler := httphandlers.NewPromptPacks(api.promptPack)
 	promptTemplateHandler := httphandlers.NewPromptTemplates(api.promptTemplates)
 	promptLibraryHandler := httphandlers.NewPromptLibrary(api.promptLibrary)
-	skillHandler := httphandlers.NewSkillsWithPacks(api.skillRegistry, api.promptPack)
+	skillHandler := httphandlers.NewSkills(api.skillRegistry)
 	codexSkillHandler := httphandlers.NewCodexSkills(api.codexSkills)
 	approvalHandler := httphandlers.NewDocumentToolApprovals(api.workspaceState, repository.IsRecordNotFound)
 	selectionHandler := httphandlers.NewAgentSelections(api.selection, repository.IsRecordNotFound)

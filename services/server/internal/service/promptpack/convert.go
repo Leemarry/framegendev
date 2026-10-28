@@ -13,6 +13,7 @@ import (
 func packFromModel(model domain.PackModel) Pack {
 	return Pack{
 		ID:          model.ID,
+		Runtime:     runtimePolicyFromJSON(model.RuntimePolicy),
 		Name:        model.Name,
 		Version:     model.Version,
 		ReleaseID:   model.ReleaseID,

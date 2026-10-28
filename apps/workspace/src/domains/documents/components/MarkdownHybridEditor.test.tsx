@@ -34,6 +34,23 @@ describe("MarkdownHybridEditor", () => {
 		expect(onChange).not.toHaveBeenCalled();
 	});
 
+	it("opens the material library dialog from the image toolbar button", async () => {
+		render(
+			<MarkdownHybridEditor
+				documentId="image-picker"
+				value={"## 角色\n\n正文"}
+				onChange={vi.fn()}
+			/>,
+		);
+		await waitFor(() =>
+			expect(screen.getByLabelText("Markdown 编辑器")).toHaveAttribute("contenteditable", "true"),
+		);
+
+		fireEvent.click(screen.getByRole("button", { name: "图片" }));
+
+		expect(await screen.findByRole("dialog", { name: "从素材库中选择" })).toBeTruthy();
+	});
+
 	it("opens only image generation with the selected section and leaves the document untouched", async () => {
 		const onChange = vi.fn();
 		const onGenerateSectionImage = vi.fn();

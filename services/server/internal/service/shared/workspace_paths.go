@@ -59,7 +59,15 @@ type ProjectManifestFile struct {
 	Name          string                      `json:"name"`
 	Description   string                      `json:"description"`
 	Overview      ProjectManifestOverviewFile `json:"overview"`
+	Cover         *ProjectManifestCoverFile   `json:"cover,omitempty"`
 	CreatedAt     string                      `json:"createdAt"`
+}
+
+// ProjectManifestCoverFile is the project cover stored in project.media.json.
+type ProjectManifestCoverFile struct {
+	AssetID      string `json:"assetId,omitempty"`
+	URL          string `json:"url,omitempty"`
+	RelativePath string `json:"relativePath,omitempty"`
 }
 
 // ProjectManifestOverviewFile is the overview config stored in project.media.json.
@@ -137,8 +145,27 @@ func NormalizeProjectManifestFile(project mediamcp.Project, current ProjectManif
 		Overview: ProjectManifestOverviewFile{
 			CategoryDefaults: normalizeProjectManifestCategoryDefaults(current.Overview.CategoryDefaults),
 		},
+		// Cover is project metadata this function does not own; carry it through
+		// unchanged so normalizing never discards a user's cover.
+		Cover:     normalizeProjectManifestCover(current.Cover),
 		CreatedAt: createdAt,
 	}
+}
+
+// normalizeProjectManifestCover trims a stored cover and returns nil when empty.
+func normalizeProjectManifestCover(cover *ProjectManifestCoverFile) *ProjectManifestCoverFile {
+	if cover == nil {
+		return nil
+	}
+	normalized := ProjectManifestCoverFile{
+		AssetID:      strings.TrimSpace(cover.AssetID),
+		URL:          strings.TrimSpace(cover.URL),
+		RelativePath: strings.TrimSpace(cover.RelativePath),
+	}
+	if normalized.AssetID == "" && normalized.URL == "" && normalized.RelativePath == "" {
+		return nil
+	}
+	return &normalized
 }
 
 func normalizeProjectManifestCategoryDefaults(defaults map[string]string) map[string]string {

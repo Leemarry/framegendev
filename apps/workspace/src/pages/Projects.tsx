@@ -2,6 +2,8 @@ import {
 	Archive,
 	Download,
 	FolderOpen,
+	ImageIcon,
+	ImageOff,
 	Loader2,
 	MoreVertical,
 	Pencil,
@@ -27,12 +29,18 @@ import {
 	deleteProject,
 	getProjects,
 	permanentlyDeleteProject,
+	type ProjectCover,
 	type ProjectStatusFilter,
+	projectCoverFromAsset,
 	projectsKeyForStatus,
 	restoreProject,
 	updateProject,
+	updateProjectConfig,
 	type WorkspaceProject,
 } from "@/domains/projects/api/projects";
+import { MaterialLibraryImportDialog } from "@/domains/generation/components/MaterialLibraryImportDialog";
+import { getMediaAssets, uploadMediaAsset } from "@/domains/workspace/api/media";
+import { apiResourceURL } from "@/shared/lib/api-base";
 import { openProjectRenameDialog } from "@/domains/projects/components/ProjectRenameDialog";
 import { useProjectStore } from "@/domains/projects/stores";
 import { agentProjectPath, agentProjectRouteState } from "@/domains/workspace/lib/workbench-route";
@@ -63,7 +71,7 @@ import {
 import { isDesktopRuntime } from "@/shared/desktop/runtime";
 
 type ProjectManagementTab = Exclude<ProjectStatusFilter, "all">;
-type ProjectAction = "archive" | "trash" | "restore" | "permanent" | "rename" | "window";
+type ProjectAction = "archive" | "cover" | "trash" | "restore" | "permanent" | "rename" | "window";
 
 const projectTabs: Array<{ label: string; status: ProjectManagementTab }> = [
 	{ label: "项目", status: "active" },
@@ -115,6 +123,9 @@ export const Projects: React.FC = () => {
 	const [isCreating, setIsCreating] = useState(false);
 	const [isOpeningDirectory, setIsOpeningDirectory] = useState(false);
 	const [isExporting, setIsExporting] = useState<string | null>(null);
+	// 正在为哪个项目选封面；null 表示关闭。项目对象一并留存，弹窗才知道 projectId。
+	const [coverTarget, setCoverTarget] = useState<WorkspaceProject | null>(null);
+	const [isSavingCover, setIsSavingCover] = useState(false);
 	const swrKey = projectsKeyForStatus(activeTab);
 	const {
 		data,
@@ -125,6 +136,11 @@ export const Projects: React.FC = () => {
 	const projects = useMemo(
 		() => [...(data?.projects ?? [])].sort(compareProjectsByUpdatedAtDesc),
 		[data?.projects],
+	);
+	// 只在封面弹窗打开时为该项目拉一次图片素材，和编辑器图片弹窗同一套取数方式。
+	const { data: coverCandidates, mutate: revalidateCoverCandidates } = useSWR(
+		coverTarget ? ["project-cover-assets", coverTarget.id] : null,
+		() => getMediaAssets({ kind: "image", projectId: coverTarget?.id }),
 	);
 	const meta = tabMeta[activeTab];
 
@@ -315,6 +331,38 @@ export const Projects: React.FC = () => {
 		})();
 	};
 
+	const saveProjectCover = async (project: WorkspaceProject, cover?: ProjectCover) => {
+		if (action) return false;
+
+		setAction({ kind: "cover", projectId: project.id });
+		try {
+			// 传空字段对象表示清除封面，服务端按同一规则判定。
+			await updateProjectConfig(project.id, {
+				cover: cover ?? { assetId: "", url: "", relativePath: "" },
+			});
+			await refreshProjectLists();
+			toast.success(cover ? "项目封面已更新" : "项目封面已移除", { description: project.name });
+			return true;
+		} catch (err) {
+			toast.error("设置项目封面失败", {
+				description: projectManagementErrorMessage(err, "请重试。"),
+			});
+			return false;
+		} finally {
+			setAction(null);
+		}
+	};
+
+	const confirmRemoveProjectCover = (project: WorkspaceProject) => {
+		void confirmDialog({
+			title: "移除项目封面？",
+			description: "只清除封面设置，项目文件和素材库中的图片都不会被删除。",
+			confirmLabel: "移除封面",
+			confirmIcon: <ImageOff />,
+			onConfirm: () => saveProjectCover(project),
+		});
+	};
+
 	const deleteCurrentProject = async (project: WorkspaceProject) => {
 		if (action) return false;
 
@@ -472,7 +520,7 @@ export const Projects: React.FC = () => {
 				) : null}
 				{projects.length > 0 || (!isLoading && !error && activeTab === "active") ? (
 					<div
-						className="mx-auto grid w-full max-w-7xl grid-cols-[repeat(auto-fill,minmax(min(100%,10.5rem),11.5rem))] justify-start gap-x-4 gap-y-6"
+						className="mx-auto grid w-full max-w-7xl grid-cols-[repeat(auto-fill,minmax(min(100%,12.5rem),14rem))] justify-start gap-x-4 gap-y-6"
 						data-testid="project-management-grid"
 					>
 						{activeTab === "active" ? (
@@ -515,13 +563,114 @@ export const Projects: React.FC = () => {
 								onExport={() => void exportProject(project)}
 								onRename={() => renameCurrentProject(project)}
 								onRestore={() => void restoreCurrentProject(project)}
+								onSetCover={() => setCoverTarget(project)}
+								onRemoveCover={() => confirmRemoveProjectCover(project)}
 								onRequestPermanentDelete={() => confirmPermanentlyDeleteProject(project)}
 							/>
 						))}
 					</div>
 				) : null}
 			</div>
+			<MaterialLibraryImportDialog
+				open={Boolean(coverTarget)}
+				assetKind="image"
+				confirming={isSavingCover}
+				confirmLabel="设为项目封面"
+				description="从项目素材库选择一张图片，或上传本地图片作为封面。"
+				mediaAssets={coverCandidates?.assets ?? []}
+				projectId={coverTarget?.id ?? undefined}
+				selectionMode="single"
+				selectedAssetIds={coverTarget?.cover?.assetId ? [coverTarget.cover.assetId] : []}
+				onOpenChange={(open) => {
+					if (!open) setCoverTarget(null);
+				}}
+				onRefreshAssets={() => void revalidateCoverCandidates()}
+				onUploadAsset={(file, folderId) => uploadMediaAsset(file, coverTarget?.id ?? "", folderId)}
+				onConfirmSelection={async (assets) => {
+					const target = coverTarget;
+					const asset = assets[0];
+					if (!target || !asset) return;
+					setIsSavingCover(true);
+					const saved = await saveProjectCover(target, projectCoverFromAsset(asset));
+					setIsSavingCover(false);
+					if (saved) setCoverTarget(null);
+				}}
+			/>
 		</div>
+	);
+};
+
+interface ProjectMenuAction {
+	destructive?: boolean;
+	disabled?: boolean;
+	icon: LucideIcon;
+	label: string;
+	run: () => void;
+}
+
+/**
+ * 项目菜单的唯一渲染入口：下拉菜单和右键菜单共用。
+ *
+ * 尺寸只在这里定义。卡片上的动作菜单贴着卡片弹出，需要比通用下拉菜单更紧凑，
+ * 所以覆盖掉原子组件的默认间距、字号和图标尺寸；`cn` 走 tailwind-merge，
+ * 后传的类会正确覆盖原子组件里的同名工具类。
+ */
+const PROJECT_MENU_CONTENT_CLASS = "min-w-0 p-0.5";
+const PROJECT_MENU_ITEM_CLASS = "gap-1.5 px-1.5 py-1 text-[11px] leading-4";
+const PROJECT_MENU_ICON_CLASS = "size-3.5";
+
+const ProjectMenuActions: React.FC<{
+	actions: ProjectMenuAction[];
+	disabled: boolean;
+	ItemComponent: React.ComponentType<{
+		children?: React.ReactNode;
+		className?: string;
+		disabled?: boolean;
+		onSelect?: (event: Event) => void;
+	}>;
+}> = ({ actions, disabled, ItemComponent }) => (
+	<>
+		{actions.map(({ label, icon: Icon, run, destructive, disabled: actionDisabled }) => (
+			<ItemComponent
+				key={label}
+				disabled={disabled || actionDisabled}
+				onSelect={run}
+				className={cn(PROJECT_MENU_ITEM_CLASS, destructive && "text-destructive")}
+			>
+				<Icon className={PROJECT_MENU_ICON_CLASS} />
+				<span>{label}</span>
+			</ItemComponent>
+		))}
+	</>
+);
+
+/**
+ * 画布区背景：有封面时铺封面图，并用渐变过渡到界面背景保证名称和时间可读；
+ * 没有封面时保持原来的占位底色。
+ */
+const ProjectCardBackdrop: React.FC<{ cover?: ProjectCover }> = ({ cover }) => {
+	const coverURL = cover?.url ? apiResourceURL(cover.url) : "";
+	if (!coverURL) {
+		return (
+			<span
+				aria-hidden="true"
+				className="pointer-events-none absolute inset-0 bg-surface-interactive"
+			/>
+		);
+	}
+	return (
+		<>
+			<img
+				alt=""
+				aria-hidden="true"
+				className="pointer-events-none absolute inset-0 size-full object-cover"
+				src={coverURL}
+			/>
+			<span
+				aria-hidden="true"
+				className="pointer-events-none absolute inset-0 bg-gradient-to-t from-background via-background/50 to-transparent"
+			/>
+		</>
 	);
 };
 
@@ -536,6 +685,8 @@ const ProjectManagementRow: React.FC<{
 	onRequestDelete: () => void;
 	onRequestPermanentDelete: () => void;
 	onRestore: () => void;
+	onRemoveCover: () => void;
+	onSetCover: () => void;
 	project: WorkspaceProject;
 }> = ({
 	action,
@@ -548,6 +699,8 @@ const ProjectManagementRow: React.FC<{
 	onRequestDelete,
 	onRequestPermanentDelete,
 	onRestore,
+	onRemoveCover,
+	onSetCover,
 	project,
 }) => {
 	const hasAction = Boolean(action);
@@ -556,7 +709,7 @@ const ProjectManagementRow: React.FC<{
 	const timestamp =
 		projectLifecycleTimestamp(project, activeTab)?.value ??
 		formatProjectTimestamp(project.updatedAt || project.createdAt);
-	const menuActions = canOpen
+	const menuActions: ProjectMenuAction[] = canOpen
 		? [
 				{ label: "打开", icon: FolderOpen, run: () => onOpen(project) },
 				{
@@ -565,6 +718,8 @@ const ProjectManagementRow: React.FC<{
 					run: onOpenWindow,
 					disabled: !isDesktopRuntime(),
 				},
+				{ label: "设置项目封面", icon: ImageIcon, run: onSetCover },
+				...(project.cover ? [{ label: "移除项目封面", icon: ImageOff, run: onRemoveCover }] : []),
 				{ label: "重命名", icon: Pencil, run: onRename },
 				{ label: "导出项目", icon: Download, run: onExport },
 				{ label: "归档", icon: Archive, run: onArchive },
@@ -592,10 +747,7 @@ const ProjectManagementRow: React.FC<{
 								disabled={hasAction}
 								onClick={() => onOpen(project)}
 							>
-								<span
-									aria-hidden="true"
-									className="pointer-events-none absolute inset-0 bg-surface-interactive"
-								/>
+								<ProjectCardBackdrop cover={project.cover} />
 								<span className="pointer-events-none absolute bottom-3 left-5 right-3 z-[3]">
 									<strong
 										className="line-clamp-2 min-w-0 text-sm font-semibold leading-5"
@@ -610,10 +762,7 @@ const ProjectManagementRow: React.FC<{
 							</button>
 						) : (
 							<>
-								<span
-									aria-hidden="true"
-									className="pointer-events-none absolute inset-0 bg-surface-interactive"
-								/>
+								<ProjectCardBackdrop cover={project.cover} />
 								<div className="absolute bottom-3 left-5 right-3 z-[3]">
 									<strong
 										className="line-clamp-2 min-w-0 text-sm font-semibold leading-5"
@@ -665,35 +814,23 @@ const ProjectManagementRow: React.FC<{
 									)}
 								</button>
 							</DropdownMenuTrigger>
-							<DropdownMenuContent align="end">
-								{menuActions.map(({ label, icon: Icon, run, destructive, disabled }) => (
-									<DropdownMenuItem
-										key={label}
-										disabled={hasAction || disabled}
-										onSelect={run}
-										className={destructive ? "text-destructive" : undefined}
-									>
-										<Icon />
-										<span>{label}</span>
-									</DropdownMenuItem>
-								))}
+							<DropdownMenuContent align="end" className={PROJECT_MENU_CONTENT_CLASS}>
+								<ProjectMenuActions
+									actions={menuActions}
+									disabled={hasAction}
+									ItemComponent={DropdownMenuItem}
+								/>
 							</DropdownMenuContent>
 						</DropdownMenu>
 					</article>
 				</div>
 			</ContextMenuTrigger>
-			<ContextMenuContent>
-				{menuActions.map(({ label, icon: Icon, run, destructive, disabled }) => (
-					<ContextMenuItem
-						key={label}
-						disabled={hasAction || disabled}
-						onSelect={run}
-						className={destructive ? "text-destructive" : undefined}
-					>
-						<Icon className="size-4" />
-						<span>{label}</span>
-					</ContextMenuItem>
-				))}
+			<ContextMenuContent className={PROJECT_MENU_CONTENT_CLASS}>
+				<ProjectMenuActions
+					actions={menuActions}
+					disabled={hasAction}
+					ItemComponent={ContextMenuItem}
+				/>
 			</ContextMenuContent>
 		</ContextMenu>
 	);

@@ -27,7 +27,7 @@ type GenerationMessageInput struct {
 	ReferenceAssetIDs       []string                           `json:"referenceAssetIds,omitempty" jsonschema:"参考媒体资产 ID。"`
 	ReferenceBindings       []GenerationReferenceBinding       `json:"referenceBindings,omitempty" jsonschema:"文档 mention 到参考资源的绑定。"`
 	Params                  map[string]any                     `json:"params,omitempty" jsonschema:"模型参数。"`
-	PromptOptimization      *GenerationPromptOptimizationInput `json:"promptOptimization,omitempty" jsonschema:"提示词优化配置；传入时先用文本模型优化提示词再生成（对应工作台的优化提示词开关），输出含 optimizedPrompt。"`
+	PromptOptimization      *GenerationPromptOptimizationInput `json:"promptOptimization,omitempty" jsonschema:"提示词优化配置；传入时先用文本模型优化提示词再生成，输出含 optimizedPrompt。这里不是开关对象：不要传 enabled、label 或开关布尔值；用户没开优化时整段省略；开启时按 OBJECT_SHAPE 填写，多余字段会被 JSON Schema 拒绝。"`
 }
 
 // GenerationPromptSupplementInput is one prompt-pack snapshot appended by the server.

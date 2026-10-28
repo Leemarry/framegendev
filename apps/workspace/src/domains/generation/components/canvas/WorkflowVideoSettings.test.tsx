@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { WorkflowVideoSettings } from "./WorkflowVideoSettings";
 import type { WorkflowNode } from "../../lib/workflow-schema-v4";
@@ -41,14 +41,11 @@ const renderSettings = (
 };
 
 describe("WorkflowVideoSettings", () => {
-	it("offers only the declared modes and omits general reference modes", () => {
+	it("leaves the mode selector to the shared video settings panel", () => {
 		renderSettings({});
 
-		expect(screen.getByLabelText("视频生成模式")).toBeInTheDocument();
-		expect(screen.queryByRole("option", { name: "单图参考" })).toBeNull();
-		expect(screen.getByRole("option", { name: "首尾帧必填" })).toBeInTheDocument();
-		expect(screen.getByRole("option", { name: "尾帧可选" })).toBeInTheDocument();
-		expect(screen.getByRole("option", { name: "首帧可选" })).toBeInTheDocument();
+		expect(screen.queryByLabelText("视频生成模式")).toBeNull();
+		expect(screen.queryByRole("option")).toBeNull();
 	});
 
 	it("hides the mode selector until a route is selected", () => {
@@ -57,36 +54,12 @@ describe("WorkflowVideoSettings", () => {
 		expect(screen.queryByLabelText("视频生成模式")).toBeNull();
 	});
 
-	it("writes the selected mode back to config", () => {
-		const { onChange } = renderSettings({});
-
-		fireEvent.change(screen.getByLabelText("视频生成模式"), {
-			target: { value: "startEndRequired" },
-		});
-		expect(onChange).toHaveBeenCalledWith({
-			params: expect.objectContaining({ videoMode: "startEndRequired" }),
-		});
-	});
-
-	it("toggles audio generation when the model declares it", () => {
-		const { onChange } = renderSettings({});
-
-		fireEvent.click(screen.getByLabelText("生成音频"));
-		expect(onChange).toHaveBeenCalledWith({ params: { generateAudio: true } });
-	});
-
-	it("omits the audio toggle when the model does not declare it", () => {
-		render(
-			<WorkflowVideoSettings
-				config={{}}
-				route={{ params: [] }}
-				imageCount={0}
-				onChange={vi.fn()}
-			/>,
+	it("does not duplicate an already selected frame mode", () => {
+		const { onChange } = renderSettings(
+			{ params: { videoMode: "startEndRequired" } },
+			{ imageCount: 2 },
 		);
-
-		expect(screen.queryByLabelText("生成音频")).toBeNull();
-		expect(screen.queryByLabelText("视频生成模式")).toBeNull();
+		expect(onChange).not.toHaveBeenCalled();
 	});
 
 	it("uses the first-frame mode when one image is connected", () => {

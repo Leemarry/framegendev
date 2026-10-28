@@ -23,6 +23,9 @@ type fakeServer struct {
 	// failOnce makes the first batch containing this section fail.
 	failOnce map[string]bool
 	failures map[string]bool
+	// wholeStateWrites counts calls to the whole-workspace PUT endpoint, which
+	// the chain must never use.
+	wholeStateWrites int
 }
 
 type recordedBatch struct {
@@ -41,19 +44,57 @@ func newFakeServer() *fakeServer {
 
 func (fake *fakeServer) handler(t testing.TB) http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("PUT /api/v1/projects/{projectID}/workspace/state", func(writer http.ResponseWriter, request *http.Request) {
-		var payload workspaceStateRequest
+	// The chain must write one document at a time. A whole-workspace PUT would
+	// delete every document missing from the payload, so it is recorded as a
+	// violation and asserted to stay at zero.
+	mux.HandleFunc("PUT /api/v1/projects/{projectID}/workspace/state", func(writer http.ResponseWriter, _ *http.Request) {
+		fake.mu.Lock()
+		fake.wholeStateWrites++
+		fake.mu.Unlock()
+		writer.WriteHeader(http.StatusOK)
+		_, _ = writer.Write([]byte(`{"documents":[]}`))
+	})
+	mux.HandleFunc("PATCH /api/v1/projects/{projectID}/workspace/documents/{documentID}", func(writer http.ResponseWriter, request *http.Request) {
+		var payload workspaceDocument
 		if err := json.NewDecoder(request.Body).Decode(&payload); err != nil {
 			http.Error(writer, err.Error(), http.StatusBadRequest)
 			return
 		}
+		documentID := request.PathValue("documentID")
 		fake.mu.Lock()
-		for _, document := range payload.Documents {
-			fake.documents[document.ID] = document
+		if _, exists := fake.documents[documentID]; !exists {
+			fake.mu.Unlock()
+			http.Error(writer, `{"message":"document not found"}`, http.StatusNotFound)
+			return
 		}
+		payload.ID = documentID
+		fake.documents[documentID] = payload
 		fake.mu.Unlock()
 		writer.WriteHeader(http.StatusOK)
-		_, _ = writer.Write([]byte(`{"documents":[]}`))
+		_, _ = writer.Write([]byte(`{}`))
+	})
+	mux.HandleFunc("POST /api/v1/projects/{projectID}/workspace/documents", func(writer http.ResponseWriter, request *http.Request) {
+		var payload workspaceDocument
+		if err := json.NewDecoder(request.Body).Decode(&payload); err != nil {
+			http.Error(writer, err.Error(), http.StatusBadRequest)
+			return
+		}
+		if payload.ID == "" {
+			http.Error(writer, "document id is required", http.StatusBadRequest)
+			return
+		}
+		fake.mu.Lock()
+		_, exists := fake.documents[payload.ID]
+		if !exists {
+			fake.documents[payload.ID] = payload
+		}
+		fake.mu.Unlock()
+		if exists {
+			http.Error(writer, `{"message":"document exists"}`, http.StatusConflict)
+			return
+		}
+		writer.WriteHeader(http.StatusOK)
+		_, _ = writer.Write([]byte(`{}`))
 	})
 	mux.HandleFunc("GET /api/v1/projects/{projectID}/workspace/resources", func(writer http.ResponseWriter, _ *http.Request) {
 		fake.mu.Lock()
@@ -274,6 +315,11 @@ func TestHTTPExecutorRunsWholeChainOverHTTP(t *testing.T) {
 	if !strings.Contains(fake.documents["doc-props"].Content, "<!-- section-id: section_pouch -->") {
 		t.Fatalf("prop document must carry an explicit anchor:\n%s", fake.documents["doc-props"].Content)
 	}
+	// A run must never replace the whole workspace: unrelated documents would be
+	// deleted by a PUT /workspace/state.
+	if fake.wholeStateWrites != 0 {
+		t.Fatalf("wholeStateWrites = %d, want 0 (documents must be written one by one)", fake.wholeStateWrites)
+	}
 
 	// Media was submitted in stage order: images first, then videos.
 	kinds := make([]string, 0, len(fake.batches))
@@ -307,7 +353,7 @@ func TestHTTPExecutorResumesOnlyFailedItems(t *testing.T) {
 	if run.Status != RunPartial {
 		t.Fatalf("status = %q, want partial", run.Status)
 	}
-	if retryable := run.RetryableSteps(); len(retryable) != 1 || retryable[0].ItemID != "section_pouch" {
+	if retryable := run.RetryableSteps(); len(retryable) != 2 || retryable[0].ItemID != "section_pouch" || retryable[1].Attempts != 0 {
 		t.Fatalf("retryable = %#v, want only section_pouch", retryable)
 	}
 

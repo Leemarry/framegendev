@@ -252,6 +252,50 @@ func TestBuildACPUserPromptInjectsReferenceIndexForActiveStoryboardDocument(t *t
 	}
 }
 
+func TestBuildACPUserPromptInjectsReferenceIndexForActiveScreenplayDocument(t *testing.T) {
+	prompt := BuildACPUserPrompt(AgentRunRequest{
+		ProjectID: "project-1",
+		Prompt:    "按现有剧本调整第 1 集，并保留真实 @ 引用",
+		Document: &AgentDocumentContext{
+			ID:       "screenplay-doc",
+			Title:    "第 1 集剧本",
+			Category: "screenplay",
+			Content:  "# 第 1 集剧本",
+		},
+		Documents: []AgentDocumentContext{
+			{
+				ID:       "character-doc",
+				Title:    "角色册",
+				Category: "character",
+				Content:  "## 宋明珠\n\n女主角。",
+			},
+			{
+				ID:       "scene-doc",
+				Title:    "场景册",
+				Category: "scene",
+				Content:  "## 周家客厅\n\n客厅。",
+			},
+			{
+				ID:       "prop-doc",
+				Title:    "道具册",
+				Category: "prop",
+				Content:  "## 房本\n\n暗红色硬壳。",
+			},
+		},
+	})
+
+	for _, want := range []string{
+		"# 可用 @ 资源索引",
+		"角色｜宋明珠｜@[宋明珠](mention://character-doc/section-",
+		"场景｜周家客厅｜@[周家客厅](mention://scene-doc/section-",
+		"道具｜房本｜@[房本](mention://prop-doc/section-",
+	} {
+		if !strings.Contains(prompt, want) {
+			t.Fatalf("prompt = %q, want segment %q", prompt, want)
+		}
+	}
+}
+
 func TestBuildACPUserPromptInjectsAttachmentHandlingForReferencedText(t *testing.T) {
 	prompt := BuildACPUserPrompt(AgentRunRequest{
 		ProjectID: "project-1",
@@ -292,7 +336,7 @@ func TestBuildACPUserPromptInjectsAttachmentHandlingForStructuredReference(t *te
 	}
 }
 
-func TestBuildACPUserPromptSkipsReferenceIndexForUnrelatedRequest(t *testing.T) {
+func TestBuildACPUserPromptIncludesReferenceIndexForCharacterRequest(t *testing.T) {
 	prompt := BuildACPUserPrompt(AgentRunRequest{
 		ProjectID: "project-1",
 		Prompt:    "润色角色设定",
@@ -312,11 +356,8 @@ func TestBuildACPUserPromptSkipsReferenceIndexForUnrelatedRequest(t *testing.T) 
 		},
 	})
 
-	if prompt != "润色角色设定" {
-		t.Fatalf("prompt = %q, want unchanged user prompt", prompt)
-	}
-	if strings.Contains(prompt, "# 可用 @ 资源索引") {
-		t.Fatalf("prompt = %q, should not inject resource index", prompt)
+	if !strings.HasPrefix(prompt, "润色角色设定") || !strings.Contains(prompt, "# 可用 @ 资源索引") || !strings.Contains(prompt, "mention://scene-doc") {
+		t.Fatalf("character editing needs live references: %q", prompt)
 	}
 }
 

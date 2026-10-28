@@ -14,6 +14,7 @@ import TableHeader from "@tiptap/extension-table-header";
 import TableRow from "@tiptap/extension-table-row";
 import TextAlign from "@tiptap/extension-text-align";
 import type { MarkdownHybridEditorHandle } from "@/domains/documents/lib/editor-registry";
+import { DataUriImage } from "@/domains/documents/components/extensions/data-uri-image";
 import {
 	createLockedHeadingsExtension,
 	LockedHeading,
@@ -71,6 +72,8 @@ export interface MarkdownHybridEditorProps {
 	documentId: string;
 	extraExtensions?: Extensions;
 	toolbarActions?: React.ReactNode;
+	/** 项目 id：工具栏图片按钮从该项目素材库选图。 */
+	projectId?: string;
 	headingActionAriaLabel?: string;
 	headingActionIcon?: React.ReactNode;
 	headingActionLabel?: string;
@@ -128,6 +131,7 @@ const createMarkdownSchemaExtensions = (
 	MarkdownImage.configure({
 		allowBase64: true,
 	}),
+	DataUriImage,
 	Table.configure({
 		resizable: true,
 	}),
@@ -211,6 +215,7 @@ export const MarkdownHybridEditor = forwardRef<
 		documentId,
 		extraExtensions = defaultExtraExtensions,
 		toolbarActions,
+		projectId,
 		headingActionAriaLabel = "打开标题操作",
 		headingActionIcon,
 		headingActionLabel = "设置",
@@ -514,7 +519,7 @@ export const MarkdownHybridEditor = forwardRef<
 
 	return (
 		<div className="tiptap-editor">
-			<TiptapToolbar editor={editor} actions={toolbarActions} />
+			<TiptapToolbar editor={editor} actions={toolbarActions} projectId={projectId} />
 			<div ref={editorSurfaceRef} className="tiptap-editor-surface" onClick={openImagePreview}>
 				{canShowHeadingAction && hoveredBlockRect ? (
 					<HeadingActionButton

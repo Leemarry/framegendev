@@ -33,4 +33,18 @@ describe("GenerationComposerPanel", () => {
 
 		expect(onCopyPrompt).toHaveBeenCalledTimes(1);
 	});
+
+	it("shows loading on submit without disabling the button", () => {
+		const { container } = render(
+			<GenerationComposerPanel
+				canSubmit
+				isSubmitting
+				promptInput={<div data-testid="prompt-input" />}
+				submitLabel="生成视频"
+			/>,
+		);
+
+		expect(screen.getByRole("button", { name: "生成视频" })).toBeEnabled();
+		expect(container.querySelector(".animate-spin")).not.toBeNull();
+	});
 });

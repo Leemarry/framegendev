@@ -11,6 +11,7 @@ Generic template Viper/Zap examples and paths differ; reuse verified code.
 | [Errors](error-handling.md)                   | Envelopes and safe failures |
 | [Logging](logging-guidelines.md)              | Existing slog platform      |
 | [Codex runtime](codex-runtime.md)             | Codex agent backend setup   |
+| [Trash safety](project-trash-safety.md)       | Moving project dirs safely  |
 | [Quality](quality-guidelines.md)              | Gates and isolation         |
 
 

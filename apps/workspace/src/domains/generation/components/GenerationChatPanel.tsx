@@ -492,12 +492,17 @@ const GenerationChatAssetStrip: React.FC<{
 					<div
 						key={`${asset.kind}:${source}`}
 						className={cn(
-							"flex size-14 shrink-0 items-center justify-center overflow-hidden rounded-sm border border-border",
+							"relative flex size-14 shrink-0 items-center justify-center overflow-hidden rounded-sm border border-border",
 							asset.kind === "video" || asset.kind === "audio"
 								? "bg-ide-toolbar"
 								: "bg-muted-foreground/10",
 						)}
 					>
+						{asset.referenceName ? (
+							<span className="pointer-events-none absolute inset-x-0 top-0 z-10 truncate bg-background/90 px-1 text-2xs text-foreground">
+								@{asset.referenceName}
+							</span>
+						) : null}
 						{asset.kind === "video" ? (
 							<video
 								src={source}

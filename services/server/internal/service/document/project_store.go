@@ -22,6 +22,9 @@ var (
 	ErrProjectTrashOperationConflict    = errors.New("project is in trash")
 	ErrProjectNotInTrash                = errors.New("project is not in trash")
 	ErrProjectNameRequired              = errors.New("project name is required")
+	// ErrProjectFilesInUse reports that the project directory could not be moved
+	// because a file inside it is still open, typically an agent session log.
+	ErrProjectFilesInUse = errors.New("project files are in use")
 )
 
 func (store *Service) listProjects() (workspaceProjectsResponse, error) {
@@ -583,6 +586,7 @@ func (store *Service) loadProjectsUnlocked(status string) ([]workspaceProjectRec
 		if err == nil {
 			projects[index].DocumentCount = count
 		}
+		projects[index].Cover = store.projectCoverUnlocked(projects[index])
 	}
 
 	return NormalizeProjectRecords(projects), nil

@@ -20,7 +20,7 @@ func TestBuiltinPackParses(t *testing.T) {
 	if bundle.Manifest.ID != "builtin" ||
 		bundle.Manifest.Name != "默认技能包" ||
 		counts[pack.KindSkill] != 14 ||
-		counts[pack.KindPrompt] != 10 {
+		counts[pack.KindPrompt] != 11 {
 		t.Fatalf("builtin manifest=%#v counts=%#v", bundle.Manifest, counts)
 	}
 	foundNovelWriter := false
@@ -337,11 +337,12 @@ func TestDocumentAutomationSkillOwnsPipelineOrder(t *testing.T) {
 			"`image-prompt-standard`",
 			"`storyboard-writer`",
 			"`video-generation`",
-			"缺图的引用项要先回到第 2 步补齐",
+			"缺图片不阻塞写分镜",
+			"变体 referenceSectionIds 指向实际基准资源",
 			"重跑只提交明确失败的项",
 			"提交成功后当前 run 立即结束",
 			"用户可能在等待期间切换到别的项目",
-			"目标章节必须已有稳定锚点",
+			"每个目标 H2 已有稳定锚点",
 			"任一环节目标数量超过 50 时先分批",
 			"不编造文档 ID、section ID、资产 ID、任务 ID",
 			"不要整段展示给用户",

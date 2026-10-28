@@ -54,6 +54,43 @@ func TestGenerationTaskWithMessageIgnoresDeletedSlotsForPartial(t *testing.T) {
 	}
 }
 
+func TestGenerationTaskWithMessageRevealsNewAssetInDeletedPlaceholderSlot(t *testing.T) {
+	task := GenerationTaskRecord{
+		ID:                "task-placeholder-deleted",
+		Kind:              "video",
+		DeletedAssetSlots: []int{0},
+	}
+	completed := GenerationMessageResponse{
+		ID:     "task-placeholder-deleted",
+		Status: "completed",
+		Assets: []GenerationAsset{{Kind: "video", SlotIndex: 0, AssetID: "asset-new"}},
+	}
+
+	merged := GenerationTaskWithMessage(task, completed)
+	if len(merged.DeletedAssetSlots) != 0 {
+		t.Fatalf("deleted slots = %#v, want newly delivered slot visible", merged.DeletedAssetSlots)
+	}
+}
+
+func TestGenerationTaskWithMessageKeepsDeletedSlotForExistingAsset(t *testing.T) {
+	task := GenerationTaskRecord{
+		ID:                "task-real-deleted",
+		Kind:              "video",
+		DeletedAssetSlots: []int{0},
+		Assets:            []GenerationAsset{{Kind: "video", SlotIndex: 0, AssetID: "asset-old"}},
+	}
+	completed := GenerationMessageResponse{
+		ID:     "task-real-deleted",
+		Status: "completed",
+		Assets: []GenerationAsset{{Kind: "video", SlotIndex: 0, AssetID: "asset-new"}},
+	}
+
+	merged := GenerationTaskWithMessage(task, completed)
+	if len(merged.DeletedAssetSlots) != 1 || merged.DeletedAssetSlots[0] != 0 {
+		t.Fatalf("deleted slots = %#v, want real deletion preserved", merged.DeletedAssetSlots)
+	}
+}
+
 type assertableError string
 
 func (e assertableError) Error() string { return string(e) }

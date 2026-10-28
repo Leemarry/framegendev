@@ -104,3 +104,18 @@ sourceType. Upload/import types are local, generation/toolbox/edited generated,
 unknown nonempty or conflicting fallback groups other, absent records unrecorded.
 Never infer source from filenames. Browser capture remains disabled pending a
 producer contract. Provenance intersects existing filters and never writes data.
+
+EpisodeTimelineView keeps one root tree across SWR revalidation: render the
+timeline content and VideoGenerationDialog as fixed siblings, and swap only the
+content child for the loading fallback. Branching the whole return, even with the
+dialog included in both branches, changes its React position and remounts the
+Radix portal while data-state stays open. Verify node identity and data-state for
+inner and outer dialogs, not only visibility; keep the dialog mounted through a
+missing/stale resolved episode as well.
+
+Generation history must distinguish the initial read from background
+revalidation. `isLoadingHistory` blocks cached results because no data exists yet;
+`isRefreshingHistory` must keep the current entries mounted while SWR refreshes.
+Treating both as unavailable unmounts the result grid after every checkbox
+selection (`mutateTasks`), producing a clear-and-reload flash even though the
+dialog itself stays open.

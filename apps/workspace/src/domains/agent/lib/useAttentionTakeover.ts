@@ -1,12 +1,8 @@
 import { useCallback } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
-import useSWR from "swr";
 import type { AgentAttentionItem } from "@/api/types/agent";
 import { createAgentSession } from "@/domains/agent/api/agent";
 import { useAgentAttention } from "@/domains/agent/lib/useAgentAttention";
-import { getProjects, projectsKey } from "@/domains/projects/api/projects";
-import { agentProjectPath, agentProjectRouteState } from "@/domains/workspace/lib/workbench-route";
-import { getRouteProjectId } from "@/domains/workspace/lib/workbench-route";
+import { useAgentSessionNavigation } from "@/domains/agent/lib/useAgentSessionNavigation";
 import { useAgentLayoutStore } from "@/lib/stores/agent-layout";
 
 /**
@@ -17,48 +13,22 @@ import { useAgentLayoutStore } from "@/lib/stores/agent-layout";
  * fail-closed，选项也只活在宿主会话内存里，绕不过去）。
  *
  * 记住来处是这个体验的前提：确认完要能一键回去，刷新也不能把人困在别人项目里。
+ * 导航本身由 `useAgentSessionNavigation` 统一实现，这里只保留待确认特有的分支。
  */
 export const useAttentionTakeover = () => {
-	const navigate = useNavigate();
-	const location = useLocation();
 	const { items, count } = useAgentAttention();
-	const { data: projectsPayload } = useSWR(projectsKey, () => getProjects());
-
-	const projectNameOf = useCallback(
-		(projectId: string) =>
-			projectsPayload?.projects.find((project) => project.id === projectId)?.name?.trim() || "",
-		[projectsPayload],
-	);
-
-	const navigateToSession = useCallback(
-		(item: AgentAttentionItem, sessionId: string) => {
-			const store = useAgentLayoutStore.getState();
-			const currentProjectId = getRouteProjectId(location.search)?.trim() || "";
-			if (currentProjectId && currentProjectId !== item.projectId) {
-				store.setAttentionReturnTo({
-					projectId: currentProjectId,
-					projectName: projectNameOf(currentProjectId) || currentProjectId,
-					path: `${location.pathname}${location.search}`,
-					targetProjectName: item.projectName,
-				});
-			} else {
-				// 同一个项目里换会话不算接管，别留下一个指向自己的返回按钮。
-				store.clearAttentionReturnTo();
-			}
-			store.setAttentionInboxOpen(false);
-			store.setTab("agent");
-			navigate(agentProjectPath(item.projectId, { agentSessionId: sessionId }), {
-				state: agentProjectRouteState("agent"),
-			});
-		},
-		[location.pathname, location.search, navigate, projectNameOf],
-	);
+	const { openSession, projectNameOf } = useAgentSessionNavigation();
 
 	const takeover = useCallback(
 		(item: AgentAttentionItem) => {
-			if (item.sessionId) navigateToSession(item, item.sessionId);
+			if (!item.sessionId) return;
+			openSession({
+				projectId: item.projectId,
+				projectName: item.projectName,
+				sessionId: item.sessionId,
+			});
 		},
-		[navigateToSession],
+		[openSession],
 	);
 
 	/**
@@ -69,9 +39,13 @@ export const useAttentionTakeover = () => {
 		async (item: AgentAttentionItem) => {
 			const session = await createAgentSession(item.projectId, true);
 			if (!session.sessionId) throw new Error("新建会话没有返回会话 ID");
-			navigateToSession(item, session.sessionId);
+			openSession({
+				projectId: item.projectId,
+				projectName: item.projectName,
+				sessionId: session.sessionId,
+			});
 		},
-		[navigateToSession],
+		[openSession],
 	);
 
 	/**

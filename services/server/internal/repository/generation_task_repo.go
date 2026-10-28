@@ -174,6 +174,22 @@ func (repo *GenerationTaskRepository) ListPendingGenerationTasks(kind string, st
 	return models, nil
 }
 
+// CountGenerationTasksByProviderAndStatuses counts tasks for one provider in the given statuses.
+func (repo *GenerationTaskRepository) CountGenerationTasksByProviderAndStatuses(provider string, statuses []string) (int64, error) {
+	provider = strings.TrimSpace(provider)
+	statuses = normalizeGenerationTaskStatuses(statuses)
+	if provider == "" || len(statuses) == 0 {
+		return 0, nil
+	}
+	var count int64
+	if err := repo.db.Model(&domain.GenerationTaskModel{}).
+		Where("provider = ? AND status IN ?", provider, statuses).
+		Count(&count).Error; err != nil {
+		return 0, fmt.Errorf("counting generation tasks by provider: %w", err)
+	}
+	return count, nil
+}
+
 // ListGenerationTasksByKindRoutesAndStatuses returns tasks matching kind, route IDs, and statuses.
 func (repo *GenerationTaskRepository) ListGenerationTasksByKindRoutesAndStatuses(kind string, routeIDs []string, statuses []string, limit int) ([]domain.GenerationTaskModel, error) {
 	models := []domain.GenerationTaskModel{}
@@ -233,6 +249,8 @@ func (repo *GenerationTaskRepository) UpsertGenerationTask(model domain.Generati
 		DoUpdates: clause.AssignmentColumns([]string{
 			"kind",
 			"provider_task_id",
+			"provider_config_version",
+			"provider_config_snapshot_json",
 			"conversation_id",
 			"project_id",
 			"document_id",
@@ -455,24 +473,6 @@ func (repo *GenerationTaskRepository) ListProjectSelectedAssets(projectID string
 	return models, nil
 }
 
-// HasProjectSelectedAssetForResource reports whether a creative resource already has a selected asset of the requested kind.
-func (repo *GenerationTaskRepository) HasProjectSelectedAssetForResource(projectID string, resourceType string, resourceID string, sourceDocumentID string, kind string) (bool, error) {
-	projectID = domain.CleanProjectID(projectID)
-	resourceType = strings.TrimSpace(resourceType)
-	resourceID = strings.TrimSpace(resourceID)
-	sourceDocumentID = strings.TrimSpace(sourceDocumentID)
-	kind = strings.TrimSpace(kind)
-	if projectID == "" || resourceType == "" || resourceID == "" || kind == "" {
-		return false, nil
-	}
-
-	query := repo.db.Model(&domain.ProjectSelectedAssetModel{}).
-		Joins("JOIN assets ON assets.id = project_selected_assets.asset_id").
-		Where(
-			"project_selected_assets.project_id = ? AND project_selected_assets.resource_type = ? AND project_selected_assets.resource_id = ?",
-			projectID,
-			resourceType,
-			resourceID,
 // ListProjectSectionReferenceImages returns explicit additional reference images
 // for project document sections, ordered by selection order.
 func (repo *GenerationTaskRepository) ListProjectSectionReferenceImages(projectID string, documentID string) ([]domain.ProjectSectionReferenceImageModel, error) {
@@ -524,6 +524,24 @@ func (repo *GenerationTaskRepository) ReplaceProjectSectionReferenceImages(
 	})
 }
 
+// HasProjectSelectedAssetForResource reports whether a creative resource already has a selected asset of the requested kind.
+func (repo *GenerationTaskRepository) HasProjectSelectedAssetForResource(projectID string, resourceType string, resourceID string, sourceDocumentID string, kind string) (bool, error) {
+	projectID = domain.CleanProjectID(projectID)
+	resourceType = strings.TrimSpace(resourceType)
+	resourceID = strings.TrimSpace(resourceID)
+	sourceDocumentID = strings.TrimSpace(sourceDocumentID)
+	kind = strings.TrimSpace(kind)
+	if projectID == "" || resourceType == "" || resourceID == "" || kind == "" {
+		return false, nil
+	}
+
+	query := repo.db.Model(&domain.ProjectSelectedAssetModel{}).
+		Joins("JOIN assets ON assets.id = project_selected_assets.asset_id").
+		Where(
+			"project_selected_assets.project_id = ? AND project_selected_assets.resource_type = ? AND project_selected_assets.resource_id = ?",
+			projectID,
+			resourceType,
+			resourceID,
 		)
 	query = query.Where("assets.kind = ?", kind)
 	if sourceDocumentID != "" {

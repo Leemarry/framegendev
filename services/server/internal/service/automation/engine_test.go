@@ -117,8 +117,8 @@ func TestEngineRunsWholeChainInOrder(t *testing.T) {
 
 	wantCalls := []string{
 		string(StageExtractEntities),
-		string(StageGenerateImages),
 		string(StageBuildStoryboard),
+		string(StageGenerateImages),
 		string(StageGenerateVideos),
 	}
 	if len(fake.calls) != len(wantCalls) {
@@ -162,7 +162,7 @@ func TestEngineIsolatesFailedItemsAndResumesOnlyThose(t *testing.T) {
 		t.Fatalf("status = %q, want %q", run.Status, RunPartial)
 	}
 	retryable := run.RetryableSteps()
-	if len(retryable) != 1 || retryable[0].ItemID != "section_pouch" {
+	if len(retryable) != 2 || retryable[0].ItemID != "section_pouch" || retryable[1].Attempts != 0 {
 		t.Fatalf("retryable = %#v, want only the pouch image", retryable)
 	}
 
@@ -247,8 +247,8 @@ func TestEngineReportsStageFailuresWithoutLosingEarlierStages(t *testing.T) {
 	if got := run.StageStatus(StageGenerateImages); got != RunFailed {
 		t.Fatalf("image stage = %q, want failed", got)
 	}
-	if got := run.StageStatus(StageGenerateVideos); got != RunSucceeded {
-		t.Fatalf("video stage = %q, want succeeded (failure must stay isolated)", got)
+	if got := run.StageStatus(StageGenerateVideos); got != RunFailed {
+		t.Fatalf("video stage = %q, want blocked until reference images are ready", got)
 	}
 	if run.Status != RunPartial {
 		t.Fatalf("status = %q, want partial", run.Status)

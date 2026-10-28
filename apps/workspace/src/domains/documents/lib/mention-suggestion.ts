@@ -62,9 +62,21 @@ import {
 } from "@/domains/documents/stores";
 import { apiResourceURL } from "@/shared/lib/api-base";
 
+/** 可被 @ 提及的素材：工作区文件或项目素材库条目。 */
+export type MentionAssetKind = ProjectAsset["kind"] | "model";
+
+export interface MentionAsset {
+	filename: string;
+	id: string;
+	kind: MentionAssetKind;
+	mimeType?: string;
+	sortOrder?: number;
+	url: string;
+}
+
 export interface AgentMentionItem {
 	assetId?: string;
-	assetKind?: ProjectAsset["kind"];
+	assetKind?: MentionAsset["kind"];
 	blockId?: string;
 	category: DocumentCategory;
 	documentId: string;
@@ -122,6 +134,8 @@ interface AgentMentionSafeTriangleInput {
 }
 
 export interface MentionSuggestionOptions {
+	/** 项目素材库素材；工作区 assets 之外的第二来源，按需读取避免陈旧快照。 */
+	getMediaAssets?: () => readonly MentionAsset[];
 	getSelectedGenerationAssets?: () => readonly SelectedGenerationAsset[];
 	selectedGenerationAssets?: readonly SelectedGenerationAsset[];
 }
@@ -884,7 +898,11 @@ export const createMentionItems = (
 ): AgentMentionItem[] => {
 	const normalizedQuery = query.trim().toLowerCase();
 	const documents = [...useDocumentsStore.getState().documents].sort(compareDocuments);
-	const assets = [...useDocumentsStore.getState().assets].sort(compareAssets);
+	const assetPool: MentionAsset[] = [
+		...useDocumentsStore.getState().assets,
+		...(options.getMediaAssets?.() ?? []),
+	];
+	const assets = assetPool.sort(compareAssets);
 	const selectedGenerationAssets = mentionSuggestionSelectedGenerationAssets(options);
 	const documentItems: AgentMentionItem[] = [];
 	const assetItems: AgentMentionItem[] = [];
@@ -929,9 +947,12 @@ export const createMentionItems = (
 		}
 	}
 
+	const seenAssetIDs = new Set<string>();
 	for (const asset of assets) {
 		if (assetItems.length >= maxAssetMentionItems) break;
+		if (seenAssetIDs.has(asset.id)) continue;
 		if (!matchesMentionQuery(asset.filename, normalizedQuery)) continue;
+		seenAssetIDs.add(asset.id);
 
 		assetItems.push({
 			assetId: asset.id,
@@ -1167,13 +1188,13 @@ const mentionCategoryDescriptor = (category: DocumentCategory) =>
 const matchesMentionQuery = (value: string, normalizedQuery: string) =>
 	normalizedQuery === "" || value.toLowerCase().includes(normalizedQuery);
 
-const compareAssets = (a: ProjectAsset, b: ProjectAsset) => {
-	const sortDiff = a.sortOrder - b.sortOrder;
+const compareAssets = (a: MentionAsset, b: MentionAsset) => {
+	const sortDiff = (a.sortOrder ?? 0) - (b.sortOrder ?? 0);
 	if (sortDiff !== 0) return sortDiff;
 	return a.filename.localeCompare(b.filename, "zh-Hans-CN");
 };
 
-const assetMentionIcon = (kind?: ProjectAsset["kind"]) => {
+const assetMentionIcon = (kind?: MentionAsset["kind"]) => {
 	switch (kind) {
 		case "image":
 			return FileImage;
@@ -1186,7 +1207,7 @@ const assetMentionIcon = (kind?: ProjectAsset["kind"]) => {
 	}
 };
 
-const assetKindLabel = (kind?: ProjectAsset["kind"]) => {
+const assetKindLabel = (kind?: MentionAsset["kind"]) => {
 	switch (kind) {
 		case "image":
 			return "图片";

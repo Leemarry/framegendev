@@ -170,14 +170,15 @@ describe("WorkflowNodePromptPanel", () => {
 		expect(screen.getByRole("button", { name: "比例 16:9" })).toBeTruthy();
 	});
 
-	it("opens the dropdown with 时长, 分辨率 and 比例 for video generation", () => {
+	it("opens the dropdown with 时长 and 比例 for video generation", () => {
 		renderPanel({ kind: "video", config: { modelId: "route-video" } });
 		fireEvent.click(screen.getByRole("button", { name: "生成设置" }));
 
 		expect(screen.getByLabelText("视频时长")).toBeTruthy();
-		expect(screen.getByLabelText("视频分辨率")).toBeTruthy();
-		expect(screen.queryByLabelText("视频生成模式")).toBeNull();
 		expect(screen.getByRole("button", { name: "比例 16:9" })).toBeTruthy();
+		// 该模型没有声明分辨率，就不能凭空给一个空下拉。
+		expect(screen.queryByRole("group", { name: "清晰度" })).toBeNull();
+		expect(screen.queryByLabelText("视频生成模式")).toBeNull();
 	});
 
 	it("keeps the generation settings dropdown before a model is configured", () => {
@@ -199,16 +200,37 @@ describe("WorkflowNodePromptPanel", () => {
 		);
 	});
 
-	it("runs the generation callback from the submit button", () => {
+	// 文本节点的输入框是「对 AI 说的话」，节点里是「AI 写好的正文」，两者不能是同一个值。
+	it("文本节点的输入框不镜像节点正文，空草稿不能提交", () => {
 		const onGenerate = vi.fn();
 		renderPanel({
 			kind: "text",
-			prompt: "写一段旁白",
+			prompt: "这是上一轮已经生成好的正文",
 			config: { modelId: "route-image" },
 			onGenerate,
 		});
 
-		fireEvent.click(screen.getByRole("button", { name: "生成文本" }));
+		const composer = screen.getByLabelText(
+			"写下你想讲的故事、场景或角色设定。例如：一个来自未来的机器人，在城市屋顶看星星。",
+		);
+		expect(composer.textContent ?? "").toBe("");
+
+		const submit = screen.getByRole("button", { name: "生成文本" });
+		expect(submit).toHaveProperty("disabled", true);
+		fireEvent.click(submit);
+		expect(onGenerate).not.toHaveBeenCalled();
+	});
+
+	it("runs the generation callback from the submit button", () => {
+		const onGenerate = vi.fn();
+		renderPanel({
+			kind: "image",
+			prompt: "一张海报",
+			config: { modelId: "route-image" },
+			onGenerate,
+		});
+
+		fireEvent.click(screen.getByRole("button", { name: "生成图片" }));
 		expect(onGenerate).toHaveBeenCalledTimes(1);
 	});
 

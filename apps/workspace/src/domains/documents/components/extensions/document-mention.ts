@@ -7,6 +7,7 @@ import {
 	createMentionSuggestion,
 	documentCategory,
 	fallbackMentionCategory,
+	type MentionAsset,
 	mentionDisplayText,
 	renderDataAttribute,
 	stringAttribute,
@@ -140,6 +141,7 @@ export const DocumentMention = Mention.extend({
 });
 
 export interface DocumentMentionExtensionOptions {
+	getMediaAssets?: () => readonly MentionAsset[];
 	getSelectedGenerationAssets?: () => readonly SelectedGenerationAsset[];
 	selectedGenerationAssets?: readonly SelectedGenerationAsset[];
 }
@@ -147,6 +149,7 @@ export interface DocumentMentionExtensionOptions {
 export const createDocumentMentionExtension = (options: DocumentMentionExtensionOptions = {}) =>
 	DocumentMention.configure({
 		suggestion: createMentionSuggestion({
+			getMediaAssets: options.getMediaAssets,
 			getSelectedGenerationAssets: options.getSelectedGenerationAssets,
 			selectedGenerationAssets: options.selectedGenerationAssets,
 		}) as Omit<SuggestionOptions, "editor">,

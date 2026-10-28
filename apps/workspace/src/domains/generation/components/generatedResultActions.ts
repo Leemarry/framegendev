@@ -16,7 +16,9 @@ import {
 	copyLocalFileToDirectory,
 	downloadFilename,
 	downloadLocalFileWithDirectoryPicker,
+	saveFileToBrowserDownload,
 } from "@/domains/workspace/lib/downloads";
+import { isElectronRuntime } from "@/shared/desktop/runtime";
 import { useToast } from "@/hooks/useToast";
 
 interface UseGeneratedResultActionsOptions {
@@ -175,6 +177,7 @@ export const generationAssetFile = async (
 	asset: GenerationAsset,
 	source: string,
 	fallbackFilename: string,
+	title?: string | null,
 ) => {
 	const blob = await generationAssetBlob(asset, source);
 	const type = asset.mimeType || blob.type || defaultMimeType(asset.kind);
@@ -182,25 +185,36 @@ export const generationAssetFile = async (
 		fallback: fallbackFilename,
 		kind: asset.kind,
 		mimeType: type,
-		title: fallbackFilename,
+		title: title?.trim() || fallbackFilename,
 	});
 	return new File([blob], filename, { type });
 };
 
+/**
+ * Save a generated asset to disk, adapting to the runtime that is actually present.
+ *
+ * Desktop builds copy the local file into a directory the user picks. The browser
+ * runtime has no directory picker, and partly generated assets carry no local path
+ * at all, so both cases fall back to the browser download instead of failing.
+ *
+ * Returns the saved path (desktop) or filename (browser), or `null` when the user
+ * cancels the directory picker.
+ */
 export const downloadGeneratedAssetToDirectory = async (
 	asset: GenerationAsset,
-	_source: string,
+	source: string,
 	fallbackFilename: string,
 	options: { directory?: string | null; title?: string | null } = {},
 ): Promise<string | null> => {
 	const type = asset.mimeType || defaultMimeType(asset.kind);
 	const title = options.title?.trim() || asset.title?.trim() || fallbackFilename;
-	if (asset.downloadPath?.trim()) {
+	const sourcePath = asset.downloadPath?.trim();
+	if (sourcePath && isElectronRuntime()) {
 		const payload = {
 			fallback: fallbackFilename,
 			kind: asset.kind,
 			mimeType: type,
-			sourcePath: asset.downloadPath,
+			sourcePath,
 			title,
 		};
 		const saved = options.directory
@@ -209,7 +223,12 @@ export const downloadGeneratedAssetToDirectory = async (
 		return saved?.path ?? null;
 	}
 
-	throw new Error(`生成结果“${title}”缺少本地文件路径，无法复制到下载位置。`);
+	if (!source.trim()) {
+		throw new Error(`生成结果“${title}”没有可下载的文件地址。`);
+	}
+	return saveFileToBrowserDownload(
+		await generationAssetFile(asset, source, fallbackFilename, title),
+	);
 };
 
 const generationAssetBlob = async (asset: GenerationAsset, source: string) => {

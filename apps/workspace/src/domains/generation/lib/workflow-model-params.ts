@@ -20,22 +20,28 @@ export function resolveWorkflowModelParams(
 	});
 	for (const spec of specs) {
 		if (spec.options?.length) {
-			const allowed = spec.options.filter((option) =>
+			const allowedByCombos = (value: string) =>
 				(route?.paramCombos ?? []).every((combo) => {
 					if (!combo.params.includes(spec.name)) return true;
 					return combo.allowed.some((row) =>
 						combo.params.every((name, index) =>
 							name === spec.name
-								? row[index] === option.value
+								? row[index] === value
 								: params[name] === undefined || row[index] === String(params[name]),
 						),
 					);
-				}),
-			);
+				});
+			const allowed = spec.options.filter((option) => allowedByCombos(option.value));
 			options[spec.name] = allowed;
 			const candidates = [values[spec.name], spec.default, allowed[0]?.value];
 			const selected = candidates.find(
-				(value) => value !== undefined && allowed.some((option) => option.value === String(value)),
+				(value) =>
+					value !== undefined &&
+					value !== null &&
+					String(value).trim() !== "" &&
+					(spec.allowCustom
+						? allowedByCombos(String(value))
+						: allowed.some((option) => option.value === String(value))),
 			);
 			if (selected !== undefined) params[spec.name] = String(selected);
 		} else {

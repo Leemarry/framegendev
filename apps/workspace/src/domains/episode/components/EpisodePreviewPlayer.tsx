@@ -47,7 +47,7 @@ export const EpisodePreviewPlayer: React.FC<EpisodePreviewPlayerProps> = ({
 	);
 
 	return (
-		<div className="relative aspect-video w-full max-w-4xl overflow-hidden border border-border bg-ide-panel text-ide-panel-foreground">
+		<div className="group/preview relative aspect-video w-full max-w-[60rem] overflow-hidden border border-border bg-ide-panel text-ide-panel-foreground">
 			{playerVideoUrl ? (
 				<>
 					<VideoPlayer
@@ -77,8 +77,10 @@ export const EpisodePreviewPlayer: React.FC<EpisodePreviewPlayerProps> = ({
 							/>
 							<div className="absolute inset-0 bg-gradient-to-t from-black/45 via-black/5 to-black/10" />
 							<div className="absolute inset-0 grid place-items-center">
-								<span className="grid size-14 place-items-center rounded-full bg-white/95 text-foreground shadow-sm ring-1 ring-black/10">
-									<Play className="ml-0.5 size-7 fill-current" />
+								<span className="grid size-16 place-items-center rounded-full border border-white/30 bg-white/15 shadow-xl backdrop-blur-md transition-transform duration-200 group-hover/preview:scale-105">
+									<span className="grid size-11 place-items-center rounded-full bg-white text-foreground shadow-sm ring-1 ring-black/10">
+										<Play className="ml-0.5 size-6 fill-current" />
+									</span>
 								</span>
 							</div>
 						</div>

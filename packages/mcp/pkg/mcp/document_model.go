@@ -126,19 +126,20 @@ type DocumentFolder struct {
 
 // Project is a MediaGo Drama project summary.
 type Project struct {
-	ID                 string `json:"id"`
-	Name               string `json:"name"`
-	Description        string `json:"description,omitempty"`
-	Status             string `json:"status,omitempty"`
-	ProjectDir         string `json:"projectDir,omitempty"`
-	RelativeDir        string `json:"relativeDir,omitempty"`
-	OriginalProjectDir string `json:"originalProjectDir,omitempty"`
-	TrashProjectDir    string `json:"trashProjectDir,omitempty"`
-	DocumentCount      int    `json:"documentCount,omitempty"`
-	ArchivedAt         string `json:"archivedAt,omitempty"`
-	TrashedAt          string `json:"trashedAt,omitempty"`
-	CreatedAt          string `json:"createdAt,omitempty"`
-	UpdatedAt          string `json:"updatedAt,omitempty"`
+	ID                 string              `json:"id"`
+	Name               string              `json:"name"`
+	Description        string              `json:"description,omitempty"`
+	Status             string              `json:"status,omitempty"`
+	ProjectDir         string              `json:"projectDir,omitempty"`
+	RelativeDir        string              `json:"relativeDir,omitempty"`
+	OriginalProjectDir string              `json:"originalProjectDir,omitempty"`
+	TrashProjectDir    string              `json:"trashProjectDir,omitempty"`
+	DocumentCount      int                 `json:"documentCount,omitempty"`
+	Cover              *ProjectCoverConfig `json:"cover,omitempty"`
+	ArchivedAt         string              `json:"archivedAt,omitempty"`
+	TrashedAt          string              `json:"trashedAt,omitempty"`
+	CreatedAt          string              `json:"createdAt,omitempty"`
+	UpdatedAt          string              `json:"updatedAt,omitempty"`
 }
 
 // ProjectList is the external project listing payload.
@@ -171,6 +172,17 @@ func (config *ProjectOverviewConfig) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
+// ProjectCoverConfig identifies the image a project uses as its cover.
+//
+// The cover is stored in project.media.json so it travels with the project
+// package. RelativePath is the durable identity (it survives a workspace move);
+// URL is a convenience for clients that render the cover directly.
+type ProjectCoverConfig struct {
+	AssetID      string `json:"assetId,omitempty" jsonschema:"封面素材 ID；素材被删除时为空。"`
+	URL          string `json:"url,omitempty" jsonschema:"封面图片的可访问路径。"`
+	RelativePath string `json:"relativePath,omitempty" jsonschema:"封面图片相对项目目录的路径，换机器后仍然有效。"`
+}
+
 // ProjectConfig is the canonical project.media.json contract.
 type ProjectConfig struct {
 	SchemaVersion int                   `json:"schemaVersion"`
@@ -178,6 +190,7 @@ type ProjectConfig struct {
 	Name          string                `json:"name"`
 	Description   string                `json:"description"`
 	Overview      ProjectOverviewConfig `json:"overview"`
+	Cover         *ProjectCoverConfig   `json:"cover,omitempty"`
 	CreatedAt     string                `json:"createdAt"`
 }
 
@@ -215,6 +228,9 @@ func (patch *ProjectOverviewConfigPatch) UnmarshalJSON(data []byte) error {
 // ProjectConfigPatchInput is a sparse project.media.json update.
 type ProjectConfigPatchInput struct {
 	Overview *ProjectOverviewConfigPatch `json:"overview,omitempty" jsonschema:"项目 Overview 配置。支持 categoryDefaults。"`
+	// Cover omits to keep the stored cover. An object with every field empty
+	// clears the cover; any non-empty field sets it.
+	Cover *ProjectCoverConfig `json:"cover,omitempty" jsonschema:"项目封面；传空字段对象表示清除封面。"`
 }
 
 // ProjectConfigToolOutput is returned by project config tools.

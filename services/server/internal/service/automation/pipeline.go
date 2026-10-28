@@ -17,8 +17,7 @@ import (
 	"strings"
 )
 
-// Stage is one step of the production chain. The order of the constants is the
-// execution order; a run always walks them forward and never skips back.
+// Stage is one step of the production chain. PipelineStages defines the execution order.
 type Stage string
 
 const (
@@ -27,7 +26,7 @@ const (
 	StageExtractEntities Stage = "extract_entities"
 	// StageGenerateImages produces reference images for those entities.
 	StageGenerateImages Stage = "generate_images"
-	// StageBuildStoryboard turns the screenplay plus reference images into
+	// StageBuildStoryboard turns the screenplay plus catalog text and real reference links into
 	// shot groups, one H2 per group.
 	StageBuildStoryboard Stage = "build_storyboard"
 	// StageGenerateVideos produces one video per shot group.
@@ -38,8 +37,8 @@ const (
 // lists: an added stage is added here and every consumer follows.
 var PipelineStages = []Stage{
 	StageExtractEntities,
-	StageGenerateImages,
 	StageBuildStoryboard,
+	StageGenerateImages,
 	StageGenerateVideos,
 }
 
@@ -52,6 +51,7 @@ const (
 	StepRunning    StepStatus = "running"
 	StepSucceeded  StepStatus = "succeeded"
 	StepFailed     StepStatus = "failed"
+	StepUncertain  StepStatus = "needs_reconcile"
 	StepSkipped    StepStatus = "skipped"
 )
 
@@ -83,11 +83,12 @@ type Step struct {
 // Run is the persisted-in-memory record of one chain execution. It carries no
 // user document content, only ids and statuses, so it is safe to log or expose.
 type Run struct {
-	ID        string    `json:"id"`
-	ProjectID string    `json:"projectId"`
-	Status    RunStatus `json:"status"`
-	Stages    []Stage   `json:"stages"`
-	Steps     []Step    `json:"steps"`
+	CompletedStages []Stage   `json:"completedStages,omitempty"`
+	ID              string    `json:"id"`
+	ProjectID       string    `json:"projectId"`
+	Status          RunStatus `json:"status"`
+	Stages          []Stage   `json:"stages"`
+	Steps           []Step    `json:"steps"`
 	// Cursor is the stage the run is currently working on.
 	Cursor Stage `json:"cursor"`
 	// Submissions counts media provider submissions, the cost guard input.
@@ -111,11 +112,12 @@ type Target struct {
 
 // Entity is one catalog entity with the prompt text written for it.
 type Entity struct {
-	Category   string `json:"category"`
-	DocumentID string `json:"documentId"`
-	SectionID  string `json:"sectionId"`
-	Title      string `json:"title"`
-	Prompt     string `json:"prompt"`
+	ReferenceSectionIDs []string `json:"referenceSectionIds,omitempty"`
+	Category            string   `json:"category"`
+	DocumentID          string   `json:"documentId"`
+	SectionID           string   `json:"sectionId"`
+	Title               string   `json:"title"`
+	Prompt              string   `json:"prompt"`
 }
 
 // Shot is one storyboard group, ordered by ShotNumber.
@@ -156,11 +158,14 @@ func (target Target) Validate() error {
 			return fmt.Errorf("entity %q category %q has no target book", entity.Title, entity.Category)
 		}
 	}
-	return nil
+	return validateDependencies(target)
 }
 
 // StageStatus derives the aggregate state of one stage from its steps.
 func (run Run) StageStatus(stage Stage) RunStatus {
+	if slices.Contains(run.CompletedStages, stage) {
+		return RunSucceeded
+	}
 	steps := run.StepsOf(stage)
 	if len(steps) == 0 {
 		return RunPending
@@ -168,7 +173,7 @@ func (run Run) StageStatus(stage Stage) RunStatus {
 	failed, succeeded, settled := 0, 0, 0
 	for _, step := range steps {
 		switch step.Status {
-		case StepFailed:
+		case StepFailed, StepUncertain:
 			failed++
 			settled++
 		case StepSucceeded, StepSkipped:

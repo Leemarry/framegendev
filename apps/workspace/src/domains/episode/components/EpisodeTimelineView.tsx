@@ -168,6 +168,11 @@ export const EpisodeTimelineView: React.FC<EpisodeTimelineViewProps> = ({
 		resolvedEpisodeState.projectId === projectId
 			? resolvedEpisodeState.episode
 			: null;
+	// 只要 SWR 还有可用的 resolved 数据，就继续渲染当前时间轴；后台 revalidate 不再整块
+	// 替换成 loading。这样 isEpisodeValidating 的 true/false 不会改变返回树结构，弹窗保持挂载。
+	const hasResolvedEpisode = Boolean(
+		!resolvedEpisodeError && resolvedEpisode && episode.id === resolvedEpisode.id,
+	);
 	const selectedGenerationAssets =
 		selectedGenerationAssetsData?.assets ?? emptySelectedGenerationAssets;
 
@@ -297,8 +302,15 @@ export const EpisodeTimelineView: React.FC<EpisodeTimelineViewProps> = ({
 			if (!nextEpisode || !episodeDocumentId) return;
 
 			try {
-				await updateWorkspaceEpisode(episodeDocumentId, nextEpisode, projectId);
-				await mutateEpisodeState();
+				const saved = await updateWorkspaceEpisode(episodeDocumentId, nextEpisode, projectId);
+				const savedEpisode = saved.episode ?? nextEpisode;
+				setEpisode(savedEpisode);
+				if (resolvedEpisodeState) {
+					await mutateEpisodeState(
+						{ ...resolvedEpisodeState, episode: savedEpisode },
+						{ revalidate: false },
+					);
+				}
 				await mutateMediaAssets();
 				await mutateSelectedStoryboardVideos();
 			} catch (error) {
@@ -314,6 +326,7 @@ export const EpisodeTimelineView: React.FC<EpisodeTimelineViewProps> = ({
 			mutateMediaAssets,
 			mutateSelectedStoryboardVideos,
 			projectId,
+			resolvedEpisodeState,
 			setEpisode,
 			setVideoClipVideoUrl,
 			toast,
@@ -688,33 +701,46 @@ export const EpisodeTimelineView: React.FC<EpisodeTimelineViewProps> = ({
 		onOpenReferenceGeneration: openReferenceSectionGeneration,
 	});
 
-	if (
-		resolvedEpisodeError ||
-		isEpisodeValidating ||
-		!resolvedEpisode ||
-		episode.id !== resolvedEpisode.id
-	) {
-		return (
-			<div className="grid h-full min-h-0 place-items-center p-4">
-				{resolvedEpisodeError ? (
-					<div role="alert" className="space-y-3 text-center text-sm">
-						<p className="text-error-foreground">时间轴读取失败，请重试。</p>
-						<Button variant="outline" size="sm" onClick={() => void mutateEpisodeState()}>
-							重试
-						</Button>
-					</div>
-				) : (
-					<p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
-						<Loader2 className="size-4 animate-spin" />
-						正在读取时间轴
-					</p>
+	const videoGenerationDialog = (
+		<VideoGenerationDialog
+			activeTargetId={selectedClip?.id}
+			targets={episode.tracks
+				.filter((track) => track.type === "video")
+				.flatMap((track) =>
+					track.clips.map((clip) => ({
+						id: clip.id,
+						title: clip.title,
+						thumbnailUrl: clip.thumbnailUrl ?? clip.posterUrl,
+					})),
 				)}
-			</div>
-		);
-	}
+			onSelectTarget={handleTimelineClipGenerate}
+			open={episodeVideoRequest.open}
+			title={episodeVideoRequest.title}
+			titleId={episodeVideoGenerationTitleId}
+			workspaceProps={episodeVideoRequest.workspaceProps}
+			onOpenChange={episodeVideoRequest.onOpenChange}
+		/>
+	);
+	const episodeLoadingFallback = (
+		<div className="grid h-full min-h-0 place-items-center p-4">
+			{resolvedEpisodeError ? (
+				<div role="alert" className="space-y-3 text-center text-sm">
+					<p className="text-error-foreground">时间轴读取失败，请重试。</p>
+					<Button variant="outline" size="sm" onClick={() => void mutateEpisodeState()}>
+						重试
+					</Button>
+				</div>
+			) : (
+				<p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
+					<Loader2 className="size-4 animate-spin" />
+					正在读取时间轴
+				</p>
+			)}
+		</div>
+	);
 
-	return (
-		<div className="flex h-full min-h-0 flex-col bg-ide-editor text-ide-editor-foreground">
+	const timelineContent = (
+		<>
 			<div className="flex justify-end border-b border-border px-3 py-1">
 				<Button
 					ref={nleEntryRef}
@@ -865,24 +891,13 @@ export const EpisodeTimelineView: React.FC<EpisodeTimelineViewProps> = ({
 					onTogglePlayback={handleTimelinePlaybackToggle}
 				/>
 			</main>
-			<VideoGenerationDialog
-				activeTargetId={selectedClip?.id}
-				targets={episode.tracks
-					.filter((track) => track.type === "video")
-					.flatMap((track) =>
-						track.clips.map((clip) => ({
-							id: clip.id,
-							title: clip.title,
-							thumbnailUrl: clip.thumbnailUrl ?? clip.posterUrl,
-						})),
-					)}
-				onSelectTarget={handleTimelineClipGenerate}
-				open={episodeVideoRequest.open}
-				title={episodeVideoRequest.title}
-				titleId={episodeVideoGenerationTitleId}
-				workspaceProps={episodeVideoRequest.workspaceProps}
-				onOpenChange={episodeVideoRequest.onOpenChange}
-			/>
+		</>
+	);
+
+	return (
+		<div className="flex h-full min-h-0 flex-col bg-ide-editor text-ide-editor-foreground">
+			{hasResolvedEpisode ? timelineContent : episodeLoadingFallback}
+			{videoGenerationDialog}
 		</div>
 	);
 };

@@ -59,6 +59,16 @@ vi.mock("@/domains/workspace/api/media", () => ({
 			: `/media-assets/${encodeURIComponent(id)}/references`;
 	},
 	getMediaAssetReferences: vi.fn(async () => ({ references: [] })),
+	getAssetCatalogAnalysis: vi.fn(async () => ({
+		assetId: "",
+		revision: "",
+		status: "ready",
+		storageKind: "local",
+		kind: "image",
+		filename: "",
+		sizeBytes: 0,
+		colors: [],
+	})),
 	uploadMediaAsset: vi.fn(),
 	updateMediaAsset: vi.fn(),
 	updateMediaAssetMetadata: vi.fn(),
@@ -69,6 +79,8 @@ vi.mock("@/domains/workspace/api/media", () => ({
 }));
 vi.mock("@/domains/workspace/api/library-folders", () => ({
 	libraryFoldersKey: (id: string) => `/folders/${id}`,
+	libraryFolderRolesKey: "/asset-library-folders/layout",
+	getLibraryFolderRoles: vi.fn(async () => ({ folderRoles: [] })),
 	getLibraryFolders: vi.fn(),
 	createLibraryFolder: vi.fn(),
 	deleteLibraryFolder: vi.fn(),
@@ -172,6 +184,29 @@ describe("project material library page", () => {
 			expect(screen.queryByText(/素材库加载失败/)).not.toBeInTheDocument();
 		},
 	);
+
+	it("hides text assets by default and reveals them from the filter", async () => {
+		vi.mocked(getMediaAssets).mockResolvedValue({
+			assets: [
+				asset("still", "still.png", "2026-10-15T10:00:00Z"),
+				{
+					...asset("notes", "notes.txt", "2026-10-15T09:00:00Z"),
+					kind: "text",
+					mimeType: "text/plain",
+				},
+			],
+		});
+		mount();
+		await screen.findByRole("button", { name: "预览 still.png" });
+		expect(screen.queryByRole("button", { name: "预览 notes.txt" })).not.toBeInTheDocument();
+
+		fireEvent.click(screen.getByRole("button", { name: "筛选素材" }));
+		const hideText = screen.getByRole("checkbox", { name: "隐藏文本" });
+		expect(hideText).toBeChecked();
+		fireEvent.click(hideText);
+		expect(screen.getByRole("button", { name: "预览 notes.txt" })).toBeInTheDocument();
+		expect(screen.getByLabelText("当前路径")).toHaveTextContent(/hideText=false/);
+	});
 
 	it("shows the real root empty state and returns to the original document", async () => {
 		mount({

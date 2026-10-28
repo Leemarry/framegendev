@@ -286,6 +286,26 @@ describe("mention suggestion items", () => {
 		expect(assetItem?.previewUrl).toBe("/api/v1/projects/project-a/assets/asset-image/content");
 	});
 
+	it("includes project media library assets from the media getter", () => {
+		useDocumentsStore.setState({ documents: [], assets: [] });
+
+		const items = createMentionItems("", {
+			getMediaAssets: () => [
+				{
+					filename: "素材库参考图.png",
+					id: "media-asset-image",
+					kind: "image",
+					mimeType: "image/png",
+					url: "/api/v1/media-assets/media-asset-image/content",
+				},
+			],
+		});
+		const assetItem = items.find((item) => item.kind === "asset");
+
+		expect(assetItem?.title).toBe("素材库参考图.png");
+		expect(assetItem?.previewUrl).toBe("/api/v1/media-assets/media-asset-image/content");
+	});
+
 	it("renders parent sources and child nodes as a joined cascader", () => {
 		useDocumentsStore.setState({
 			documents: [

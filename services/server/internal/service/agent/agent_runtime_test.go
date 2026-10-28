@@ -606,7 +606,9 @@ func (runner notifyingLifecycleAgentRunner) Run(
 }
 
 type runtimeTestDocumentStore struct {
-	dir string
+	dir       string
+	documents []mediamcp.WorkspaceDocument
+	err       error
 }
 
 func (store runtimeTestDocumentStore) Dir() string {
@@ -621,8 +623,8 @@ func (store runtimeTestDocumentStore) ProjectDir(projectID string) (string, erro
 	return dir, nil
 }
 
-func (runtimeTestDocumentStore) ListWorkspaceDocuments(string) (model.WorkspaceDocumentsResponse, error) {
-	return model.WorkspaceDocumentsResponse{}, nil
+func (store runtimeTestDocumentStore) ListWorkspaceDocuments(string) (model.WorkspaceDocumentsResponse, error) {
+	return model.WorkspaceDocumentsResponse{Documents: store.documents}, store.err
 }
 
 func (runtimeTestDocumentStore) GetWorkspaceDocument(string, string) (mediamcp.WorkspaceDocument, bool, error) {

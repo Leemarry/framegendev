@@ -229,6 +229,31 @@ export const setActiveAgentBackend = async (id: string) => {
 	return response.data;
 };
 
+/** One item of a backend self-check (launcher / config / credentials / models). */
+export interface AgentBackendHealthCheck {
+	name: string;
+	status: "ok" | "warn" | "error";
+	detail: string;
+	hint?: string;
+}
+
+/** Self-check result returned by GET /agent/backends/:id/health. */
+export interface AgentBackendHealth {
+	id: string;
+	state: "ok" | "error" | "unsupported";
+	summary: string;
+	checks?: AgentBackendHealthCheck[];
+}
+
+export const agentBackendHealthKey = (id: string) => `${agentBackendsKey}/${id}/health`;
+
+export const getAgentBackendHealth = async (id: string) => {
+	const response = await httpClient.get<AgentBackendHealth>(agentBackendHealthKey(id), {
+		timeout: 30000,
+	});
+	return response.data;
+};
+
 export const agentRuntimeConfigKey = (projectId?: string | null) =>
 	projectAgentPath(projectId, "/runtime-config");
 

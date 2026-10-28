@@ -351,6 +351,10 @@ func registerGenerationRoutes(apiRoutes *gin.RouterGroup, handlers Handlers) {
 		"/generation/tasks/:taskId/retry",
 		handlers.GenerationTasks.HandleRetryGenerationTask,
 	)
+	apiRoutes.POST(
+		"/generation/tasks/:taskId/reconcile",
+		handlers.GenerationTasks.HandleReconcileGenerationTask,
+	)
 	apiRoutes.PATCH(
 		"/generation/tasks/:taskId/assets/:assetIndex",
 		handlers.GenerationTasks.HandleUpdateGenerationTaskAsset,
@@ -456,10 +460,6 @@ func registerProjectRoutes(projectRoutes *gin.RouterGroup, handlers Handlers) {
 		"/generation/selected-assets/:selectedAssetId",
 		handlers.GenerationTasks.HandleDeleteSelectedGenerationAsset,
 	)
-	registerWorkspaceRoutes(projectRoutes, handlers)
-	registerAgentRoutes(projectRoutes, handlers)
-	registerProjectGenerationNotificationRoutes(projectRoutes, handlers.GenerationTasks)
-}
 	projectRoutes.GET(
 		"/document-section-reference-images",
 		handlers.GenerationTasks.HandleListSectionReferenceImages,
@@ -468,6 +468,10 @@ func registerProjectRoutes(projectRoutes *gin.RouterGroup, handlers Handlers) {
 		"/documents/:documentId/sections/:sectionId/reference-images",
 		handlers.GenerationTasks.HandlePutSectionReferenceImages,
 	)
+	registerWorkspaceRoutes(projectRoutes, handlers)
+	registerAgentRoutes(projectRoutes, handlers)
+	registerProjectGenerationNotificationRoutes(projectRoutes, handlers.GenerationTasks)
+}
 
 func registerWorkspaceRoutes(projectRoutes *gin.RouterGroup, handlers Handlers) {
 	projectRoutes.GET("/workspace/state", handlers.Workspace.HandleGetWorkspaceState)

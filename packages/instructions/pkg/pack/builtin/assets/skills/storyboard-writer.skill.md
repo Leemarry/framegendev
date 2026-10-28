@@ -2,6 +2,7 @@
 name: storyboard-writer
 title: 分镜脚本写作
 description: 编辑 storyboard 类型文档时使用：把剧本拆成符合红果节奏红线的分镜，一镜一句台词，输出可直接供 Seedance 2.0 等视频模型使用的镜头提示词
+group: 写作
 document_category: storyboard
 ---
 # 类型专属写作指导：电影级分镜（storyboard）

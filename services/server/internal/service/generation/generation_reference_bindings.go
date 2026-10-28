@@ -12,11 +12,12 @@ func normalizeGenerationReferenceBindings(bindings []GenerationReferenceBinding)
 	seen := map[string]struct{}{}
 	for _, binding := range bindings {
 		next := GenerationReferenceBinding{
-			Kind:       strings.ToLower(strings.TrimSpace(binding.Kind)),
-			DocumentID: strings.TrimSpace(binding.DocumentID),
-			BlockID:    strings.TrimSpace(binding.BlockID),
-			AssetID:    strings.TrimSpace(binding.AssetID),
-			URL:        strings.TrimSpace(binding.URL),
+			Kind:          strings.ToLower(strings.TrimSpace(binding.Kind)),
+			DocumentID:    strings.TrimSpace(binding.DocumentID),
+			BlockID:       strings.TrimSpace(binding.BlockID),
+			AssetID:       strings.TrimSpace(binding.AssetID),
+			URL:           strings.TrimSpace(binding.URL),
+			ReferenceName: strings.TrimSpace(binding.ReferenceName),
 		}
 		if next.DocumentID == "" || (next.AssetID == "" && next.URL == "") {
 			continue

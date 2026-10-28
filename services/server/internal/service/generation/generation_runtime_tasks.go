@@ -76,6 +76,80 @@ func (workflow *GenerationService) GetGenerationVideo(ctx context.Context, id st
 	return messageResponse, http.StatusOK, nil
 }
 
+// ReconcileGenerationTask polls an already-submitted task through a current
+// provider route. It never calls Generate, so an upstream task that already
+// exists cannot be submitted or charged a second time.
+func (workflow *GenerationService) ReconcileGenerationTask(ctx context.Context, id string, routeID string) (generationMessageResponse, int, error) {
+	task, found, err := workflow.generationTasks.Get(strings.TrimSpace(id))
+	if err != nil {
+		return generationMessageResponse{}, http.StatusInternalServerError, err
+	}
+	if !found {
+		return generationMessageResponse{}, http.StatusNotFound, fmt.Errorf("generation task not found")
+	}
+	if strings.EqualFold(strings.TrimSpace(task.Status), "completed") && len(task.Assets) > 0 {
+		return GenerationResponseFromTask(task), http.StatusOK, nil
+	}
+	pollID := GenerationTaskProviderPollID(task)
+	if pollID == "" {
+		return generationMessageResponse{}, http.StatusBadRequest, fmt.Errorf("任务没有可拉取的供应商任务 ID")
+	}
+	routeID = strings.TrimSpace(routeID)
+	if routeID == "" {
+		return generationMessageResponse{}, http.StatusBadRequest, fmt.Errorf("routeId 不能为空")
+	}
+	route, err := workflow.resolveGenerationRoute(generationMessageRequest{RouteID: routeID})
+	if err != nil {
+		return generationMessageResponse{}, http.StatusBadRequest, err
+	}
+	if string(route.Kind) != strings.TrimSpace(task.Kind) {
+		return generationMessageResponse{}, http.StatusConflict, fmt.Errorf("供应商路由类型与任务不一致")
+	}
+	if task.Model != "" && route.Model != "" && route.Model != task.Model {
+		return generationMessageResponse{}, http.StatusConflict, fmt.Errorf("供应商路由模型与任务不一致")
+	}
+	if !IsAsyncMediaRoute(route) {
+		return generationMessageResponse{}, http.StatusBadRequest, fmt.Errorf("供应商路由不是可轮询的异步任务")
+	}
+
+	provider, err := workflow.newGenerationProvider(route)
+	if err != nil {
+		_ = workflow.generationTasks.RecordAttempt(task.ID, "reconcile", task.Status, "重新拉取所需供应商未配置。", err)
+		return generationMessageResponse{}, http.StatusServiceUnavailable, err
+	}
+
+	pollCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	response, err := provider.Get(pollCtx, pollID)
+	if err != nil {
+		_ = workflow.generationTasks.RecordAttempt(task.ID, "reconcile", task.Status, "重新拉取任务失败。", err)
+		return generationMessageResponse{}, http.StatusBadGateway, err
+	}
+	if strings.EqualFold(strings.TrimSpace(response.Status), "completed") && len(response.Assets) == 0 {
+		err := fmt.Errorf("上游任务已完成，但没有返回可下载素材")
+		_ = workflow.generationTasks.RecordAttempt(task.ID, "reconcile", task.Status, "重新拉取任务失败。", err)
+		return generationMessageResponse{}, http.StatusBadGateway, err
+	}
+
+	response = workflow.cacheGenerationResponseAssetsForTask(ctx, response, task)
+	messageResponse := GenerationResponseFromCore(response, task.Kind)
+	messageResponse.ID = task.ID
+	updatedTask := GenerationTaskWithMessage(task, messageResponse)
+	if updatedTask.ProviderTaskID == "" {
+		updatedTask.ProviderTaskID = pollID
+	}
+	existed, err := workflow.generationTasks.UpsertExisting(updatedTask)
+	if err != nil {
+		return generationMessageResponse{}, http.StatusInternalServerError, err
+	}
+	if !existed {
+		return generationMessageResponse{}, http.StatusNotFound, fmt.Errorf("generation task not found")
+	}
+	workflow.syncGenerationNotificationTask(updatedTask)
+	_ = workflow.generationTasks.RecordAttempt(task.ID, "reconcile", messageResponse.Status, "已使用当前供应商配置重新拉取已提交任务。", nil)
+	return messageResponse, http.StatusOK, nil
+}
+
 // RetryGenerationTask retries a generation task for HTTP handlers.
 func (workflow *GenerationService) RetryGenerationTask(ctx context.Context, id string) (generationMessageResponse, int, error) {
 	task, ok, err := workflow.generationTasks.Get(id)
@@ -107,6 +181,7 @@ func (workflow *GenerationService) RetryGenerationTask(ctx context.Context, id s
 		SourceRefs:        task.SourceRefs,
 		AssetTitle:        generationAssetTitleFromTask(task),
 		ReferenceURLs:     task.ReferenceURLs,
+		ReferenceMedia:    task.ReferenceMedia,
 		ReferenceAssetIDs: task.ReferenceAssetIDs,
 		Params:            task.Params,
 	}
@@ -149,7 +224,10 @@ func (workflow *GenerationService) RetryGenerationTask(ctx context.Context, id s
 	payload.Model = generationModelForReferences(route, payload.Model, referenceURLs)
 	task.Model = payload.Model
 
-	generationRequest := GenerationRequestFromMessage(payload, route, referenceURLs)
+	generationRequest, err := workflow.generationRequestFromMessage(payload, route, referenceURLs)
+	if err != nil {
+		return generationMessageResponse{}, http.StatusBadRequest, err
+	}
 	generationRequest.Prompt = workflow.providerPromptForGeneration(route, payload)
 	if err := coregeneration.ValidateRequestForRoute(generationRequest, route); err != nil {
 		return generationMessageResponse{}, http.StatusBadRequest, err
@@ -266,6 +344,7 @@ func (workflow *GenerationService) generationRequestForTask(
 		SourceRefs:        task.SourceRefs,
 		AssetTitle:        generationAssetTitleFromTask(task),
 		ReferenceURLs:     task.ReferenceURLs,
+		ReferenceMedia:    task.ReferenceMedia,
 		ReferenceAssetIDs: task.ReferenceAssetIDs,
 		Params:            task.Params,
 	}
@@ -286,7 +365,10 @@ func (workflow *GenerationService) generationRequestForTask(
 	if err != nil {
 		return coregeneration.Request{}, err
 	}
-	request := GenerationRequestFromMessage(payload, route, referenceURLs)
+	request, err := workflow.generationRequestFromMessage(payload, route, referenceURLs)
+	if err != nil {
+		return coregeneration.Request{}, err
+	}
 	request.Prompt = workflow.providerPromptForGeneration(route, payload)
 	if err := coregeneration.ValidateRequestForRoute(request, route); err != nil {
 		return coregeneration.Request{}, err
@@ -404,88 +486,6 @@ func (workflow *GenerationService) ListSelectedGenerationAssets(projectID string
 	return SelectedGenerationAssetsResponse{Assets: filterSelectedGenerationAssets(assets, query)}, nil
 }
 
-// UpdateSelectedGenerationAsset selects or unselects one project asset.
-func (workflow *GenerationService) UpdateSelectedGenerationAsset(projectID string, request UpdateSelectedGenerationAssetRequest) (UpdateSelectedGenerationAssetResponse, int, error) {
-	projectID = GenerationProjectIDForRequest(projectID, "")
-	if projectID == "" {
-		return UpdateSelectedGenerationAssetResponse{}, http.StatusBadRequest, fmt.Errorf("project id is required")
-	}
-	selected := true
-	if request.Selected != nil {
-		selected = *request.Selected
-	}
-	workflow.hydrateSelectedAssetRequestFromMedia(&request, projectID)
-	if !selected {
-		deleted, err := workflow.generationTasks.DeleteSelectedAssetByRequest(projectID, request)
-		if errors.Is(err, errSelectedAssetTaskProject) || errors.Is(err, errSelectedAssetMediaProject) {
-			return UpdateSelectedGenerationAssetResponse{}, http.StatusNotFound, err
-		}
-		if err != nil {
-			return UpdateSelectedGenerationAssetResponse{}, http.StatusInternalServerError, err
-		}
-		return UpdateSelectedGenerationAssetResponse{Deleted: deleted}, http.StatusOK, nil
-	}
-	if selectedGenerationResourceType(request.ResourceType) == "" {
-		return UpdateSelectedGenerationAssetResponse{}, http.StatusBadRequest, fmt.Errorf("resourceType is required")
-	}
-	if err := workflow.hydrateSelectedAssetRequestFromVoicePreview(&request, projectID); err != nil {
-		return UpdateSelectedGenerationAssetResponse{}, http.StatusInternalServerError, err
-	}
-	asset, ok, err := workflow.generationTasks.UpsertSelectedAsset(projectID, request)
-	if errors.Is(err, errSelectedAssetTaskProject) || errors.Is(err, errSelectedAssetMediaProject) {
-		return UpdateSelectedGenerationAssetResponse{}, http.StatusNotFound, err
-	}
-	if err != nil {
-		return UpdateSelectedGenerationAssetResponse{}, http.StatusInternalServerError, err
-	}
-	if !ok {
-		return UpdateSelectedGenerationAssetResponse{}, http.StatusNotFound, fmt.Errorf("selected asset source was not found")
-	}
-	return UpdateSelectedGenerationAssetResponse{Asset: &asset}, http.StatusOK, nil
-}
-
-// DeleteSelectedGenerationAsset removes one selected project asset by ID.
-func (workflow *GenerationService) DeleteSelectedGenerationAsset(projectID string, id string) (bool, error) {
-	projectID = GenerationProjectIDForRequest(projectID, "")
-	if projectID == "" {
-		return false, fmt.Errorf("project id is required")
-	}
-	return workflow.generationTasks.DeleteSelectedAsset(projectID, id)
-}
-
-func (workflow *GenerationService) hydrateSelectedAssetRequestFromMedia(request *UpdateSelectedGenerationAssetRequest, projectID string) {
-	if workflow == nil || workflow.mediaAssets == nil || request == nil {
-		return
-	}
-	mediaAssetID := strings.TrimSpace(request.MediaAssetID)
-	if mediaAssetID == "" {
-		mediaAssetID = libraryAssetIDFromGenerationAssetURL(request.URL)
-	}
-	if mediaAssetID == "" {
-		return
-	}
-	asset, ok, err := workflow.mediaAssets.Get(mediaAssetID)
-	if err != nil || !ok || !mediaAssetMatchesGenerationProject(asset.ProjectID, projectID) {
-		return
-	}
-	request.MediaAssetID = asset.ID
-	if strings.TrimSpace(request.Kind) == "" {
-		request.Kind = asset.Kind
-	}
-	if strings.TrimSpace(request.Title) == "" {
-		request.Title = asset.Filename
-	}
-	if strings.TrimSpace(request.URL) == "" {
-		request.URL = asset.URL
-	}
-	if strings.TrimSpace(request.MIMEType) == "" {
-		request.MIMEType = asset.MIMEType
-	}
-	if strings.TrimSpace(request.SourceType) == "" {
-		request.SourceType = "uploaded"
-	}
-}
-
 // ListSectionReferenceImages returns explicit additional reference images for
 // one project document. The single selected/main image is returned separately
 // by ListSelectedGenerationAssets.
@@ -591,6 +591,88 @@ func sectionReferenceImageRecordFromModel(model domain.ProjectSectionReferenceIm
 		SortOrder:  model.SortOrder,
 		CreatedAt:  domain.StringFromTime(model.CreatedAt),
 		UpdatedAt:  domain.StringFromTime(model.UpdatedAt),
+	}
+}
+
+// UpdateSelectedGenerationAsset selects or unselects one project asset.
+func (workflow *GenerationService) UpdateSelectedGenerationAsset(projectID string, request UpdateSelectedGenerationAssetRequest) (UpdateSelectedGenerationAssetResponse, int, error) {
+	projectID = GenerationProjectIDForRequest(projectID, "")
+	if projectID == "" {
+		return UpdateSelectedGenerationAssetResponse{}, http.StatusBadRequest, fmt.Errorf("project id is required")
+	}
+	selected := true
+	if request.Selected != nil {
+		selected = *request.Selected
+	}
+	workflow.hydrateSelectedAssetRequestFromMedia(&request, projectID)
+	if !selected {
+		deleted, err := workflow.generationTasks.DeleteSelectedAssetByRequest(projectID, request)
+		if errors.Is(err, errSelectedAssetTaskProject) || errors.Is(err, errSelectedAssetMediaProject) {
+			return UpdateSelectedGenerationAssetResponse{}, http.StatusNotFound, err
+		}
+		if err != nil {
+			return UpdateSelectedGenerationAssetResponse{}, http.StatusInternalServerError, err
+		}
+		return UpdateSelectedGenerationAssetResponse{Deleted: deleted}, http.StatusOK, nil
+	}
+	if selectedGenerationResourceType(request.ResourceType) == "" {
+		return UpdateSelectedGenerationAssetResponse{}, http.StatusBadRequest, fmt.Errorf("resourceType is required")
+	}
+	if err := workflow.hydrateSelectedAssetRequestFromVoicePreview(&request, projectID); err != nil {
+		return UpdateSelectedGenerationAssetResponse{}, http.StatusInternalServerError, err
+	}
+	asset, ok, err := workflow.generationTasks.UpsertSelectedAsset(projectID, request)
+	if errors.Is(err, errSelectedAssetTaskProject) || errors.Is(err, errSelectedAssetMediaProject) {
+		return UpdateSelectedGenerationAssetResponse{}, http.StatusNotFound, err
+	}
+	if err != nil {
+		return UpdateSelectedGenerationAssetResponse{}, http.StatusInternalServerError, err
+	}
+	if !ok {
+		return UpdateSelectedGenerationAssetResponse{}, http.StatusNotFound, fmt.Errorf("selected asset source was not found")
+	}
+	return UpdateSelectedGenerationAssetResponse{Asset: &asset}, http.StatusOK, nil
+}
+
+// DeleteSelectedGenerationAsset removes one selected project asset by ID.
+func (workflow *GenerationService) DeleteSelectedGenerationAsset(projectID string, id string) (bool, error) {
+	projectID = GenerationProjectIDForRequest(projectID, "")
+	if projectID == "" {
+		return false, fmt.Errorf("project id is required")
+	}
+	return workflow.generationTasks.DeleteSelectedAsset(projectID, id)
+}
+
+func (workflow *GenerationService) hydrateSelectedAssetRequestFromMedia(request *UpdateSelectedGenerationAssetRequest, projectID string) {
+	if workflow == nil || workflow.mediaAssets == nil || request == nil {
+		return
+	}
+	mediaAssetID := strings.TrimSpace(request.MediaAssetID)
+	if mediaAssetID == "" {
+		mediaAssetID = libraryAssetIDFromGenerationAssetURL(request.URL)
+	}
+	if mediaAssetID == "" {
+		return
+	}
+	asset, ok, err := workflow.mediaAssets.Get(mediaAssetID)
+	if err != nil || !ok || !mediaAssetMatchesGenerationProject(asset.ProjectID, projectID) {
+		return
+	}
+	request.MediaAssetID = asset.ID
+	if strings.TrimSpace(request.Kind) == "" {
+		request.Kind = asset.Kind
+	}
+	if strings.TrimSpace(request.Title) == "" {
+		request.Title = asset.Filename
+	}
+	if strings.TrimSpace(request.URL) == "" {
+		request.URL = asset.URL
+	}
+	if strings.TrimSpace(request.MIMEType) == "" {
+		request.MIMEType = asset.MIMEType
+	}
+	if strings.TrimSpace(request.SourceType) == "" {
+		request.SourceType = "uploaded"
 	}
 }
 

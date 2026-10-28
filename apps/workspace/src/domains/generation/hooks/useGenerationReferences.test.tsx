@@ -82,6 +82,33 @@ describe("useGenerationReferences", () => {
 		vi.clearAllMocks();
 	});
 
+	it("keeps all reference inputs selectable for an unverified custom video route", () => {
+		const route: GenerationRoute = {
+			...videoRoute,
+			adapter: "openai-video",
+			provider: "custom-relay",
+			referenceCapability: "unknown",
+			referenceKinds: [],
+		};
+		const { result } = renderHook(() =>
+			useGenerationReferences({
+				extraReferenceAssetIds: [],
+				extraReferenceUrls: [],
+				mediaAssetProjectId: "project-a",
+				mediaAssets: [],
+				mutateMediaAssets: vi.fn(),
+				prompt: "scene",
+				selectedRoute: route,
+				setError: vi.fn(),
+			}),
+		);
+		expect(Array.from(result.current.selectableReferenceKinds).sort()).toEqual([
+			"audio",
+			"image",
+			"video",
+		]);
+	});
+
 	it("selects an uploaded video when the active video route supports video references", async () => {
 		const uploadedVideo = mediaAsset({
 			filename: "scene.mp4",

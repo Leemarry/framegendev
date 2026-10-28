@@ -188,7 +188,7 @@ func TestAsyncMediaSubmitReadsTaskIDFromNestedShapes(t *testing.T) {
 		{"generation_id", `{"generation_id":"e"}`, "e"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				_, _ = io.WriteString(w, test.body)
 			}))
 			defer server.Close()
@@ -210,7 +210,7 @@ func TestAsyncMediaSubmitRejectsMissingTaskIDAndUpstreamError(t *testing.T) {
 		{"上游报错", `{"error":{"message":"积分不足"}}`},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				_, _ = io.WriteString(w, test.body)
 			}))
 			defer server.Close()
@@ -242,8 +242,10 @@ func TestAsyncMediaGenerateGuardsLocalCapabilities(t *testing.T) {
 	}
 	noReference := videoModel()
 	noReference.MaxReferenceImages = 0
+	zero := 0
+	noReference.Capabilities = &Capabilities{Params: CapabilityParams{MaxReferenceImages: &zero}}
 	provider = &AsyncMediaProvider{Definition: Definition{BaseURL: "https://relay.example.com"}, Model: noReference}
-	if _, err := provider.Generate(context.Background(), generation.Request{Prompt: "p", ReferenceURLs: []string{"a"}}); err == nil || !strings.Contains(err.Error(), "未声明参考素材能力") {
+	if _, err := provider.Generate(context.Background(), generation.Request{Prompt: "p", ReferenceURLs: []string{"a"}}); err == nil || !strings.Contains(err.Error(), "不支持参考图片") {
 		t.Fatalf("err = %v", err)
 	}
 }
@@ -275,7 +277,7 @@ func TestAsyncMediaStatusPolling(t *testing.T) {
 		{"完成并给出 url", `{"status":"succeeded","url":"https://cdn.example.com/v.mp4"}`, "completed", "https://cdn.example.com/v.mp4", false},
 		{"完成并给出嵌套 url", `{"status":"completed","output":{"url":"https://cdn.example.com/x.mp4"}}`, "completed", "https://cdn.example.com/x.mp4", false},
 		{"完成并给出数组结果", `{"status":"success","data":[{"url":"https://cdn.example.com/y.mp4"}]}`, "completed", "https://cdn.example.com/y.mp4", false},
-		{"失败", `{"status":"failed","error":"上游拒绝"}`, "", "", true},
+		{"失败", `{"status":"failed","error":"上游拒绝"}`, "failed", "", false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -354,7 +356,7 @@ func TestAsyncMediaAudioDownloadDefaultsToMPEG(t *testing.T) {
 			_, _ = io.WriteString(w, `{"status":"completed"}`)
 		case "/music/generations/a-1/content":
 			// No Content-Type on purpose: the asset kind decides the fallback.
-			_, _ = w.Write([]byte("fake-mp3"))
+			_, _ = w.Write([]byte("ID3\x04\x00\x00audio"))
 		default:
 			t.Errorf("unexpected path %s", r.URL.Path)
 		}
@@ -376,13 +378,13 @@ func TestAsyncMediaAudioDownloadDefaultsToMPEG(t *testing.T) {
 	}
 }
 
-func TestAsyncMediaCompletedWithoutURLRequiresContentPath(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+func TestAsyncMediaCompletedWithoutURLRejectsEmptyDownloadResult(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = io.WriteString(w, `{"status":"completed"}`)
 	}))
 	defer server.Close()
 	provider := &AsyncMediaProvider{Definition: Definition{BaseURL: server.URL}, Model: videoModel()}
-	if _, err := provider.Get(context.Background(), "abc"); err == nil || !strings.Contains(err.Error(), "下载路径") {
+	if _, err := provider.Get(context.Background(), "abc"); err == nil || !strings.Contains(err.Error(), "下载接口") {
 		t.Fatalf("err = %v", err)
 	}
 }

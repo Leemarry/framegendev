@@ -52,6 +52,7 @@ export interface BuildAssetLibraryItemsInput {
 export interface FilterAssetLibraryItemsOptions {
 	usage?: AssetLibraryUsageFilter;
 	kind?: AssetLibraryKindFilter;
+	hideText?: boolean;
 	provenance?: AssetLibraryProvenanceFilter;
 	query?: string;
 	rating?: AssetLibraryRatingFilter;
@@ -141,6 +142,7 @@ export const filterAssetLibraryItems = (
 	items: AssetLibraryItem[],
 	{
 		kind = "all",
+		hideText = false,
 		provenance = "all",
 		query = "",
 		rating = "all",
@@ -168,6 +170,8 @@ export const filterAssetLibraryItems = (
 				return false;
 		}
 		if (kind !== "all" && item.kind !== kind) return false;
+		// Hiding text is a default view shortcut; an explicit text type always wins.
+		if (hideText && kind === "all" && item.kind === "text") return false;
 		if (provenance !== "all" && assetLibraryItemProvenance(item) !== provenance) return false;
 		if (source !== "all" && !assetLibraryItemMatchesSource(item, source)) return false;
 		if (resourceType !== "all" && !item.selectedResourceTypes.includes(resourceType)) return false;

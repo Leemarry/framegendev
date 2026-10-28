@@ -150,6 +150,39 @@ headless 模式没有 `--model` 参数，模型只能通过 profile / `--patch` 
 路径引用）、`image`（明确告知本后端不能接收内联图片，而不是静默丢弃）。这些分支是给
 `dsh-acp` 这个通用 ACP agent 二进制用的协议兼容，本产品不会产生。
 
+## 凭据自动跟随（本地能跑 ⇒ 项目就能跑）
+
+DSH 的 provider 用 `apiKeyEnv` 声明密钥来源。桌面端把中转密钥存在自己的凭据库里，而 headless
+不一定会读到同一条记录（实测 0.2.1-rc.2 只认 `records.<id>.{kind,payload}`，旧格式里顶格的
+`refs:` 不再生效），于是项目里一发消息就报
+`MISSING_CREDENTIAL: llm-pi-ai: no credential for provider route "sub2api"`。
+
+适配器现在会：
+
+1. 从 `--dump-config` 里取出所有 `apiKeyEnv` 名字（`ParseAPIKeyEnvNames`）；
+2. 逐个看环境变量，缺的再去 DSH 凭据文件（`$DSH_HOME/.credentials.yaml` 或 `~/.dsh/.credentials.yaml`）
+   的 `refs` 里取；
+3. 只把**缺的那些**注入子进程环境，绝不覆盖已有的环境变量，日志只写名字不写值。
+
+于是"本机 DSH 能跑"就等于"项目里能用"，中转换 key 也只改 DSH 一处。注意：适配器日志受
+`MEDIAGO_DSH_DEBUG` 控制，默认 `io.Discard` —— 产品会把适配器 stderr 当成红色「运行日志」卡片
+渲染在回复开头，所以正常路径必须静默。
+
+## 自检（设置页可见，不花 token）
+
+`GET /api/v1/agent/backends/:id/health` 返回四项检查：
+
+| 检查 | 通过条件 |
+| --- | --- |
+| 启动器 | `dsh.path` 指向的文件存在，或在 PATH 里能找到 dsh |
+| 配置 | `dsh --profile <p> --dump-config` 能跑通 |
+| 凭据 | 每个 `apiKeyEnv` 都能从环境变量或 DSH 凭据库解析到 |
+| 模型 | 能解析出当前模型和可选清单 |
+
+失败时每项带 `hint`（例如"在 DSH 应用的 Models 页面保存 SUB2API_API_KEY，或设置同名环境变量后
+重启后端"）。设置页「模型接入 → Agent 后端」在卡片下方展示 `自检：可用 / 不可用：凭据 未通过`，
+并可点「重新检测」。Codex / OpenCode 返回 `unsupported`，不假装通过。
+
 ## 后端选择器与切换 API
 
 前端不再是"改配置重启"才能换后端：

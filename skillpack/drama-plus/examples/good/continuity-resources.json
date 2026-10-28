@@ -1,0 +1,28 @@
+{
+  "resources": [
+    {
+      "documentId": "cast",
+      "sectionId": "a",
+      "title": "甲",
+      "type": "character"
+    },
+    {
+      "documentId": "cast",
+      "sectionId": "b",
+      "title": "乙",
+      "type": "character"
+    },
+    {
+      "documentId": "cast",
+      "sectionId": "c",
+      "title": "丙",
+      "type": "character"
+    },
+    {
+      "documentId": "sets",
+      "sectionId": "room",
+      "title": "客厅",
+      "type": "scene"
+    }
+  ]
+}

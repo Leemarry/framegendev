@@ -250,7 +250,7 @@ describe("GenerationWorkspace image spec control", () => {
 		cleanup();
 	});
 
-	it.each(["isLoadingHistory", "isRefreshingHistory", "historyError"])(
+	it.each(["isLoadingHistory", "historyError"])(
 		"hides cached history actions while %s and recovers without clearing entries",
 		(flag) => {
 			const mutateTasks = vi.fn(async () => undefined);
@@ -290,6 +290,23 @@ describe("GenerationWorkspace image spec control", () => {
 			]);
 		},
 	);
+
+	it("keeps cached history actions visible while refreshing", () => {
+		const mutateTasks = vi.fn(async () => undefined);
+		const entries = [{ id: "cached-task", kind: "image", content: "Cached local import" }];
+		vi.mocked(useGenerationWorkspace).mockReturnValue({
+			...workspaceDefaults,
+			generationEntries: entries,
+			isRefreshingHistory: true,
+			mutateTasks,
+		} as unknown as ReturnType<typeof useGenerationWorkspace>);
+
+		renderWorkspace();
+
+		expect(screen.getByTestId("generation-chat-panel")).toBeVisible();
+		expect(screen.getByRole("button", { name: "刷新生成历史" })).toBeDisabled();
+		expect(screen.queryByRole("status")).toBeNull();
+	});
 
 	it("shows image spec control in the studio composer and keeps secondary params behind other", () => {
 		vi.mocked(useGenerationWorkspace).mockReturnValue(
@@ -407,11 +424,11 @@ describe("GenerationWorkspace image spec control", () => {
 
 		renderWorkspace();
 
-		expect(screen.getByRole("button", { name: /视频大小/ })).toBeTruthy();
-		expect(screen.getByRole("button", { name: "秒数：5 秒" })).toBeTruthy();
-		expect(screen.queryByText("比例")).toBeNull();
-		expect(screen.queryByText("分辨率")).toBeNull();
-		expect(screen.queryByText("时长")).toBeNull();
+		expect(screen.queryByRole("button", { name: /视频大小/ })).toBeNull();
+		fireEvent.click(screen.getByRole("button", { name: "生成设置" }));
+		expect(screen.getByRole("group", { name: "比例" })).toBeTruthy();
+		expect(screen.getByRole("group", { name: "清晰度" })).toBeTruthy();
+		expect(screen.getByText("视频时长")).toBeTruthy();
 	});
 
 	it("shows and plays local voice previews in the studio audio composer", async () => {

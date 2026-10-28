@@ -1,0 +1,26 @@
+{
+  "kind": "storyboard",
+  "title": "反例·第1集分镜",
+  "episodes": [
+    {
+      "ep": 1,
+      "segments": [
+        {
+          "id": "E1-1",
+          "sceneIndex": 1,
+          "cuts": [
+            { "shot": 1, "beats": [1, 1], "seconds": 7.0, "size": "中近景", "camera": "固定", "characters": ["林小满", "周雨桐", "江野", "王瑞华"], "props": ["信封"], "frame": "四人围在课桌旁" },
+            { "shot": 2, "beats": [3, 3], "seconds": 3.0, "size": "中景", "camera": "固定", "characters": ["林小满"], "frame": "她抬头看向讲台" }
+          ]
+        },
+        {
+          "id": "E01-02",
+          "sceneIndex": 9,
+          "cuts": [
+            { "shot": 1, "beats": [1, 1], "seconds": 3.0, "size": "全景", "camera": "固定", "characters": ["林小满"], "frame": "一个剧本里不存在的场次" }
+          ]
+        }
+      ]
+    }
+  ]
+}

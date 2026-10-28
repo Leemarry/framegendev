@@ -25,19 +25,41 @@ type Asset struct {
 	Metadata map[string]any
 }
 
+// ReferenceRole describes how an input media item should be used by a model.
+type ReferenceRole string
+
+const (
+	ReferenceRoleReference  ReferenceRole = "reference"
+	ReferenceRoleFirstFrame ReferenceRole = "firstFrame"
+	ReferenceRoleLastFrame  ReferenceRole = "lastFrame"
+)
+
+// ReferenceMedia is a typed media input for multimodal generation.
+type ReferenceMedia struct {
+	Kind          Kind          `json:"kind"`
+	Role          ReferenceRole `json:"role,omitempty"`
+	ReferenceName string        `json:"referenceName,omitempty"`
+	URL           string        `json:"url,omitempty"`
+	Base64        string        `json:"base64,omitempty"`
+	MIMEType      string        `json:"mimeType,omitempty"`
+}
+
 // Request describes a media generation request.
 type Request struct {
-	Kind           Kind
-	RouteID        string
-	FamilyID       string
-	VersionID      string
-	Provider       string
-	ProjectID      string
-	ProjectName    string
-	ModelID        string
-	Model          string
-	Prompt         string
-	ReferenceURLs  []string
+	Kind          Kind
+	RouteID       string
+	FamilyID      string
+	VersionID     string
+	Provider      string
+	ProjectID     string
+	ProjectName   string
+	ModelID       string
+	Model         string
+	Prompt        string
+	ReferenceURLs []string
+	// ReferenceMedia is additive to ReferenceURLs. Providers that only support
+	// image URLs continue to use the legacy field.
+	ReferenceMedia []ReferenceMedia
 	OutputFormat   string
 	ResponseFormat string
 	Watermark      *bool

@@ -8,41 +8,44 @@ import (
 
 // GenerationTaskModel is the GORM model for generation tasks.
 type GenerationTaskModel struct {
-	ID              string    `gorm:"column:id;primaryKey"`
-	BatchID         string    `gorm:"column:batch_id;not null;default:'';index:generation_tasks_batch_idx,priority:1"`
-	BatchItemID     string    `gorm:"column:batch_item_id;not null;default:''"`
-	BatchIndex      int       `gorm:"column:batch_index;not null;default:0;index:generation_tasks_batch_idx,priority:2"`
-	ProviderTaskID  string    `gorm:"column:provider_task_id;not null;default:'';index:generation_tasks_provider_task_id_idx"`
-	ConversationID  *string   `gorm:"column:conversation_id;index:generation_tasks_conversation_idx,priority:1"`
-	ProjectID       *string   `gorm:"column:project_id;index:generation_tasks_project_id_idx"`
-	DocumentID      *string   `gorm:"column:document_id;index:generation_tasks_document_id_idx"`
-	SectionID       *string   `gorm:"column:section_id;index:generation_tasks_section_id_idx"`
-	CapabilityID    *string   `gorm:"column:capability_id;index:generation_tasks_capability_idx"`
-	ResourceType    *string   `gorm:"column:resource_type;index:generation_tasks_resource_type_idx"`
-	Kind            string    `gorm:"column:kind;not null;index:generation_tasks_kind_status_updated_idx,priority:1"`
-	RouteID         string    `gorm:"column:route_id;not null"`
-	FamilyID        string    `gorm:"column:family_id;not null"`
-	VersionID       string    `gorm:"column:version_id;not null"`
-	Provider        string    `gorm:"column:provider;not null"`
-	ModelID         string    `gorm:"column:model_id;not null"`
-	Model           string    `gorm:"column:model;not null"`
-	Prompt          string    `gorm:"column:prompt;not null"`
-	SourceRefsJSON  string    `gorm:"column:source_refs_json;not null;default:'[]'"`
-	ParamsJSON      string    `gorm:"column:params_json;not null"`
-	Status          string    `gorm:"column:status;not null;index:generation_tasks_kind_status_updated_idx,priority:2"`
-	Message         string    `gorm:"column:message;not null"`
-	Text            string    `gorm:"column:text;not null;default:''"`
-	InputTokens     int       `gorm:"column:input_tokens;not null;default:0"`
-	OutputTokens    int       `gorm:"column:output_tokens;not null;default:0"`
-	TotalTokens     int       `gorm:"column:total_tokens;not null;default:0"`
-	ReasoningTokens int       `gorm:"column:reasoning_tokens;not null;default:0"`
-	CachedTokens    int       `gorm:"column:cached_tokens;not null;default:0"`
-	Error           string    `gorm:"column:error;not null;default:''"`
-	ErrorCode       string    `gorm:"column:error_code;not null;default:''"`
-	ErrorType       string    `gorm:"column:error_type;not null;default:''"`
-	Retryable       bool      `gorm:"column:retryable;not null;default:false"`
-	CreatedAt       time.Time `gorm:"column:created_at;not null;autoCreateTime:nano"`
-	UpdatedAt       time.Time `gorm:"column:updated_at;not null;autoUpdateTime:nano;index:generation_tasks_kind_status_updated_idx,priority:3,sort:asc"`
+	ID                         string    `gorm:"column:id;primaryKey"`
+	BatchID                    string    `gorm:"column:batch_id;not null;default:'';index:generation_tasks_batch_idx,priority:1"`
+	BatchItemID                string    `gorm:"column:batch_item_id;not null;default:''"`
+	BatchIndex                 int       `gorm:"column:batch_index;not null;default:0;index:generation_tasks_batch_idx,priority:2"`
+	ProviderTaskID             string    `gorm:"column:provider_task_id;not null;default:'';index:generation_tasks_provider_task_id_idx"`
+	ProviderConfigVersion      string    `gorm:"column:provider_config_version;not null;default:''"`
+	ProviderConfigSnapshotJSON string    `gorm:"column:provider_config_snapshot_json;not null;default:''"`
+	ConversationID             *string   `gorm:"column:conversation_id;index:generation_tasks_conversation_idx,priority:1"`
+	ProjectID                  *string   `gorm:"column:project_id;index:generation_tasks_project_id_idx"`
+	DocumentID                 *string   `gorm:"column:document_id;index:generation_tasks_document_id_idx"`
+	SectionID                  *string   `gorm:"column:section_id;index:generation_tasks_section_id_idx"`
+	CapabilityID               *string   `gorm:"column:capability_id;index:generation_tasks_capability_idx"`
+	ResourceType               *string   `gorm:"column:resource_type;index:generation_tasks_resource_type_idx"`
+	Kind                       string    `gorm:"column:kind;not null;index:generation_tasks_kind_status_updated_idx,priority:1"`
+	RouteID                    string    `gorm:"column:route_id;not null"`
+	FamilyID                   string    `gorm:"column:family_id;not null"`
+	VersionID                  string    `gorm:"column:version_id;not null"`
+	Provider                   string    `gorm:"column:provider;not null"`
+	ModelID                    string    `gorm:"column:model_id;not null"`
+	Model                      string    `gorm:"column:model;not null"`
+	Prompt                     string    `gorm:"column:prompt;not null"`
+	SourceRefsJSON             string    `gorm:"column:source_refs_json;not null;default:'[]'"`
+	ReferenceMediaJSON         string    `gorm:"column:reference_media_json;not null;default:'[]'"`
+	ParamsJSON                 string    `gorm:"column:params_json;not null"`
+	Status                     string    `gorm:"column:status;not null;index:generation_tasks_kind_status_updated_idx,priority:2"`
+	Message                    string    `gorm:"column:message;not null"`
+	Text                       string    `gorm:"column:text;not null;default:''"`
+	InputTokens                int       `gorm:"column:input_tokens;not null;default:0"`
+	OutputTokens               int       `gorm:"column:output_tokens;not null;default:0"`
+	TotalTokens                int       `gorm:"column:total_tokens;not null;default:0"`
+	ReasoningTokens            int       `gorm:"column:reasoning_tokens;not null;default:0"`
+	CachedTokens               int       `gorm:"column:cached_tokens;not null;default:0"`
+	Error                      string    `gorm:"column:error;not null;default:''"`
+	ErrorCode                  string    `gorm:"column:error_code;not null;default:''"`
+	ErrorType                  string    `gorm:"column:error_type;not null;default:''"`
+	Retryable                  bool      `gorm:"column:retryable;not null;default:false"`
+	CreatedAt                  time.Time `gorm:"column:created_at;not null;autoCreateTime:nano"`
+	UpdatedAt                  time.Time `gorm:"column:updated_at;not null;autoUpdateTime:nano;index:generation_tasks_kind_status_updated_idx,priority:3,sort:asc"`
 
 	Conversation *GenerationConversationModel     `gorm:"foreignKey:ConversationID;references:ID;constraint:OnDelete:CASCADE"`
 	Project      *WorkspaceProjectModel           `gorm:"foreignKey:ProjectID;references:ID;constraint:OnDelete:CASCADE"`
@@ -151,9 +154,6 @@ func (ProjectSelectedAssetModel) TableName() string {
 	return "project_selected_assets"
 }
 
-// GenerationConversationModel is the GORM model for generation conversations.
-type GenerationConversationModel struct {
-	ID        string    `gorm:"column:id;primaryKey"`
 // ProjectSectionReferenceImageModel stores explicit additional reference images
 // bound to one stable document section. The selected asset table continues to
 // own the single cover/main image; this table only contains additional choices.
@@ -177,6 +177,9 @@ func (ProjectSectionReferenceImageModel) TableName() string {
 	return "project_section_reference_images"
 }
 
+// GenerationConversationModel is the GORM model for generation conversations.
+type GenerationConversationModel struct {
+	ID        string    `gorm:"column:id;primaryKey"`
 	ScopeID   string    `gorm:"column:scope_id;not null;default:'studio';index:generation_conversations_scope_kind_idx,priority:1"`
 	Kind      string    `gorm:"column:kind;not null;index:generation_conversations_scope_kind_idx,priority:2"`
 	Title     string    `gorm:"column:title;not null"`

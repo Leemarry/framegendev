@@ -1,5 +1,5 @@
 import { createPortal } from "react-dom";
-import { useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { DocumentAutomationRunSummary } from "./DocumentAutomationRunSummary";
 import { DocumentBatchToolbar } from "./DocumentBatchToolbar";
 import { Check, Copy, ImageIcon, Settings2, X } from "lucide-react";
@@ -24,6 +24,7 @@ export const DocumentResourcePanel = ({
 	open,
 	onOpen,
 	toolbarTarget,
+	autoOpen = true,
 }: {
 	projectId: string;
 	document: MarkdownDocument;
@@ -31,6 +32,8 @@ export const DocumentResourcePanel = ({
 	open: boolean;
 	onOpen: () => void;
 	toolbarTarget?: HTMLDivElement | null;
+	/** 评论栏占用右侧位置时暂停自动展开，避免新结果把评论顶掉。 */
+	autoOpen?: boolean;
 }) => {
 	const controller = useDocumentGeneration(projectId, document);
 	const { state, resources, eligible, tasks } = controller;
@@ -81,6 +84,32 @@ export const DocumentResourcePanel = ({
 				),
 		);
 	const completedCount = results.filter(({ versions }) => versions.length > 0).length;
+	// This panel is keyed by document in WritingWorkspace. Remember observed work
+	// across polling so closing it stays effective until new work arrives.
+	const observedGenerations = useRef(new Set<string>());
+	const generationKeys = [
+		...results.flatMap(({ versions, partialOutputs, status }) => [
+			...versions.map((version) => `output:${version.key}`),
+			...partialOutputs.map((version) => `partial:${version.key}`),
+			...(status?.kind === "pending" ? [`pending:${status.taskId}`] : []),
+		]),
+		...controller.selected.assets
+			.filter(
+				(asset) =>
+					asset.sourceDocumentId === document.id &&
+					asset.kind === "image" &&
+					resources.some((resource) => resource.sectionId === asset.resourceId),
+			)
+			.map(
+				(asset) =>
+					`selected:${asset.id}:${asset.sourceTaskId ?? asset.taskId ?? ""}:${asset.sourceAssetIndex ?? asset.assetIndex}:${asset.url ?? ""}`,
+			),
+	];
+	useEffect(() => {
+		const hasNewGeneration = generationKeys.some((key) => !observedGenerations.current.has(key));
+		for (const key of generationKeys) observedGenerations.current.add(key);
+		if (autoOpen && hasNewGeneration && !open) onOpen();
+	}, [autoOpen, generationKeys, onOpen, open]);
 	const automationProfile = automationProfileForCategory(document.category);
 	const automationRun = useMemo(
 		() =>
@@ -109,98 +138,100 @@ export const DocumentResourcePanel = ({
 					className="document-resource-panel"
 					data-generation-results-scroll=""
 				>
-					<header className="document-resource-header">
-						<div className="flex-1">
-							<p className="document-resource-eyebrow">段落图片</p>
-							<h2 className="document-resource-heading">
-								生成结果 <span className="document-resource-count">{completedCount}</span>
-							</h2>
-						</div>
-						{results.length > 0 &&
-							results.every(
-								({ status, versions }) =>
-									versions.length > 0 && (!status || status.kind === "completed"),
-							) && (
-								<span className="document-resource-status">
-									<Check className="size-3" />
-									已完成
-								</span>
+					<div className="document-resource-top">
+						<header className="document-resource-header">
+							<div className="flex-1">
+								<p className="document-resource-eyebrow">段落图片</p>
+								<h2 className="document-resource-heading">
+									生成结果 <span className="document-resource-count">{completedCount}</span>
+								</h2>
+							</div>
+							{results.length > 0 &&
+								results.every(
+									({ status, versions }) =>
+										versions.length > 0 && (!status || status.kind === "completed"),
+								) && (
+									<span className="document-resource-status">
+										<Check className="size-3" />
+										已完成
+									</span>
+								)}
+							<div className="document-resource-utilities">
+								<Button
+									size="icon"
+									variant="ghost"
+									className="size-7"
+									aria-label="生成设置"
+									disabled={locked}
+									onClick={controller.adjust}
+								>
+									<Settings2 className="size-4" />
+								</Button>
+								<Button
+									size="icon"
+									variant="ghost"
+									className="size-7"
+									aria-label="关闭资源栏"
+									onClick={onClose}
+								>
+									<X className="size-4" />
+								</Button>
+							</div>
+						</header>
+						<div className="document-resource-notices">
+							{automationProfile.generates && (
+								<DocumentAutomationRunSummary
+									run={automationRun}
+									disabled={locked}
+									onRetryFailed={(sectionIds) => controller.start(sectionIds)}
+								/>
 							)}
-						<div className="document-resource-utilities">
-							<Button
-								size="icon"
-								variant="ghost"
-								className="size-7"
-								aria-label="生成设置"
-								disabled={locked}
-								onClick={controller.adjust}
-							>
-								<Settings2 className="size-4" />
-							</Button>
-							<Button
-								size="icon"
-								variant="ghost"
-								className="size-7"
-								aria-label="关闭资源栏"
-								onClick={onClose}
-							>
-								<X className="size-4" />
-							</Button>
-						</div>
-					</header>
-					<div className="document-resource-notices">
-						{automationProfile.generates && (
-							<DocumentAutomationRunSummary
-								run={automationRun}
-								disabled={locked}
-								onRetryFailed={(sectionIds) => controller.start(sectionIds)}
-							/>
-						)}
-						<details className="document-resource-tip">
-							<summary className="flex cursor-pointer list-none items-center gap-2">
-								<Copy className="size-3.5 text-primary" />
-								图片与左侧 Markdown 段落保持关联
-							</summary>
-							<p className="pt-3 leading-relaxed">
-								每个实体生成一个视图；新生成成功后会替换主图，历史图片仍保留。主图表示当前选用，尚不代表已定稿。
-							</p>
-							<p className="pt-2 font-medium">怎么写才出好图</p>
-							<p className="pt-1 leading-relaxed">
-								一册对应一集、幕或章，最多 50 个实体；用二级标题命名实体。{descriptor?.guidance}
-								三级标题表示变体，暂用单项生成处理。
-							</p>
-						</details>
+							<details className="document-resource-tip">
+								<summary className="flex cursor-pointer list-none items-center gap-2">
+									<Copy className="size-3.5 text-primary" />
+									图片与左侧 Markdown 段落保持关联
+								</summary>
+								<p className="pt-3 leading-relaxed">
+									每个实体生成一个视图；新生成成功后会替换主图，历史图片仍保留。主图表示当前选用，尚不代表已定稿。
+								</p>
+								<p className="pt-2 font-medium">怎么写才出好图</p>
+								<p className="pt-1 leading-relaxed">
+									一册对应一集、幕或章，最多 50 个实体；用二级标题命名实体。{descriptor?.guidance}
+									三级标题表示变体，暂用单项生成处理。
+								</p>
+							</details>
 
-						{failedIds.length > 0 && (
-							<Button
-								size="sm"
-								variant="outline"
-								disabled={locked}
-								onClick={() => controller.start(failedIds)}
-							>
-								仅重试失败项 {failedIds.length}
-							</Button>
-						)}
-						{lastReceipt && (
-							<p role="status" className="text-xs text-muted-foreground">
-								最近批次：{lastReceipt.total} 项，已受理 {lastReceipt.accepted}，未受理{" "}
-								{lastReceipt.failed}。执行状态见各资源卡。
-							</p>
-						)}
-						{state.error && (
-							<p role="alert" className="text-xs text-error-foreground">
-								{state.error}
-							</p>
-						)}
-						{state.uncertain && (
-							<Button
-								size="sm"
-								variant="outline"
-								onClick={() => controller.patch({ uncertain: false, error: undefined })}
-							>
-								已核对创作台任务，解除提交保护
-							</Button>
-						)}
+							{failedIds.length > 0 && (
+								<Button
+									size="sm"
+									variant="outline"
+									disabled={locked}
+									onClick={() => controller.start(failedIds)}
+								>
+									仅重试失败项 {failedIds.length}
+								</Button>
+							)}
+							{lastReceipt && (
+								<p role="status" className="text-xs text-muted-foreground">
+									最近批次：{lastReceipt.total} 项，已受理 {lastReceipt.accepted}，未受理{" "}
+									{lastReceipt.failed}。执行状态见各资源卡。
+								</p>
+							)}
+							{state.error && (
+								<p role="alert" className="text-xs text-error-foreground">
+									{state.error}
+								</p>
+							)}
+							{state.uncertain && (
+								<Button
+									size="sm"
+									variant="outline"
+									onClick={() => controller.patch({ uncertain: false, error: undefined })}
+								>
+									已核对创作台任务，解除提交保护
+								</Button>
+							)}
+						</div>
 					</div>
 					<div className="document-results-list">
 						{controller.feed.isLoading && (
@@ -273,6 +304,16 @@ export const DocumentResourcePanel = ({
 									diagnostic={controller.diagnostics.get(resource.blockId)}
 									status={status}
 									submissionError={submissionError}
+									sectionReferenceImages={
+										controller.sectionReferences?.assets.filter(
+											(asset) =>
+												asset.documentId === resource.documentId &&
+												asset.sectionId === resource.sectionId,
+										) ?? []
+									}
+									onReplaceSectionReferences={
+										controller.sectionReferences?.replaceSectionReferences
+									}
 									onGenerate={(instruction) => controller.start([resource.blockId], instruction)}
 								/>
 							))}
@@ -302,13 +343,3 @@ export const DocumentResourcePanel = ({
 		</>
 	);
 };
-									sectionReferenceImages={
-										controller.sectionReferences?.assets.filter(
-											(asset) =>
-												asset.documentId === resource.documentId &&
-												asset.sectionId === resource.sectionId,
-										) ?? []
-									}
-									onReplaceSectionReferences={
-										controller.sectionReferences?.replaceSectionReferences
-									}

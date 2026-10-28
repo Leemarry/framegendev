@@ -3,6 +3,7 @@ package skill
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -39,9 +40,11 @@ var (
 
 // SkillMeta is the public skill index entry.
 type SkillMeta struct {
+	Revision        string            `json:"revision,omitempty"`
 	Name            string            `json:"name"`
 	Title           string            `json:"title,omitempty"`
 	Description     string            `json:"description"`
+	Group           string            `json:"group,omitempty"`
 	Source          Source            `json:"source"`
 	Overridden      bool              `json:"overridden,omitempty"`
 	TemplateID      string            `json:"templateId,omitempty"`
@@ -83,6 +86,7 @@ type skillFrontmatter struct {
 	Name             string            `yaml:"name"`
 	Title            string            `yaml:"title,omitempty"`
 	Description      string            `yaml:"description"`
+	Group            string            `yaml:"group,omitempty"`
 	DocumentCategory string            `yaml:"document_category,omitempty"`
 	TemplateID       string            `yaml:"template_id,omitempty"`
 	Hint             map[string]string `yaml:"hint,omitempty"`
@@ -344,6 +348,7 @@ func parseRaw(raw string, source Source) (Skill, error) {
 			Name:        name,
 			Title:       strings.TrimSpace(meta.Title),
 			Description: description,
+			Group:       strings.TrimSpace(meta.Group),
 			Source:      source,
 			TemplateID:  strings.TrimSpace(meta.TemplateID),
 			Hint:        normalizeSkillHint(meta.Hint, meta.DocumentCategory),
@@ -374,8 +379,10 @@ func skillFromEntry(entry promptpack.Entry) Skill {
 	item := Skill{
 		SkillMeta: SkillMeta{
 			Name:            entry.Slug,
+			Revision:        fmt.Sprintf("%x", sha256.Sum256([]byte(entry.PackID+"\n"+entry.Body))),
 			Title:           entry.Title,
 			Description:     entry.Description,
+			Group:           metadataString(entry.Metadata, "group"),
 			Source:          Source(entry.Source),
 			Overridden:      entry.Source == string(SourceUser) && entry.OverriddenFrom != "",
 			TemplateID:      metadataString(entry.Metadata, "template_id"),
@@ -409,6 +416,7 @@ func rawFromSkill(item Skill) string {
 		Name:             item.Name,
 		Title:            item.Title,
 		Description:      item.Description,
+		Group:            strings.TrimSpace(item.Group),
 		DocumentCategory: documentCategory,
 		TemplateID:       item.TemplateID,
 		Hint:             hint,
@@ -423,6 +431,9 @@ func metadataFromSkill(item Skill) map[string]any {
 	}
 	if strings.TrimSpace(item.TemplateID) != "" {
 		metadata["template_id"] = strings.TrimSpace(item.TemplateID)
+	}
+	if group := strings.TrimSpace(item.Group); group != "" {
+		metadata["group"] = group
 	}
 	return metadata
 }

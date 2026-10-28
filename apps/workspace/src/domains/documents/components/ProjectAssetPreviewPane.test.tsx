@@ -6,7 +6,7 @@ import { AssetPreviewBody } from "@/domains/documents/components/project-asset-p
 import { useDocumentsStore } from "@/domains/documents/stores";
 import type { ProjectAsset } from "@/domains/workspace/api/project-assets";
 import { updateProjectAsset } from "@/domains/workspace/api/project-assets";
-import { downloadLocalFileWithDirectoryPicker } from "@/domains/workspace/lib/downloads";
+import { saveDownloadedFile } from "@/domains/workspace/lib/downloads";
 import { getWorkspaceDocuments } from "@/domains/workspace/api/workspace";
 
 const { toastMock } = vi.hoisted(() => ({
@@ -27,7 +27,7 @@ vi.mock("@/components/VideoPlayer", () => ({
 }));
 
 vi.mock("@/domains/workspace/lib/downloads", () => ({
-	downloadLocalFileWithDirectoryPicker: vi.fn(),
+	saveDownloadedFile: vi.fn(),
 }));
 
 vi.mock("@/domains/workspace/api/project-assets", () => ({
@@ -99,7 +99,7 @@ describe("ProjectAssetPreviewPane", () => {
 		cleanup();
 		vi.unstubAllGlobals();
 		vi.mocked(updateProjectAsset).mockReset();
-		vi.mocked(downloadLocalFileWithDirectoryPicker).mockReset();
+		vi.mocked(saveDownloadedFile).mockReset();
 		vi.mocked(getWorkspaceDocuments).mockReset();
 		toastMock.success.mockReset();
 		toastMock.error.mockReset();
@@ -196,7 +196,7 @@ describe("ProjectAssetPreviewPane", () => {
 	});
 
 	it("downloads from the file details popover", async () => {
-		vi.mocked(downloadLocalFileWithDirectoryPicker).mockResolvedValue(null);
+		vi.mocked(saveDownloadedFile).mockResolvedValue(null);
 		const state = hydrateAssets([makeAsset("asset-a")]);
 		renderPane(state.assets[0]);
 
@@ -204,12 +204,28 @@ describe("ProjectAssetPreviewPane", () => {
 		fireEvent.click(await screen.findByRole("button", { name: "下载文件" }));
 
 		await waitFor(() =>
-			expect(downloadLocalFileWithDirectoryPicker).toHaveBeenCalledWith({
+			expect(saveDownloadedFile).toHaveBeenCalledWith({
 				fallback: "asset-a.txt",
 				kind: "text",
 				mimeType: "text/plain",
 				sourcePath: undefined,
+				sourceURL: "/assets/asset-a",
 				title: "asset-a.txt",
+			}),
+		);
+	});
+
+	it("reports a browser download once the file is handed to the browser", async () => {
+		vi.mocked(saveDownloadedFile).mockResolvedValue({ filename: "asset-a.txt" });
+		const state = hydrateAssets([makeAsset("asset-a")]);
+		renderPane(state.assets[0]);
+
+		fireEvent.click(screen.getByRole("button", { name: "更多文件操作" }));
+		fireEvent.click(await screen.findByRole("button", { name: "下载文件" }));
+
+		await waitFor(() =>
+			expect(toastMock.success).toHaveBeenCalledWith("已开始下载", {
+				description: "asset-a.txt",
 			}),
 		);
 	});

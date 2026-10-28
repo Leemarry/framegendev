@@ -37,6 +37,8 @@ import {
 import type { PromptInsertItem } from "./PromptSlashCommand";
 import { ReferencePreviewStrip } from "./ReferencePreviewStrip";
 import { ReferenceSelectionDialog, type ReferenceKindFilter } from "./ReferenceSelectionDialog";
+import { VideoGenerationFields } from "./video-settings/VideoGenerationFields";
+import { hasVideoSettingContent, isVideoSettingParam } from "./video-settings/video-param-state";
 import {
 	scrollCascadedPickerListOnWheel,
 	useCascadedPickerHoverIntent,
@@ -65,19 +67,33 @@ export const GenerationSettingsForm: React.FC<GenerationSettingsFormProps> = ({
 		controller.selectedPromptOptimizationItem?.id &&
 		(controller.selectedPromptOptimizationModel?.route || controller.codexAvailable),
 	);
-	const primaryParamControls = primaryParamGroups.map((group) => {
-		const param = group.params[0];
-		if (!param) return null;
-		return (
-			<PrimaryParamControl
-				key={`${group.id}:${param.name}`}
-				label={group.label}
-				param={param}
-				value={controller.value.params[param.name]}
-				onChange={(value) => controller.updateParam(param.name, value)}
-			/>
-		);
-	});
+	// 视频的比例/分辨率/时长/音频由共享的 VideoGenerationFields 统一渲染，
+	// 这里把这些参数从通用参数区里摘出去，避免同一个值出现两个控件。
+	const isVideoKind = controller.value.kind === "video";
+	const videoParams = useMemo(
+		() => (isVideoKind ? controller.selectedRoute.params : []),
+		[isVideoKind, controller.selectedRoute.params],
+	);
+	const restSecondaryRouteParams = secondaryRouteParams.filter(
+		(param) => !isVideoSettingParam(param.name),
+	);
+	const showsVideoFields = isVideoKind && hasVideoSettingContent(videoParams);
+	const showsImageSpec = Boolean(imageSpec) && !isVideoKind;
+	const primaryParamControls = primaryParamGroups
+		.filter((group) => !isVideoSettingParam(group.params[0]?.name ?? ""))
+		.map((group) => {
+			const param = group.params[0];
+			if (!param) return null;
+			return (
+				<PrimaryParamControl
+					key={`${group.id}:${param.name}`}
+					label={group.label}
+					param={param}
+					value={controller.value.params[param.name]}
+					onChange={(value) => controller.updateParam(param.name, value)}
+				/>
+			);
+		});
 
 	return (
 		<>
@@ -190,13 +206,11 @@ export const GenerationSettingsForm: React.FC<GenerationSettingsFormProps> = ({
 								</Badge>
 							</LabeledInlineControl>
 						)}
-						{imageSpec ? (
-							<LabeledInlineControl
-								label={controller.value.kind === "video" ? "视频大小" : "图片大小"}
-							>
+						{showsImageSpec && imageSpec ? (
+							<LabeledInlineControl label="图片大小">
 								<ImageGenerationSpecControl
-									label={controller.value.kind === "video" ? "视频大小" : "图片大小"}
-									showSizePreview={controller.value.kind === "image"}
+									label="图片大小"
+									showSizePreview
 									spec={imageSpec}
 									onChange={controller.updateParam}
 								/>
@@ -204,15 +218,28 @@ export const GenerationSettingsForm: React.FC<GenerationSettingsFormProps> = ({
 						) : null}
 						{primaryParamControls}
 					</div>
-					{secondaryRouteParams.length > 0 ? (
+					{showsVideoFields ? (
+						<div className="rounded-md border border-border/70 bg-muted/20 p-2.5">
+							<VideoGenerationFields
+								params={videoParams}
+								values={controller.value.params}
+								onChange={controller.updateParams}
+								disabled={effectiveDisabled}
+							/>
+						</div>
+					) : null}
+					{restSecondaryRouteParams.length > 0 ? (
 						<SecondaryParamSettings
 							className="border-t border-border/70 pt-3"
-							params={secondaryRouteParams}
+							params={restSecondaryRouteParams}
 							values={controller.value.params}
 							onChange={controller.updateParam}
 						/>
 					) : null}
-					{!imageSpec && primaryParamControls.length === 0 && secondaryRouteParams.length === 0 ? (
+					{!showsImageSpec &&
+					primaryParamControls.length === 0 &&
+					restSecondaryRouteParams.length === 0 &&
+					!showsVideoFields ? (
 						<p className="text-xs text-muted-foreground">当前模型没有额外可配置参数。</p>
 					) : null}
 				</section>

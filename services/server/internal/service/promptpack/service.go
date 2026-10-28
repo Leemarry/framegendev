@@ -80,19 +80,20 @@ var localPackIDPattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]{2,63}$`)
 
 // Pack describes an installed prompt pack.
 type Pack struct {
-	ID          string `json:"id"`
-	Name        string `json:"name"`
-	Version     string `json:"version"`
-	ReleaseID   string `json:"releaseId,omitempty"`
-	Author      string `json:"author,omitempty"`
-	Description string `json:"description,omitempty"`
-	Source      string `json:"source"`
-	Origin      string `json:"origin,omitempty"`
-	Enabled     bool   `json:"enabled"`
-	CreatedAt   string `json:"createdAt,omitempty"`
-	UpdatedAt   string `json:"updatedAt,omitempty"`
-	SkillCount  int    `json:"skillCount"`
-	PromptCount int    `json:"promptCount"`
+	Runtime     RuntimePolicy `json:"runtime,omitempty"`
+	ID          string        `json:"id"`
+	Name        string        `json:"name"`
+	Version     string        `json:"version"`
+	ReleaseID   string        `json:"releaseId,omitempty"`
+	Author      string        `json:"author,omitempty"`
+	Description string        `json:"description,omitempty"`
+	Source      string        `json:"source"`
+	Origin      string        `json:"origin,omitempty"`
+	Enabled     bool          `json:"enabled"`
+	CreatedAt   string        `json:"createdAt,omitempty"`
+	UpdatedAt   string        `json:"updatedAt,omitempty"`
+	SkillCount  int           `json:"skillCount"`
+	PromptCount int           `json:"promptCount"`
 }
 
 // Entry describes one resolved prompt pack entry.
@@ -780,6 +781,38 @@ func (store *Service) UpdatePackMetadata(
 	return store.GetPack(ctx, packID)
 }
 
+// UpdatePackVersion records the manifest version of a local pack. Re-importing a
+// newer archive is a normal operation, so the installed pack must show the version
+// that is actually on disk instead of the one it was first created with.
+func (store *Service) UpdatePackVersion(ctx context.Context, packID string, version string) (Pack, error) {
+	if err := store.ensureSeeded(ctx); err != nil {
+		return Pack{}, err
+	}
+	packID = strings.TrimSpace(packID)
+	version = strings.TrimSpace(version)
+	if packID == "" || version == "" || len(version) > 64 {
+		return Pack{}, fmt.Errorf("%w: local pack id or version is invalid", ErrInvalidPack)
+	}
+	model, err := store.repo.GetPack(packID)
+	if repository.IsRecordNotFound(err) {
+		return Pack{}, fmt.Errorf("%w: %s", ErrPackNotFound, packID)
+	}
+	if err != nil {
+		return Pack{}, err
+	}
+	if err := rejectReadonlyPackMutation(model); err != nil {
+		return Pack{}, err
+	}
+	if model.Version == version {
+		return store.GetPack(ctx, packID)
+	}
+	model.Version = version
+	if err := store.repo.UpsertPack(model); err != nil {
+		return Pack{}, err
+	}
+	return store.GetPack(ctx, packID)
+}
+
 // ForkPack snapshots a resolved installed pack into a standalone local authoring pack.
 func (store *Service) ForkPack(ctx context.Context, sourcePackID string, input ForkPackInput) (Pack, error) {
 	if err := store.ensureSeeded(ctx); err != nil {
@@ -1217,7 +1250,12 @@ func (store *Service) SetEnabled(ctx context.Context, packID string, enabled boo
 	} else if err != nil {
 		return Pack{}, err
 	}
-	if err := store.repo.SetPackEnabled(packID, enabled); err != nil {
+	if err := store.repo.WithTransaction(ctx, func(tx *repository.PackRepository) error {
+		if err := tx.SetPackEnabled(packID, enabled); err != nil {
+			return err
+		}
+		return validateSkillRuntime(tx)
+	}); err != nil {
 		return Pack{}, err
 	}
 	model, err := store.repo.GetPack(packID)
@@ -1242,7 +1280,12 @@ func (store *Service) Uninstall(ctx context.Context, packID string) error {
 	if pack.Source == packSourceDefault {
 		return fmt.Errorf("%w: %s", ErrPackReadonly, packID)
 	}
-	return store.repo.DeletePack(packID)
+	return store.repo.WithTransaction(ctx, func(tx *repository.PackRepository) error {
+		if err := tx.DeletePack(packID); err != nil {
+			return err
+		}
+		return validateSkillRuntime(tx)
+	})
 }
 
 // ResetPack restores package-owned entries and categories to the installed pack defaults.
@@ -1371,6 +1414,16 @@ func (store *Service) ListEntries(ctx context.Context, kind instructionpack.Kind
 		return nil, err
 	}
 	entries := resolveEntryModels(models)
+	if kind == instructionpack.KindSkill {
+		packs, policyErr := store.repo.ListPacks()
+		if policyErr != nil {
+			return nil, policyErr
+		}
+		entries, policyErr = resolveSkillModels(models, packs, false)
+		if policyErr != nil {
+			return nil, policyErr
+		}
+	}
 	sortEntries(entries)
 	return entries, nil
 }

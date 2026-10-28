@@ -1,0 +1,56 @@
+{
+  "target": "script",
+  "version": 1,
+  "params": {
+    "charsPerSecond": 4.5,
+    "actionSeconds": 2.5,
+    "tolerance": 0.15,
+    "maxLineChars": 35
+  },
+  "gates": [
+    {
+      "id": "duration",
+      "label": "每集时长在目标 ±15% 内",
+      "severity": "error",
+      "check": "epDuration",
+      "params": { "tolerance": 0.15 }
+    },
+    {
+      "id": "line-length",
+      "label": "单句台词 ≤ 35 字",
+      "severity": "error",
+      "check": "maxLineChars",
+      "params": { "max": 35 }
+    },
+    {
+      "id": "speaker",
+      "label": "说话人在本场人物里，或明确标画外音 VO",
+      "severity": "error",
+      "check": "speakerKnown"
+    },
+    {
+      "id": "hook-cliff",
+      "label": "每集开场钩子与结尾悬念都落在纸面",
+      "severity": "error",
+      "check": "hookPresent"
+    },
+    {
+      "id": "has-action",
+      "label": "每场至少一个动作节拍——纯对白的场是广播剧",
+      "severity": "error",
+      "check": "sceneHasAction"
+    },
+    {
+      "id": "action-prose",
+      "label": "动作描述叙述体，台词只进台词字段",
+      "severity": "error",
+      "check": "noDialogueInAction"
+    },
+    {
+      "id": "ep-fields",
+      "label": "每集钩子/悬念/梗概三栏齐全",
+      "severity": "warning",
+      "check": "epFields"
+    }
+  ]
+}

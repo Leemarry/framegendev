@@ -57,7 +57,7 @@ export const useDocumentGeneration = (projectId: string, document: MarkdownDocum
 		},
 	);
 	const selected = useSelectedGenerationAssets(projectId);
-	const sectionReferences = useSectionReferenceImages(projectId, document.id);
+	const sectionReferences = useSectionReferenceImages(projectId);
 	const preferenceCategory = generationPreferenceCategory(document.category);
 	const settingsForm = useGenerationSettingsForm({
 		kind: "image",
@@ -117,6 +117,10 @@ export const useDocumentGeneration = (projectId: string, document: MarkdownDocum
 				!!history.data &&
 				!selected.error &&
 				!selected.isLoading &&
+				!sectionReferences.error &&
+				!sectionReferences.isLoading &&
+				!document.isDirty &&
+				!document.saveConflict &&
 				!diagnostics.get(resource.blockId) &&
 				!waiting(resource.blockId),
 		)

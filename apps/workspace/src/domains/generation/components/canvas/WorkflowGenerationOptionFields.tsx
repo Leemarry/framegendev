@@ -1,4 +1,5 @@
 import { cn } from "@/shared/lib/utils";
+import { RatioShape } from "../RatioShape";
 import type { GenerationRoute } from "../../api/generation";
 import {
 	resolveGenerationOptionFields,
@@ -6,6 +7,7 @@ import {
 } from "../../lib/workflow-generation-options";
 import type { WorkflowNode } from "../../lib/workflow-schema-v4";
 import { resolveWorkflowModelParams } from "../../lib/workflow-model-params";
+import { ParamSuggestionInput } from "../ParamSuggestionInput";
 
 type Config = NonNullable<WorkflowNode["data"]["config"]>;
 
@@ -76,7 +78,15 @@ function Field({
 	return (
 		<div className="min-w-0">
 			<div className="mb-1.5 text-[11px] font-medium text-muted-foreground">{field.label}</div>
-			{field.id === "ratio" && !unavailable ? (
+			{field.allowCustom ? (
+				<ParamSuggestionInput
+					param={{ name: field.paramName, label, options: field.options }}
+					value={field.value}
+					disabled={disabled}
+					onChange={onChange}
+					className="h-8 text-xs"
+				/>
+			) : field.id === "ratio" && !unavailable ? (
 				<div role="group" aria-label="比例" className="grid grid-cols-5 gap-1.5">
 					{field.options.map((option) => {
 						const active = option.value === field.value;
@@ -125,19 +135,5 @@ function Field({
 	);
 }
 
-/** Small aspect-ratio glyph, matching Toonflow's ratio buttons. */
-export function RatioShape({ value }: { value: string }) {
-	const [width = 1, height = 1] = value.split(":").map(Number);
-	const w = Number.isFinite(width) && width > 0 ? width : 1;
-	const h = Number.isFinite(height) && height > 0 ? height : 1;
-	return (
-		<span
-			aria-hidden="true"
-			className="inline-block shrink-0 rounded-[2px] border border-current"
-			style={{
-				width: `${16 * Math.min(w / h, 1)}px`,
-				height: `${16 * Math.min(h / w, 1)}px`,
-			}}
-		/>
-	);
-}
+/** 画幅比例图形，实现放在共享组件里，避免每个使用方各画一份。 */
+export { RatioShape } from "../RatioShape";

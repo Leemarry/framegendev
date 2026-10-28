@@ -27,6 +27,7 @@ export interface GenerationOptionField {
 	paramName: string;
 	value: string;
 	options: Array<{ label: string; value: string }>;
+	allowCustom?: boolean;
 	/** 置灰原因；模型没声明或还没选模型时给出，不编造可选值。 */
 	hint?: string;
 	disabled: boolean;
@@ -93,8 +94,13 @@ export const resolveGenerationOptionFields = ({
 			paramName: durationParam?.name ?? "duration",
 			value: pickValue(durationParam, values, durations),
 			options: durations,
-			disabled: !route || durations.length === 0,
-			hint: !route ? "选择模型后可设置" : durations.length === 0 ? "该模型未声明时长" : undefined,
+			allowCustom: durationParam?.allowCustom,
+			disabled: !route || (!durationParam?.allowCustom && durations.length === 0),
+			hint: !route
+				? "选择模型后可设置"
+				: !durationParam?.allowCustom && durations.length === 0
+					? "该模型未声明时长"
+					: undefined,
 		});
 	}
 
@@ -111,10 +117,11 @@ export const resolveGenerationOptionFields = ({
 		paramName: resolutionParam?.name ?? "resolution",
 		value: pickValue(resolutionParam, values, resolutions),
 		options: resolutions,
-		disabled: !route || !declaredResolutions.length,
+		allowCustom: resolutionParam?.allowCustom,
+		disabled: !route || (!resolutionParam?.allowCustom && !declaredResolutions.length),
 		hint: !route
 			? "选择模型后可设置"
-			: declaredResolutions.length === 0
+			: !resolutionParam?.allowCustom && declaredResolutions.length === 0
 				? "该模型未声明分辨率"
 				: undefined,
 	});
@@ -127,8 +134,13 @@ export const resolveGenerationOptionFields = ({
 		paramName: ratioParam?.name ?? "aspectRatio",
 		value: pickValue(ratioParam, values, ratios),
 		options: ratios,
-		disabled: !route || !ratios.length,
-		hint: !route ? "选择模型后可设置" : !ratios.length ? "该模型未声明比例" : undefined,
+		allowCustom: ratioParam?.allowCustom,
+		disabled: !route || (!ratioParam?.allowCustom && !ratios.length),
+		hint: !route
+			? "选择模型后可设置"
+			: !ratioParam?.allowCustom && !ratios.length
+				? "该模型未声明比例"
+				: undefined,
 	});
 
 	return fields;

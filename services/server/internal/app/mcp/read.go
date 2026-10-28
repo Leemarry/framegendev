@@ -7,6 +7,8 @@ import (
 	"strings"
 
 	mediamcp "github.com/mediago-dev/mediago-drama/packages/mcp/pkg/mcp"
+	serviceagent "github.com/mediago-dev/mediago-drama/services/server/internal/service/agent"
+	serviceprompt "github.com/mediago-dev/mediago-drama/services/server/internal/service/prompt"
 	serviceskill "github.com/mediago-dev/mediago-drama/services/server/internal/service/skill"
 )
 
@@ -48,7 +50,6 @@ func (adapter *Adapter) getWorkspaceDocumentBlock(
 }
 
 func (adapter *Adapter) LoadSkill(ctx context.Context, projectID string, input mediamcp.LoadSkillInput) (mediamcp.LoadSkillOutput, error) {
-	_ = projectID
 	registry := adapter.skillRegistry
 	if registry == nil {
 		registry = serviceskill.NewRegistry()
@@ -63,7 +64,21 @@ func (adapter *Adapter) LoadSkill(ctx context.Context, projectID string, input m
 		}
 		return output, err
 	}
-	return mediamcp.LoadSkillOutput{Name: item.Name, Content: normalizeMCPContent(item.Content)}, nil
+	content := item.Content
+	if item.Name == "auto-mention-resolver" && adapter.store != nil {
+		resolvedProjectID, err := adapter.normalizeProjectID(projectID)
+		if err != nil {
+			return mediamcp.LoadSkillOutput{}, err
+		}
+		if resolvedProjectID != "" {
+			state, err := adapter.store.ListWorkspaceDocuments(resolvedProjectID)
+			if err != nil {
+				return mediamcp.LoadSkillOutput{}, fmt.Errorf("refreshing mention resources: %w", err)
+			}
+			content += "\n\n" + serviceprompt.BuildReferenceIndexPrompt(serviceagent.AgentDocumentContextsFromWorkspaceDocuments(state.Documents))
+		}
+	}
+	return mediamcp.LoadSkillOutput{Name: item.Name, Content: normalizeMCPContent(content)}, nil
 }
 
 func normalizeMCPContent(content string) string {

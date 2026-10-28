@@ -1,0 +1,114 @@
+{
+  "kind": "outline",
+  "title": "反例·十集",
+  "totalEpisodes": 10,
+  "characters": [
+    { "id": "c1", "name": "林小满", "tier": "lead" },
+    { "id": "c2", "name": "周雨桐", "tier": "lead" },
+    { "id": "c3", "name": "郑可", "tier": "lead" },
+    { "id": "c4", "name": "王瑞华", "tier": "lead" },
+    { "id": "c5", "name": "江野", "tier": "lead" },
+    { "id": "c6", "name": "周母", "tier": "lead" },
+    { "id": "c7", "name": "许嘉宁", "tier": "support" },
+    { "id": "c8", "name": "路人甲", "tier": "functional" }
+  ],
+  "scenes": [
+    { "id": "s1", "name": "教室后墙", "primary": true },
+    { "id": "s2", "name": "讲台区", "primary": true },
+    { "id": "s3", "name": "走廊尽头", "primary": true },
+    { "id": "s4", "name": "办公室", "primary": true },
+    { "id": "s5", "name": "校门口", "primary": true },
+    { "id": "s6", "name": "操场", "primary": true },
+    { "id": "s7", "name": "天台", "primary": true },
+    { "id": "s8", "name": "食堂", "primary": true }
+  ],
+  "props": [
+    { "id": "p1", "name": "信封" },
+    { "id": "p2", "name": "记账本" },
+    { "id": "p3", "name": "存储卡" },
+    { "id": "p4", "name": "钥匙串" },
+    { "id": "p5", "name": "收据" },
+    { "id": "p6", "name": "书包" },
+    { "id": "p7", "name": "圆珠笔" },
+    { "id": "p8", "name": "铅笔盒" },
+    { "id": "p9", "name": "校牌" }
+  ],
+  "beats": [
+    { "episode": 1, "weight": "minor", "text": "被指认" },
+    { "episode": 10, "weight": "major", "text": "唯一的大爆点被放到最后一集" }
+  ],
+  "episodes": [
+    {
+      "ep": 1,
+      "synopsis": "她当着全班说「这钱不是我拿的」。",
+      "hook": "",
+      "suspense": "监控在谁手里",
+      "characterIds": ["c1", "c2", "c3", "c4"],
+      "sceneIds": ["s1"],
+      "propIds": ["p1"]
+    },
+    {
+      "ep": 2,
+      "synopsis": "她去找江野。",
+      "hook": "江野把存储卡塞进她掌心",
+      "suspense": "半段画面里出现的是谁",
+      "characterIds": ["c1", "c5"],
+      "sceneIds": ["s2"],
+      "propIds": ["p2"]
+    },
+    {
+      "ep": 3,
+      "synopsis": "第三集的梗概。",
+      "hook": "第三集钩子",
+      "suspense": "第三集悬念",
+      "characterIds": ["c1"],
+      "sceneIds": ["s3"],
+      "propIds": ["p3"]
+    },
+    {
+      "ep": 4,
+      "synopsis": "第四集的梗概。",
+      "hook": "第四集钩子",
+      "suspense": "第四集悬念",
+      "characterIds": ["c1"],
+      "sceneIds": ["s4"],
+      "propIds": ["p4"]
+    },
+    {
+      "ep": 5,
+      "synopsis": "第五集的梗概。",
+      "hook": "第五集钩子",
+      "suspense": "第五集悬念",
+      "characterIds": ["c1"],
+      "sceneIds": ["s5"],
+      "propIds": ["p5"]
+    },
+    {
+      "ep": 6,
+      "synopsis": "第六集的梗概。",
+      "hook": "第六集钩子",
+      "suspense": "第六集悬念",
+      "characterIds": ["c1"],
+      "sceneIds": ["s6"],
+      "propIds": ["p6"]
+    },
+    {
+      "ep": 7,
+      "synopsis": "第七集的梗概。",
+      "hook": "第七集钩子",
+      "suspense": "第七集悬念",
+      "characterIds": ["c1"],
+      "sceneIds": ["s7"],
+      "propIds": ["p7"]
+    },
+    {
+      "ep": 8,
+      "synopsis": "第八集的梗概。",
+      "hook": "第八集钩子",
+      "suspense": "第八集悬念",
+      "characterIds": ["c1"],
+      "sceneIds": ["s8"],
+      "propIds": ["p8"]
+    }
+  ]
+}

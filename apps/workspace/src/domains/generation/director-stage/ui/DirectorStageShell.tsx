@@ -9,6 +9,7 @@
  */
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { CircleHelp, PanelLeftClose, PanelLeftOpen, Sparkles, X } from "lucide-react";
 
 import {
 	assetStorageNotice,
@@ -44,6 +45,7 @@ import { panoramaSourceMissing, type DirectorWorkflowPanorama } from "../../lib/
 import { DirectorTimeline } from "./DirectorTimeline";
 import { DirectorTopBar } from "./DirectorTopBar";
 import { DirectorStageViewport, type DirectorStageHandle } from "./DirectorStageViewport";
+import { DirectorAssistantPanel } from "./DirectorAssistantPanel";
 import { DirectorTransformPanel } from "./DirectorTransformPanel";
 import {
 	addCamera,
@@ -53,11 +55,13 @@ import {
 	addGeometry,
 	addModelAsset,
 	addModelProp,
+	duplicateObject,
 	nextAssetId,
 	replaceModelAssetFile,
 	setObjectTransform,
 	setPanorama,
 } from "../state/project-operations";
+import { buildAssistantScene } from "../state/assistant-scene";
 import { defaultBodyTypeId, type BodyTypeId } from "../spec/body-types";
 import type { GeometryKind } from "../spec/scene";
 import { fullTimelineView, type TimelineView } from "../state/timeline-operations";
@@ -121,6 +125,8 @@ export interface DirectorStageShellProps {
 	/** 导演台里断开某条连线。 */
 	onRemovePanorama?: (edgeId: string, sourceNodeId: string) => void;
 	project: DirectorProject;
+	/** 从工作流节点外的快速助手带进来的首句描述；打开后自动应用一次。 */
+	assistantPrompt?: string;
 	onChange: (project: DirectorProject) => void;
 	/** 截图完成后回调；由调用方负责上传并落成节点。 */
 	onCapture?: (shots: DirectorCaptureShot[]) => void;
@@ -135,6 +141,7 @@ export const DirectorStageShell = ({
 	panoramas,
 	onRemovePanorama,
 	project,
+	assistantPrompt,
 	onChange,
 	onCapture,
 	onExportVideo,
@@ -143,6 +150,7 @@ export const DirectorStageShell = ({
 	const [selectedId, setSelectedId] = useState<string | null>(null);
 	const selectedIdRef = useRef<string | null>(selectedId);
 	selectedIdRef.current = selectedId;
+	const clipboardObjectRef = useRef<string | null>(null);
 	const [view, setView] = useState<DirectorStageView>("director");
 	/** 导演相机朝向；坐标球跟着转，避免球和画面各转各的。 */
 	const [orientation, setOrientation] = useState({ azimuthDeg: 0, polarDeg: 90 });
@@ -179,6 +187,14 @@ export const DirectorStageShell = ({
 	const [modelLibraryOpen, setModelLibraryOpen] = useState(false);
 	/** 收起时只留视口，侧栏与时间轴一起让位（上游顶栏的「收起 / 展开」）。 */
 	const [collapsed, setCollapsed] = useState(false);
+	/** AI 助手与使用说明属于界面状态，不写入导演台文档。 */
+	const [assistantOpen, setAssistantOpen] = useState(false);
+	const [assistantSeed, setAssistantSeed] = useState<{
+		prompt: string;
+		summary: string;
+	} | null>(null);
+	const appliedAssistantPromptRef = useRef<string | null>(null);
+	const [helpOpen, setHelpOpen] = useState(false);
 	/** 时间轴高度：可拖拽调整，默认与限位取上游常量（见 `timelineLimits`）。 */
 	const [timelineOpen, setTimelineOpen] = useState(false);
 	const [transformMode, setTransformMode] = useState<"translate" | "rotate" | "scale">("translate");
@@ -228,6 +244,18 @@ export const DirectorStageShell = ({
 		onChange(keyed);
 	};
 
+	// 节点外的快速助手只负责把第一句带进来；之后的对话仍在导演台内继续，
+	// 避免父组件每次保存节点时重复添加角色或道具。
+	useEffect(() => {
+		const prompt = assistantPrompt?.trim();
+		if (!prompt || appliedAssistantPromptRef.current === prompt) return;
+		appliedAssistantPromptRef.current = prompt;
+		setAssistantOpen(true);
+		const result = buildAssistantScene(project, prompt);
+		setAssistantSeed({ prompt, summary: result.summary });
+		if (result.project !== project) commit(result.project);
+	}, [assistantPrompt, project]);
+
 	const undo = () => {
 		const next = undoHistory(historyRef.current);
 		if (next === historyRef.current) return;
@@ -242,7 +270,7 @@ export const DirectorStageShell = ({
 		onChange(next.present);
 	};
 
-	// 快捷键：Ctrl/Cmd+Z 撤销、加 Shift 重做、空格播放暂停。
+	// 快捷键：Ctrl/Cmd+Z 撤销、加 Shift 重做；C/V 复制粘贴对象；空格播放暂停。
 	useEffect(() => {
 		const onKeyDown = (event: KeyboardEvent) => {
 			const target = event.target as HTMLElement | null;
@@ -255,6 +283,22 @@ export const DirectorStageShell = ({
 				event.preventDefault();
 				if (action === "undo") undo();
 				else redo();
+				return;
+			}
+			if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "c") {
+				if (!selectedIdRef.current) return;
+				event.preventDefault();
+				clipboardObjectRef.current = selectedIdRef.current;
+				return;
+			}
+			if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "v") {
+				const sourceId = clipboardObjectRef.current;
+				if (!sourceId) return;
+				const next = duplicateObject(project, sourceId);
+				if (next === project) return;
+				event.preventDefault();
+				commit(next);
+				setSelectedId(next.objects[next.objects.length - 1]?.id ?? null);
 				return;
 			}
 			if (event.code === "Space") {
@@ -479,6 +523,13 @@ export const DirectorStageShell = ({
 		setCrowdAddOpen(false);
 	};
 
+	/** 把一句自然语言描述翻译成可继续编辑的基础场景。 */
+	const applyAssistantPrompt = (prompt: string) => {
+		const result = buildAssistantScene(project, prompt);
+		if (result.project !== project) commit(result.project);
+		return result.summary;
+	};
+
 	/**
 	 * 把画布素材库里的模型放进场景。
 	 *
@@ -567,29 +618,58 @@ export const DirectorStageShell = ({
 				onViewChange={setView}
 				actions={
 					<>
-						<span className="min-w-0 truncate text-xs text-muted-foreground">
+						<span
+							className="ds-selected-object min-w-0 truncate text-xs text-muted-foreground"
+							title={selected?.name ?? "未选中对象"}
+						>
 							{selected?.name ?? "未选中对象"}
 						</span>
-						{/* 上游 `.top-bar-action-button`：36×36、圆角 10px 的图标按钮。 */}
+						<button
+							type="button"
+							aria-pressed={assistantOpen}
+							aria-label="AI辅助"
+							title="AI辅助：根据描述搭建基础场景"
+							className="ds-top-bar-button ds-top-bar-button-wide"
+							onClick={() => setAssistantOpen((current) => !current)}
+						>
+							<Sparkles size={15} aria-hidden="true" />
+							<span>AI辅助</span>
+						</button>
+						<button
+							type="button"
+							aria-pressed={helpOpen}
+							aria-label="导演台使用说明"
+							title="导演台使用说明"
+							className="ds-top-bar-button"
+							onClick={() => setHelpOpen((current) => !current)}
+						>
+							<CircleHelp size={16} aria-hidden="true" />
+						</button>
 						<button
 							type="button"
 							aria-pressed={collapsed}
 							aria-label={collapsed ? "展开侧栏" : "收起侧栏"}
 							title={collapsed ? "展开侧栏" : "收起侧栏"}
-							className="ds-top-bar-button text-xs"
+							className="ds-top-bar-button ds-top-bar-button-wide"
 							onClick={() => setCollapsed((current) => !current)}
 						>
-							{collapsed ? "»" : "«"}
+							{collapsed ? (
+								<PanelLeftOpen size={15} aria-hidden="true" />
+							) : (
+								<PanelLeftClose size={15} aria-hidden="true" />
+							)}
+							<span>{collapsed ? "展开" : "收起"}</span>
 						</button>
 						{onExit ? (
 							<button
 								type="button"
 								aria-label="退出导演台"
 								title="退出导演台"
-								className="ds-top-bar-button text-xs"
+								className="ds-top-bar-button ds-top-bar-button-wide ds-top-bar-button-exit"
 								onClick={onExit}
 							>
-								×
+								<X size={15} aria-hidden="true" />
+								<span>退出</span>
 							</button>
 						) : null}
 					</>
@@ -617,6 +697,50 @@ export const DirectorStageShell = ({
 					className="absolute inset-0"
 				/>
 				<DirectorStageFramingOverlay aspect={aspect} guides={guides} />
+
+				{assistantOpen ? (
+					<DirectorAssistantPanel
+						onClose={() => setAssistantOpen(false)}
+						onApply={applyAssistantPrompt}
+						initialPrompt={assistantSeed?.prompt}
+						initialSummary={assistantSeed?.summary}
+					/>
+				) : null}
+
+				{helpOpen ? (
+					<section className="ds-guide" aria-label="导演台使用说明">
+						<header>
+							<div>
+								<strong>导演台怎么用</strong>
+								<span>把 3D 场景编排成可出图、可出视频的镜头</span>
+							</div>
+							<button
+								type="button"
+								aria-label="关闭导演台使用说明"
+								onClick={() => setHelpOpen(false)}
+							>
+								<X size={15} aria-hidden="true" />
+							</button>
+						</header>
+						<ol>
+							<li>
+								<b>搭建</b>
+								<span>用底部工具条添加角色、群众、道具和机位；左侧列表负责选择、显隐和锁定。</span>
+							</li>
+							<li>
+								<b>编排</b>
+								<span>选中对象后在右侧改位置、旋转、姿势和机位；打开时间轴可录制关键帧。</span>
+							</li>
+							<li>
+								<b>回到画布</b>
+								<span>
+									当前视角、四方位、十二方位截图和视频都会生成新的画布节点，并自动接到当前导演台。
+								</span>
+							</li>
+						</ol>
+						<p>画布上的图片连线会作为全景图输入。需要快速起步时，点右上角「AI辅助」描述一幕戏。</p>
+					</section>
+				) : null}
 
 				{/* 三维坐标球：点面切六向视图，拖动绕场景转 */}
 				<div className="ds-axis-cube-position">

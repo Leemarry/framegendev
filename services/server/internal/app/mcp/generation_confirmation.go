@@ -424,10 +424,11 @@ func (server *GenerationServer) prepareAgentGenerationMessage(
 	expected := expectedGenerationMessageInput(item, plan)
 	actualCanonical := canonicalGenerationMessageInput(input, effectiveProjectID)
 	expectedCanonical := canonicalGenerationMessageInput(expected, effectiveProjectID)
-	if usesConfirmedDocumentResourcePrompt(item) {
-		actualCanonical.Prompt = expectedCanonical.Prompt
-		actualCanonical.ResourceType = expectedCanonical.ResourceType
-	}
+	// 提示词以确认时落库的为准：模型无法逐字复述长提示词，字节比对只会
+	// 把合法请求挡在门外。其余目标、参考图、参数与路由仍必须与确认一致，
+	// 防止确认后被悄悄换模型或换参考图。
+	actualCanonical.Prompt = expectedCanonical.Prompt
+	actualCanonical.ResourceType = expectedCanonical.ResourceType
 	actualJSON, err := json.Marshal(actualCanonical)
 	if err != nil {
 		return preparedGenerationMessage{}, false, generationConfirmationError(
@@ -447,7 +448,7 @@ func (server *GenerationServer) prepareAgentGenerationMessage(
 	if string(actualJSON) != string(expectedJSON) {
 		return preparedGenerationMessage{}, false, generationConfirmationError(
 			GenerationConfirmationMismatch,
-			"generation request does not exactly match the confirmed prompt, target, references, and settings",
+			"generation request does not exactly match the confirmed target, references, and settings",
 			nil,
 		)
 	}
@@ -641,11 +642,11 @@ func (server *GenerationServer) prepareAgentGenerationBatch(
 
 	actualCanonical := canonicalGenerationBatchInput(input, effectiveProjectID)
 	expectedCanonical := canonicalGenerationBatchInput(authorizedInput, effectiveProjectID)
-	for index, item := range record.Intent.Items {
-		if usesConfirmedDocumentResourcePrompt(item) {
-			actualCanonical.Items[index].Request.Prompt = expectedCanonical.Items[index].Request.Prompt
-			actualCanonical.Items[index].Request.ResourceType = expectedCanonical.Items[index].Request.ResourceType
-		}
+	// 逐条提示词以确认时落库的 ordered intent 为准（模型无法逐字复述），
+	// 目标、参考图、参数与路由仍按原样比对，防止确认后被悄悄替换。
+	for index := range expectedCanonical.Items {
+		actualCanonical.Items[index].Request.Prompt = expectedCanonical.Items[index].Request.Prompt
+		actualCanonical.Items[index].Request.ResourceType = expectedCanonical.Items[index].Request.ResourceType
 	}
 	actualJSON, err := json.Marshal(actualCanonical)
 	if err != nil {
@@ -666,7 +667,7 @@ func (server *GenerationServer) prepareAgentGenerationBatch(
 	if string(actualJSON) != string(expectedJSON) {
 		return preparedGenerationBatch{}, false, generationConfirmationError(
 			GenerationConfirmationMismatch,
-			"generation batch does not exactly match the confirmed ordered prompts, targets, references, and settings",
+			"generation batch does not exactly match the confirmed ordered targets, references, and settings",
 			nil,
 		)
 	}

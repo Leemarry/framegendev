@@ -1,0 +1,73 @@
+{
+  "target": "storyboard",
+  "version": 1,
+  "params": {
+    "maxSegmentSeconds": 15,
+    "minCutSeconds": 2,
+    "maxCutSeconds": 5,
+    "maxOnScreen": 3,
+    "tolerance": 0.15,
+    "charsPerSecond": 4.5
+  },
+  "gates": [
+    {
+      "id": "coverage",
+      "label": "剧本节拍被恰好一次、按顺序、连续认领",
+      "severity": "error",
+      "check": "beatCoverage"
+    },
+    {
+      "id": "segment-cap",
+      "label": "每段 0 < 总秒数 ≤ 15",
+      "severity": "error",
+      "check": "segmentCap",
+      "params": { "max": 15 }
+    },
+    {
+      "id": "cut-length",
+      "label": "每个分镜 2–5 秒",
+      "severity": "error",
+      "check": "cutLength",
+      "params": { "min": 2, "max": 5 }
+    },
+    {
+      "id": "dialogue-fit",
+      "label": "认领节拍的台词装得进分镜秒数",
+      "severity": "error",
+      "check": "dialogueFit",
+      "params": { "charsPerSecond": 4.5 }
+    },
+    {
+      "id": "ep-duration",
+      "label": "每集总时长在剧本目标 ±15% 内",
+      "severity": "error",
+      "check": "epDuration",
+      "params": { "tolerance": 0.15 }
+    },
+    {
+      "id": "crowd",
+      "label": "单个分镜同框 ≤ 3 人，超了必须带拆解说明",
+      "severity": "error",
+      "check": "crowdLimit",
+      "params": { "max": 3 }
+    },
+    {
+      "id": "segment-id",
+      "label": "段号 E01-01 格式、按顺序连号",
+      "severity": "warning",
+      "check": "segmentId"
+    },
+    {
+      "id": "size-phrase",
+      "label": "景别用枚举中文词",
+      "severity": "error",
+      "check": "sizeEnum"
+    },
+    {
+      "id": "refs",
+      "label": "场次／人物／道具对账剧本",
+      "severity": "error",
+      "check": "storyboardRefs"
+    }
+  ]
+}

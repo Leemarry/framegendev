@@ -8,7 +8,9 @@ import { cn } from "@/shared/lib/utils";
 
 export const ReferencePreviewStrip: React.FC<{
 	disabled?: boolean;
+	disabledMessage?: string;
 	enableImagePreview?: boolean;
+	notice?: string;
 	onRemove?: (asset: MediaAsset) => void;
 	referenceBadges?: Record<string, string>;
 	references: MediaAsset[];
@@ -17,7 +19,9 @@ export const ReferencePreviewStrip: React.FC<{
 	tone?: "card" | "ide";
 }> = ({
 	disabled,
+	disabledMessage,
 	enableImagePreview,
+	notice,
 	onRemove,
 	referenceBadges,
 	references,
@@ -33,7 +37,7 @@ export const ReferencePreviewStrip: React.FC<{
 					tone === "card" ? "bg-muted" : "bg-ide-toolbar",
 				)}
 			>
-				当前供应商不使用参考媒体。
+				{disabledMessage ?? "当前模型不支持参考媒体。"}
 			</div>
 		);
 	}
@@ -51,18 +55,21 @@ export const ReferencePreviewStrip: React.FC<{
 	if (simple) {
 		return (
 			<OptionalPhotoProvider enabled={enableImagePreview}>
-				<div className="flex shrink-0 gap-2 overflow-x-auto pb-1">
-					{references.map((asset) => (
-						<ReferencePreviewItem
-							key={asset.id}
-							asset={asset}
-							badge={referenceBadges?.[asset.id]}
-							enableImagePreview={enableImagePreview}
-							simple
-							tone={tone}
-							onRemove={onRemove}
-						/>
-					))}
+				<div className="flex shrink-0 flex-col gap-2">
+					{notice ? <p className="text-xs text-warning-foreground">{notice}</p> : null}
+					<div className="flex gap-2 overflow-x-auto pb-1">
+						{references.map((asset) => (
+							<ReferencePreviewItem
+								key={asset.id}
+								asset={asset}
+								badge={referenceBadges?.[asset.id]}
+								enableImagePreview={enableImagePreview}
+								simple
+								tone={tone}
+								onRemove={onRemove}
+							/>
+						))}
+					</div>
 				</div>
 			</OptionalPhotoProvider>
 		);
@@ -75,6 +82,7 @@ export const ReferencePreviewStrip: React.FC<{
 				tone === "card" ? "bg-card" : "bg-ide-panel",
 			)}
 		>
+			{notice ? <p className="mb-2 text-xs text-warning-foreground">{notice}</p> : null}
 			<div className="mb-2 flex items-center justify-between gap-2">
 				<p className="text-xs font-medium text-foreground">参考素材</p>
 				<p className="text-xs text-muted-foreground">已选择 {references.length} 个</p>

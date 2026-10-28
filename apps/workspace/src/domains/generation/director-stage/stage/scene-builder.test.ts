@@ -76,6 +76,50 @@ describe("createDirectorStage", () => {
 		}
 	});
 
+	it("机位替身带醒目的外扩取景线，并随 FOV 更新", () => {
+		const stage = createDirectorStage();
+		try {
+			const project = createDefaultProject();
+			stage.sync(project);
+			const cameraObject = project.objects.find((item) => item.kind === "camera")!;
+			const root = stage.objects.get(cameraObject.id)!.root;
+			const helper = root.getObjectByProperty("type", "CameraHelper") as
+				| THREE.CameraHelper
+				| undefined;
+
+			expect(helper).toBeDefined();
+			if (!helper) throw new Error("camera helper missing");
+			expect((helper.material as THREE.LineBasicMaterial).depthTest).toBe(false);
+			const lineColors = helper.geometry.getAttribute("color");
+			expect(
+				new THREE.Color(lineColors.getX(0), lineColors.getY(0), lineColors.getZ(0)).getHex(),
+			).toBe(0x38bdf8);
+			expect((helper.camera as THREE.PerspectiveCamera).far).toBeCloseTo(1.8);
+			expect((root.getObjectByName("camera-body") as THREE.Mesh).material).toBeDefined();
+			expect(
+				(
+					(root.getObjectByName("camera-body") as THREE.Mesh).material as THREE.MeshStandardMaterial
+				).color.getHex(),
+			).toBe(0xf59e0b);
+			expect(helper?.geometry.getAttribute("position").count ?? 0).toBeGreaterThan(0);
+
+			const next = {
+				...project,
+				cameras: project.cameras.map((camera) => ({ ...camera, fov: 80 })),
+			};
+			stage.sync(next);
+			expect(
+				(
+					stage.objects
+						.get(cameraObject.id)!
+						.root.getObjectByProperty("type", "CameraHelper") as THREE.CameraHelper
+				).geometry.getAttribute("position").count,
+			).toBeGreaterThan(0);
+		} finally {
+			stage.dispose();
+		}
+	});
+
 	it("重复同步不重建角色网格（只更新姿势）", () => {
 		const stage = createDirectorStage();
 		try {

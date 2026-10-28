@@ -1,0 +1,52 @@
+{
+  "kind": "script",
+  "title": "演示·第1集",
+  "episodes": [
+    {
+      "ep": 1,
+      "targetSeconds": 25,
+      "synopsis": "林小满被当众指认拿了班费，她要求查监控。",
+      "hook": "信封被按在桌上，全班看着她",
+      "suspense": "江野说备份只有半段",
+      "scenes": [
+        {
+          "sceneIndex": 1,
+          "location": "教室后墙",
+          "lighting": "日",
+          "characters": ["林小满", "周雨桐"],
+          "props": ["信封"],
+          "beats": [
+            { "beat": 1, "kind": "action", "text": "林小满把信封按在桌上，指尖压出折痕", "seconds": 2.5 },
+            { "beat": 2, "kind": "line", "speaker": "林小满", "delivery": "压着嗓子", "text": "这钱不是我拿的", "seconds": 2.0 },
+            { "beat": 3, "kind": "action", "text": "周雨桐后退半步，抬手示意全班安静", "seconds": 2.5 }
+          ]
+        },
+        {
+          "sceneIndex": 2,
+          "location": "讲台区",
+          "lighting": "日",
+          "characters": ["林小满", "周雨桐"],
+          "props": ["记账本"],
+          "beats": [
+            { "beat": 1, "kind": "action", "text": "她从书包里抽出记账本，翻到最后一页", "seconds": 2.5 },
+            { "beat": 2, "kind": "line", "speaker": "周雨桐", "delivery": "抬高声音", "text": "最后一页被撕了，你说不是你", "seconds": 3.2 },
+            { "beat": 3, "kind": "line", "speaker": "林小满", "delivery": "平静", "text": "那就查监控", "seconds": 1.5 },
+            { "beat": 4, "kind": "action", "text": "台下有人笑出声，她攥紧了拳头", "seconds": 2.5 }
+          ]
+        },
+        {
+          "sceneIndex": 3,
+          "location": "走廊尽头",
+          "lighting": "傍晚",
+          "characters": ["林小满", "江野"],
+          "props": ["存储卡"],
+          "beats": [
+            { "beat": 1, "kind": "action", "text": "走廊尽头，她拦住了江野", "seconds": 2.5 },
+            { "beat": 2, "kind": "line", "speaker": "江野", "delivery": "低声", "text": "备份在我这，但只有半段", "seconds": 2.8 },
+            { "beat": 3, "kind": "action", "text": "他把存储卡塞进她掌心，转身就走", "seconds": 2.5 }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -43,6 +43,7 @@ import (
 	servicesettings "github.com/mediago-dev/mediago-drama/services/server/internal/service/settings"
 	serviceskill "github.com/mediago-dev/mediago-drama/services/server/internal/service/skill"
 	servicetextcompletion "github.com/mediago-dev/mediago-drama/services/server/internal/service/textcompletion"
+	serviceupscale "github.com/mediago-dev/mediago-drama/services/server/internal/service/upscale"
 	serviceworkflow "github.com/mediago-dev/mediago-drama/services/server/internal/service/workflow"
 	serviceworkspaceevent "github.com/mediago-dev/mediago-drama/services/server/internal/service/workspaceevent"
 )
@@ -264,8 +265,23 @@ func newAPIHandler(config Config) *apiHandler {
 		WorkspaceRoot: workspaceState.Dir(),
 		MediaDir:      mediaDir,
 	})
+	settings.SetCustomProviderTaskUsageChecker(func(ctx context.Context, providerID string) (int, error) {
+		return generationTasks.CountActiveByProvider(providerID)
+	})
 	mediaAssets := servicemedia.NewMediaAssetsFromRepository(workspaceRepos.MediaAssets, mediaDir, workspaceState.Dir(), workspaceRepos.Workspace, workspaceReposErr)
 	mediaAssets.SetMediaToolPaths(config.FFmpegPath, config.FFmpegBinDir)
+	upscaleService := serviceupscale.NewService(serviceupscale.Config{
+		Enabled:        config.Upscale.Enabled,
+		BaseURL:        config.Upscale.BaseURL,
+		Provider:       config.Upscale.Provider,
+		VideoModel:     config.Upscale.VideoModel,
+		ImageModel:     config.Upscale.ImageModel,
+		Dtype:          config.Upscale.Dtype,
+		Scale:          config.Upscale.Scale,
+		LocalRange:     config.Upscale.LocalRange,
+		RequestTimeout: config.Upscale.RequestTimeout,
+		JobTimeout:     config.Upscale.JobTimeout,
+	}, workspaceRepos.UpscaleJobs, mediaAssets, func() string { return mustRandomID("upscale") })
 	browserData := servicebrowser.NewService(settingsRepos.AppSettings)
 	browserData.SetAssetImporter(browserAssetImporter{media: mediaAssets})
 	previewStreamer := servicemedia.NewFFmpegPreviewStreamer(config.FFmpegPath, config.FFmpegBinDir)
@@ -404,6 +420,7 @@ func newAPIHandler(config Config) *apiHandler {
 		workflowRuns:      workflowRunService,
 		jianyingDraft:     jianyingDraft,
 		mediaAssets:       mediaAssets,
+		upscale:           upscaleService,
 		previewStreamer:   previewStreamer,
 		projectAssets:     projectAssets,
 		promptPack:        promptPack,

@@ -204,6 +204,17 @@ func TestGenerationTaskStartedTransitionAnnouncesActiveCycles(t *testing.T) {
 	if err := tasks.Upsert(task); err != nil {
 		t.Fatalf("Upsert(failed) error = %v", err)
 	}
+	select {
+	case event := <-events:
+		if event.Type != generationTaskFailedEventType || event.ProjectID != task.ProjectID {
+			t.Fatalf("terminal transition: event = %+v, want task failure", event)
+		}
+		if event.Task == nil || event.Task.ID != task.ID || event.Task.Status != "failed" {
+			t.Fatalf("terminal transition: task = %+v, want failed task %q", event.Task, task.ID)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("terminal transition: no failure event published")
+	}
 	expectSilence("terminal transition")
 
 	task.Status = "submitting"

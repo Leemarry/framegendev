@@ -333,6 +333,51 @@ func TestServiceUpdatesOnlyLocalPackMetadata(t *testing.T) {
 	}
 }
 
+func TestServiceUpdatesPackVersionOnReimport(t *testing.T) {
+	ctx := context.Background()
+	store := newTestService(t)
+	local, err := store.CreatePack(ctx, Pack{
+		ID:      "company.version-pack",
+		Name:    "Version Pack",
+		Version: "1.0.0",
+	})
+	if err != nil {
+		t.Fatalf("CreatePack() error = %v", err)
+	}
+	updated, err := store.UpdatePackVersion(ctx, local.ID, " 1.2.0 ")
+	if err != nil {
+		t.Fatalf("UpdatePackVersion(local) error = %v", err)
+	}
+	if updated.Version != "1.2.0" {
+		t.Fatalf("updated.Version = %q, want 1.2.0", updated.Version)
+	}
+	// Same version again must stay a no-op instead of bumping timestamps.
+	again, err := store.UpdatePackVersion(ctx, local.ID, "1.2.0")
+	if err != nil {
+		t.Fatalf("UpdatePackVersion(same) error = %v", err)
+	}
+	if again.Version != "1.2.0" {
+		t.Fatalf("again.Version = %q, want 1.2.0", again.Version)
+	}
+	if _, err := store.UpdatePackVersion(ctx, local.ID, "  "); !errors.Is(err, ErrInvalidPack) {
+		t.Fatalf("UpdatePackVersion(blank) error = %v, want ErrInvalidPack", err)
+	}
+	if _, err := store.UpdatePackVersion(ctx, DefaultPackID, "9.9.9"); !errors.Is(err, ErrPackReadonly) {
+		t.Fatalf("UpdatePackVersion(default) error = %v, want ErrPackReadonly", err)
+	}
+	model, err := store.repo.GetPack(local.ID)
+	if err != nil {
+		t.Fatalf("GetPack(local) error = %v", err)
+	}
+	model.Source = packSourceImported
+	if err := store.repo.UpsertPack(model); err != nil {
+		t.Fatalf("UpsertPack(imported) error = %v", err)
+	}
+	if _, err := store.UpdatePackVersion(ctx, local.ID, "2.0.0"); !errors.Is(err, ErrPackReadonly) {
+		t.Fatalf("UpdatePackVersion(imported) error = %v, want ErrPackReadonly", err)
+	}
+}
+
 func TestServiceFormalReimportPreservesExistingLocalAuthoringPack(t *testing.T) {
 	ctx := context.Background()
 	store := newTestService(t)

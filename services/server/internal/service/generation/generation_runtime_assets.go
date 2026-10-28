@@ -75,6 +75,60 @@ func (workflow *GenerationService) resolveGenerationReferences(
 	return references, nil
 }
 
+func (workflow *GenerationService) generationRequestFromMessage(payload GenerationMessageRequest, route coregeneration.ModelRoute, referenceURLs []string) (coregeneration.Request, error) {
+	request := GenerationRequestFromMessage(payload, route, referenceURLs)
+	if len(payload.ReferenceMedia) == 0 {
+		return request, nil
+	}
+	if !route.SupportsReferenceURLs {
+		return coregeneration.Request{}, fmt.Errorf("该模型不支持参考素材")
+	}
+	request.ReferenceMedia = append([]coregeneration.ReferenceMedia(nil), payload.ReferenceMedia...)
+	for index, reference := range request.ReferenceMedia {
+		if reference.URL == "" && reference.Base64 == "" {
+			return coregeneration.Request{}, fmt.Errorf("参考素材 %d 缺少内容", index+1)
+		}
+		if reference.Role != "" && reference.Role != coregeneration.ReferenceRoleReference && reference.Role != coregeneration.ReferenceRoleFirstFrame && reference.Role != coregeneration.ReferenceRoleLastFrame {
+			return coregeneration.Request{}, fmt.Errorf("参考素材角色无效")
+		}
+		if assetID := libraryAssetIDFromGenerationAssetURL(reference.URL); assetID != "" {
+			if workflow.mediaAssets == nil {
+				return coregeneration.Request{}, fmt.Errorf("素材库不可用")
+			}
+			asset, found, err := workflow.mediaAssets.Get(assetID)
+			if err != nil {
+				return coregeneration.Request{}, err
+			}
+			if !found {
+				return coregeneration.Request{}, fmt.Errorf("media asset %q was not found", assetID)
+			}
+			if reference.Kind != "" && string(reference.Kind) != asset.Kind {
+				return coregeneration.Request{}, fmt.Errorf("参考素材类型与素材库不一致")
+			}
+			reference.Kind = coregeneration.Kind(asset.Kind)
+			reference.MIMEType = asset.MIMEType
+			if reference.Kind == coregeneration.KindAudio {
+				reference.URL, err = workflow.audioReferenceValue(asset)
+			} else if route.Kind == coregeneration.KindImage && reference.Kind == coregeneration.KindImage {
+				reference.URL, err = workflow.mediaAssets.CompressedImageDataURIValue(asset, media.DefaultReferenceImageCompressionOptions())
+			} else {
+				reference.URL, err = workflow.mediaAssets.DataURIValue(asset)
+			}
+			if err != nil {
+				return coregeneration.Request{}, fmt.Errorf("reading media asset %q: %w", assetID, err)
+			}
+		}
+		if reference.Kind != coregeneration.KindImage && reference.Kind != coregeneration.KindVideo && reference.Kind != coregeneration.KindAudio {
+			return coregeneration.Request{}, fmt.Errorf("参考素材类型无效")
+		}
+		if (reference.Role == coregeneration.ReferenceRoleFirstFrame || reference.Role == coregeneration.ReferenceRoleLastFrame) && reference.Kind != coregeneration.KindImage {
+			return coregeneration.Request{}, fmt.Errorf("首尾帧必须是图片")
+		}
+		request.ReferenceMedia[index] = reference
+	}
+	return request, nil
+}
+
 func routeSupportsAudioReference(route coregeneration.ModelRoute) bool {
 	return route.Kind == coregeneration.KindVideo &&
 		(route.Adapter == coregeneration.AdapterJimengCLIVideo ||

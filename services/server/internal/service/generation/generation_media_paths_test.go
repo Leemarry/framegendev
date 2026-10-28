@@ -25,6 +25,10 @@ func TestGenerationAssetDownloadPathConfiguredRoots(t *testing.T) {
 		{"project directory", domain.AssetModel{ProjectID: domain.StringPtr("p"), Project: &domain.WorkspaceProjectModel{ProjectDir: projectDir}, RelPath: "library/image.png"}, options, filepath.Join(projectDir, "library", "image.png")},
 		{"project relative fallback", domain.AssetModel{ProjectID: domain.StringPtr("p"), Project: &domain.WorkspaceProjectModel{RelativeDir: "projects/p"}, RelPath: "library/image.png"}, options, filepath.Join(root, "projects", "p", "library", "image.png")},
 		{"project missing directory", domain.AssetModel{ProjectID: domain.StringPtr("p"), Project: &domain.WorkspaceProjectModel{}, RelPath: "library/image.png"}, options, ""},
+		{"orphan project library fallback", domain.AssetModel{ProjectID: domain.StringPtr("deleted"), RelPath: "library/day/image.png"}, options, filepath.Join(root, "library", "day", "image.png")},
+		{"orphan project media directory fallback", domain.AssetModel{ProjectID: domain.StringPtr("deleted"), RelPath: "library/day/image.png"}, GenerationTaskPaths{WorkspaceRoot: root, MediaDir: mediaDir}, filepath.Join(mediaDir, "day", "image.png")},
+		{"orphan project legacy fallback", domain.AssetModel{ProjectID: domain.StringPtr("deleted"), RelPath: ".mediago-drama/library/image.png"}, options, filepath.Join(root, ".mediago-drama", "library", "image.png")},
+		{"orphan project unknown path", domain.AssetModel{ProjectID: domain.StringPtr("deleted"), RelPath: "projects/deleted/image.png"}, options, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			before := tc.asset

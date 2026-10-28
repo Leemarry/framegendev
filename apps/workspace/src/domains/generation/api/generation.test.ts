@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import httpClient from "@/shared/lib/http";
 import {
 	agentGenerationConversationScopeId,
+	getGenerationLogs,
 	getGenerationModels,
 	getGenerationTasks,
 	projectGenerationConversation,
@@ -105,6 +106,21 @@ describe("generation workbench HTTP boundaries", () => {
 
 		expect(httpClient.get).toHaveBeenCalledWith("/generation/tasks", {
 			params: { kind: "image", projectId: "project-a" },
+		});
+	});
+
+	it("queries generation logs globally with pagination", async () => {
+		vi.mocked(httpClient.get).mockResolvedValue({
+			code: 0,
+			data: { tasks: [] },
+			message: "ok",
+			success: true,
+		});
+
+		await getGenerationLogs(50);
+
+		expect(httpClient.get).toHaveBeenCalledWith("/generation/tasks", {
+			params: { limit: 50, offset: 0 },
 		});
 	});
 

@@ -15,6 +15,7 @@ describe("library route state", () => {
 			browseScope: "all",
 			favorite: "favorite",
 			folderId: "folder-1",
+			hideText: true,
 			includeSubfolders: true,
 			kind: "video",
 			provenance: "generated",
@@ -36,6 +37,7 @@ describe("library route state", () => {
 
 		expect(filters).toMatchObject({
 			browseScope: "directory",
+			hideText: true,
 			kind: "all",
 			rating: "all",
 			resource: "all",
@@ -51,6 +53,19 @@ describe("library route state", () => {
 
 	it("still reads the legacy folderId parameter", () => {
 		expect(readLibraryRouteFilters("?folderId=parent").folderId).toBe("parent");
+	});
+
+	it("hides text by default and only writes the parameter when disabled", () => {
+		expect(readLibraryRouteFilters("").hideText).toBe(true);
+		expect(readLibraryRouteFilters("?hideText=false").hideText).toBe(false);
+
+		const disabled = new URLSearchParams(patchLibraryRouteSearch("", { hideText: false }));
+		expect(disabled.get("hideText")).toBe("false");
+
+		const enabled = new URLSearchParams(
+			patchLibraryRouteSearch("?hideText=false", { hideText: true }),
+		);
+		expect(enabled.has("hideText")).toBe(false);
 	});
 
 	it("keeps the rated filter separate from a numeric threshold", () => {
@@ -97,6 +112,7 @@ describe("library route state", () => {
 			browseScope: "all" as const,
 			favorite: "favorite" as const,
 			folderId: "folder-2",
+			hideText: false,
 			includeSubfolders: true,
 			kind: "audio" as const,
 			provenance: "browser" as const,

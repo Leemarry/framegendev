@@ -1,5 +1,8 @@
 import type React from "react";
 import { useCallback, useState } from "react";
+import useSWR from "swr";
+import { MaterialLibraryImportDialog } from "@/domains/generation/components/MaterialLibraryImportDialog";
+import { getMediaAssets, uploadMediaAsset } from "@/domains/workspace/api/media";
 import {
 	Heading1,
 	Heading2,
@@ -17,13 +20,18 @@ import type { Editor } from "@tiptap/react";
 import { useEditorState } from "@tiptap/react";
 import { cn } from "@/shared/lib/utils";
 
-export const TiptapToolbar: React.FC<{ editor: Editor | null; actions?: React.ReactNode }> = ({
-	editor,
-	actions,
-}) => {
-	const [activePopover, setActivePopover] = useState<"link" | "image" | null>(null);
+export const TiptapToolbar: React.FC<{
+	editor: Editor | null;
+	actions?: React.ReactNode;
+	projectId?: string;
+}> = ({ editor, actions, projectId }) => {
+	const [activePopover, setActivePopover] = useState<"link" | null>(null);
 	const [linkValue, setLinkValue] = useState("");
-	const [imageValue, setImageValue] = useState("");
+	const [imagePickerOpen, setImagePickerOpen] = useState(false);
+	const { data: mediaAssets, mutate: mutateMediaAssets } = useSWR(
+		imagePickerOpen && projectId ? ["editor-image-assets", projectId] : null,
+		() => getMediaAssets({ kind: "image", projectId }),
+	);
 	const toolbarState =
 		useEditorState<ToolbarState>({
 			editor,
@@ -49,14 +57,12 @@ export const TiptapToolbar: React.FC<{ editor: Editor | null; actions?: React.Re
 
 		const currentHref = editor.getAttributes("link").href as string | undefined;
 		setLinkValue(currentHref ?? "");
-		setImageValue("");
 		setActivePopover("link");
 	}, [editor]);
 
-	const openImagePopover = useCallback(() => {
-		setImageValue("");
-		setLinkValue("");
-		setActivePopover("image");
+	const openImagePicker = useCallback(() => {
+		setActivePopover(null);
+		setImagePickerOpen(true);
 	}, []);
 
 	const applyLink = useCallback(() => {
@@ -73,15 +79,14 @@ export const TiptapToolbar: React.FC<{ editor: Editor | null; actions?: React.Re
 		setActivePopover(null);
 	}, [editor, linkValue]);
 
-	const applyImage = useCallback(() => {
-		if (!editor) return;
-
-		const src = imageValue.trim();
-		if (!src) return;
-
-		editor.chain().focus().setImage({ src }).run();
-		setActivePopover(null);
-	}, [editor, imageValue]);
+	const insertImageAsset = useCallback(
+		(assetUrl: string) => {
+			if (!editor || !assetUrl) return;
+			editor.chain().focus().setImage({ src: assetUrl }).run();
+			setImagePickerOpen(false);
+		},
+		[editor],
+	);
 
 	return (
 		<div className="tiptap-toolbar" aria-label="编辑器格式工具栏">
@@ -175,24 +180,27 @@ export const TiptapToolbar: React.FC<{ editor: Editor | null; actions?: React.Re
 				>
 					<Table2 className="size-4" />
 				</ToolbarButton>
-				<div className="relative inline-flex">
-					<ToolbarButton label="图片" onClick={openImagePopover}>
-						<ImageIcon className="size-4" />
-					</ToolbarButton>
-					{activePopover === "image" ? (
-						<ToolbarInlinePopover
-							label="图片地址"
-							placeholder="https://example.com/image.png"
-							value={imageValue}
-							onChange={setImageValue}
-							onCancel={() => setActivePopover(null)}
-							onSubmit={applyImage}
-							submitLabel="插入"
-						/>
-					) : null}
-				</div>
+				<ToolbarButton label="图片" onClick={openImagePicker}>
+					<ImageIcon className="size-4" />
+				</ToolbarButton>
 			</div>
 			{actions}
+			<MaterialLibraryImportDialog
+				open={imagePickerOpen}
+				assetKind="image"
+				confirmLabel="插入图片"
+				description="选择项目素材或上传本地文件。"
+				mediaAssets={mediaAssets?.assets ?? []}
+				projectId={projectId}
+				selectionMode="single"
+				onOpenChange={setImagePickerOpen}
+				onRefreshAssets={() => void mutateMediaAssets()}
+				onUploadAsset={(file, folderId) => uploadMediaAsset(file, projectId, folderId)}
+				onConfirmSelection={(assets) => {
+					const asset = assets[0];
+					if (asset) insertImageAsset(asset.url);
+				}}
+			/>
 		</div>
 	);
 };

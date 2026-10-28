@@ -433,6 +433,10 @@ func (handler MediaAssets) HandleDeleteMediaAsset(context *gin.Context) {
 
 	deleted, err := handler.service.DeleteInScope(id, optionalProjectID(context))
 	if err != nil {
+		if errors.Is(err, service.ErrMediaAssetInUse) {
+			httpresponse.ErrorFromStatus(context, http.StatusConflict, err)
+			return
+		}
 		httpresponse.Fail(context, http.StatusInternalServerError, "internal error", err)
 		return
 	}

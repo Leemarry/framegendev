@@ -190,6 +190,7 @@ describe("useEpisodeVideoGenerationRequest", () => {
 				blockId: "section_character",
 				documentId: "character-doc",
 				kind: "section",
+				referenceName: "沈阔（普通状态）",
 			},
 		]);
 		expect(referenceBadges[previewReferences[0]?.id ?? ""]).toBe("来自 @沈阔（普通状态）");
@@ -305,12 +306,14 @@ describe("useEpisodeVideoGenerationRequest", () => {
 				blockId: "section_character",
 				documentId: "character-doc",
 				kind: "section",
+				referenceName: "顾南衣·状态A",
 			},
 			{
 				assetId: "gny-selected-voice",
 				blockId: "section_character",
 				documentId: "character-doc",
 				kind: "section",
+				referenceName: "顾南衣·状态A",
 			},
 		]);
 		expect(referenceBadges[previewReferences[0]?.id ?? ""]).toBe("来自 @顾南衣·状态A");
@@ -489,6 +492,62 @@ describe("useEpisodeVideoGenerationRequest", () => {
 		expect(resolveReferencePreviewAssets(workspaceProps, "")).toEqual([]);
 		expect(resolveReferenceAssetIds(workspaceProps, "")).toEqual([]);
 		expect(resolveReferenceBindings(workspaceProps, "")).toEqual([]);
+	});
+
+	it("preflights visual mentions that have no reference image", () => {
+		mocks.getProjects.mockResolvedValue({ projects: [] });
+		useDocumentsStore.getState().hydrateWorkspaceDocuments({
+			workspaceDir: "/workspace/project-a",
+			projectId: "project-a",
+			documents: [
+				baseDocument({
+					id: "story-doc",
+					category: "storyboard",
+					title: "第一集分镜",
+					content: [
+						"# 第一集",
+						"",
+						"## 第 01 组",
+						"",
+						"动作：周正华 @[周正华](mention://character-doc/section_character?kind=section&category=character) 把椅子往后推。",
+					].join("\n"),
+				}),
+				baseDocument({
+					id: "character-doc",
+					category: "character",
+					title: "周正华",
+					content: "<!-- section-id: section_character -->\n## 周正华\n\n35 岁男性，黑色夹克。",
+				}),
+			],
+		});
+		const selectedClip = {
+			id: "video-0-section",
+			title: "第 01 组",
+			start: 0,
+			end: 3,
+			content: "动作：周正华 把椅子往后推。",
+			status: "draft" as const,
+			prompt: "动作：周正华 把椅子往后推。",
+		};
+
+		const workspaceProps = renderWorkspaceProps({
+			documentId: "story-doc",
+			documentTitle: "第一集分镜",
+			episode: {
+				...sampleEpisode,
+				id: "episode-story-doc",
+				title: "第一集",
+			},
+			open: true,
+			projectId: "project-a",
+			selectedClip,
+			onGeneratedVideoReady: vi.fn(),
+			onOpenChange: vi.fn(),
+		});
+
+		expect(workspaceProps.validatePrompt?.(workspaceProps.initialPrompt ?? "")).toBe(
+			"周正华缺少参考图，请先生成/选择参考图，或从引用中移除。",
+		);
 	});
 });
 

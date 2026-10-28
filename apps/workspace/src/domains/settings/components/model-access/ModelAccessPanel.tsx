@@ -87,7 +87,7 @@ export const ModelAccessPanel: React.FC = () => {
 	return (
 		<SettingsPanelLayout
 			title="模型接入"
-			description="集中管理 Codex、会员 CLI、官方 API 与聚合平台的接入方式。"
+			description="集中管理 Codex、会员 CLI、官方 API 与供应商接入。"
 			icon={<KeyRound className="size-4" />}
 			contentClassName="space-y-10"
 		>
@@ -135,26 +135,10 @@ export const ModelAccessPanel: React.FC = () => {
 					</ProviderSection>
 				) : null}
 
-				{/* 2.3 聚合平台接入：内置聚合平台 + 用户按 URL/Key 添加的聚合供应商 */}
-				<CustomProvidersSection
-					mode="aggregate"
-					title="聚合平台接入"
-					description="通过聚合平台使用模型。填 Base URL 与 API Key 即可，模型清单自动获取。"
-					testid="aggregator-section"
-					addLabel="添加聚合供应商"
-				>
+				<CustomProvidersSection>
 					{groups.mediago ? renderCard(groups.mediago) : null}
 					{groups.aggregator.map(renderCard)}
 				</CustomProvidersSection>
-
-				{/* 2.4 自定义供应商：逐个模型声明协议与能力 */}
-				<CustomProvidersSection
-					mode="custom"
-					title="自定义供应商"
-					description="逐个模型声明协议与能力，适合协议混杂或需要精确控制的自建网关。"
-					testid="custom-providers-section"
-					addLabel="添加自定义供应商"
-				/>
 			</div>
 
 			{/* 通用 API Key / Access Key 配置弹窗 */}

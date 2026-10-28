@@ -2,7 +2,7 @@ import "@/styles/document-generation.css";
 import { DocumentGenerationConnections } from "./DocumentGenerationConnections";
 import { DocumentResourcePanel } from "./DocumentResourcePanel";
 import { documentCategoryDescriptorMap } from "@/domains/documents/lib/categories";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type React from "react";
 import { FileText, Rows3 } from "lucide-react";
 import { useLocation, useNavigate } from "react-router-dom";
@@ -26,6 +26,7 @@ export const WritingWorkspace: React.FC = () => {
 	const location = useLocation();
 	const navigate = useNavigate();
 	const activeAssetId = useDocumentsStore((state) => state.activeAssetId);
+	const showComments = useDocumentsStore((state) => state.showComments);
 	const assets = useDocumentsStore((state) => state.assets);
 	const projectId = useDocumentsStore((state) => state.projectId);
 	const documents = useDocumentsStore((state) => state.documents);
@@ -46,6 +47,7 @@ export const WritingWorkspace: React.FC = () => {
 		? documentCategoryDescriptorMap[activeDocument.category]?.resourcePanel
 		: undefined;
 	const resourcesOpen = Boolean(
+		!showComments &&
 		!activeAsset &&
 		resourcePanel &&
 		!timeline &&
@@ -74,6 +76,18 @@ export const WritingWorkspace: React.FC = () => {
 			{ state: location.state },
 		);
 	};
+	// 右侧只有一栏：评论一旦显示，就撤掉资源栏参数。
+	// 入口可以是头部按钮、编辑器按钮或任何其它地方，两者都不会同时占位。
+	useEffect(() => {
+		if (!showComments) return;
+		const next = new URLSearchParams(location.search);
+		if (!next.has("resourcePanel")) return;
+		next.delete("resourcePanel");
+		navigate(
+			{ pathname: location.pathname, search: `?${next.toString()}` },
+			{ replace: true, state: location.state },
+		);
+	}, [showComments, location.pathname, location.search, location.state, navigate]);
 	const selectMode = (mode: "document" | "timeline") => {
 		params.set("documentMode", mode);
 		navigate(
@@ -134,7 +148,10 @@ export const WritingWorkspace: React.FC = () => {
 							}
 						>
 							{resourcesOpen && resourcePanel === "catalog" && (
-								<DocumentGenerationConnections root={generationRoot} />
+								<DocumentGenerationConnections
+									key={`connections:${projectId}:${activeDocumentId}`}
+									root={generationRoot}
+								/>
 							)}
 							<WritingEditor
 								showHeaderActions={false}
@@ -146,18 +163,19 @@ export const WritingWorkspace: React.FC = () => {
 							/>
 							{catalogActive && activeDocument && projectId && (
 								<DocumentResourcePanel
-									key={`${projectId}:${activeDocument.id}`}
+									key={`resources:${projectId}:${activeDocument.id}`}
 									toolbarTarget={batchToolbarTarget}
 									document={activeDocument}
 									projectId={projectId}
 									open={resourcesOpen}
 									onOpen={openResources}
 									onClose={closeResources}
+									autoOpen={!showComments}
 								/>
 							)}
 							{resourcesOpen && resourcePanel === "sequence" && activeDocument && projectId && (
 								<StoryboardTimelinePanel
-									key={`${projectId}:${activeDocument.id}`}
+									key={`timeline:${projectId}:${activeDocument.id}`}
 									document={activeDocument}
 									projectId={projectId}
 									onClose={closeResources}

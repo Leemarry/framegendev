@@ -30,7 +30,16 @@ type ProfileCatalog interface {
 }
 
 // DumpConfig runs `dsh --profile X --dump-config` and returns the composed YAML.
+// The result is cached: the dump is the single source of truth for models and
+// required credential names, and it must not be re-run for every turn.
 func (runner *CLIRunner) DumpConfig(ctx context.Context) (string, error) {
+	runner.dumpOnce.Do(func() {
+		runner.dump, runner.dumpErr = runner.dumpConfigOnce(ctx)
+	})
+	return runner.dump, runner.dumpErr
+}
+
+func (runner *CLIRunner) dumpConfigOnce(ctx context.Context) (string, error) {
 	command := strings.TrimSpace(runner.Command)
 	if command == "" {
 		return "", fmt.Errorf("dsh command is empty")

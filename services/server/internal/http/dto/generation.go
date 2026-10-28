@@ -68,6 +68,7 @@ type GenerationMessageRequest struct {
 	PromptSupplements  []GenerationPromptSupplementRequest  `json:"promptSupplements,omitempty"`
 	AssetTitle         string                               `json:"assetTitle,omitempty"`
 	ReferenceURLs      []string                             `json:"referenceUrls"`
+	ReferenceMedia     []coregeneration.ReferenceMedia      `json:"referenceMedia,omitempty"`
 	ReferenceAssetIDs  []string                             `json:"referenceAssetIds"`
 	ReferenceBindings  []GenerationReferenceBinding         `json:"referenceBindings,omitempty"`
 	Params             map[string]any                       `json:"params"`
@@ -142,11 +143,12 @@ type GenerationBatchTasksResponse struct {
 
 // GenerationReferenceBinding maps a document mention to a concrete reference.
 type GenerationReferenceBinding struct {
-	Kind       string `json:"kind,omitempty"`
-	DocumentID string `json:"documentId,omitempty"`
-	BlockID    string `json:"blockId,omitempty"`
-	AssetID    string `json:"assetId,omitempty"`
-	URL        string `json:"url,omitempty"`
+	Kind          string `json:"kind,omitempty"`
+	DocumentID    string `json:"documentId,omitempty"`
+	BlockID       string `json:"blockId,omitempty"`
+	AssetID       string `json:"assetId,omitempty"`
+	URL           string `json:"url,omitempty"`
+	ReferenceName string `json:"referenceName,omitempty"`
 }
 
 // GenerationPromptOptimizationRequest configures server-side prompt optimization before generation.
@@ -206,6 +208,12 @@ type ImportGenerationMediaAssetsRequest struct {
 	AssetIDs          []string `json:"assetIds"`
 	AssetTitle        string   `json:"assetTitle,omitempty"`
 	Prompt            string   `json:"prompt,omitempty"`
+}
+
+// ReconcileGenerationTaskRequest selects the current provider route used to pull
+// an already-submitted task without submitting or charging again.
+type ReconcileGenerationTaskRequest struct {
+	RouteID string `json:"routeId"`
 }
 
 // GenerationMessageResponse is returned by generation create/poll/retry calls.
@@ -327,46 +335,49 @@ type GenerationUsage struct {
 
 // GenerationTaskRecord is a persisted generation task.
 type GenerationTaskRecord struct {
-	ID                string                        `json:"id"`
-	BatchID           string                        `json:"batchId,omitempty"`
-	BatchItemID       string                        `json:"batchItemId,omitempty"`
-	BatchIndex        int                           `json:"batchIndex,omitempty"`
-	ProviderTaskID    string                        `json:"providerTaskId,omitempty"`
-	ConversationID    string                        `json:"sessionId,omitempty"`
-	ProjectID         string                        `json:"projectId,omitempty"`
-	DocumentID        string                        `json:"documentId,omitempty"`
-	SectionID         string                        `json:"sectionId,omitempty"`
-	CapabilityID      string                        `json:"capabilityId,omitempty"`
-	ResourceType      string                        `json:"resourceType,omitempty"`
-	Kind              string                        `json:"kind" ts:"Kind"`
-	RouteID           string                        `json:"routeId"`
-	FamilyID          string                        `json:"familyId"`
-	VersionID         string                        `json:"versionId"`
-	Provider          string                        `json:"provider"`
-	ModelID           string                        `json:"modelId"`
-	Model             string                        `json:"model"`
-	Prompt            string                        `json:"prompt"`
-	SourceRefs        []ContentSourceRef            `json:"sourceRefs,omitempty"`
-	AssetTitle        string                        `json:"assetTitle,omitempty"`
-	ReferenceURLs     []string                      `json:"referenceUrls"`
-	ReferenceAssetIDs []string                      `json:"referenceAssetIds"`
-	Params            map[string]any                `json:"params"`
-	Status            string                        `json:"status"`
-	Message           string                        `json:"message"`
-	Text              string                        `json:"text,omitempty"`
-	Assets            []GenerationAsset             `json:"assets"`
-	DeletedAssetSlots []int                         `json:"deletedAssetSlots,omitempty"`
-	Usage             GenerationUsage               `json:"usage"`
-	Error             string                        `json:"error,omitempty"`
-	ErrorCode         string                        `json:"errorCode,omitempty"`
-	ErrorType         string                        `json:"errorType,omitempty"`
-	Retryable         bool                          `json:"retryable,omitempty"`
-	CreatedAt         string                        `json:"createdAt"`
-	UpdatedAt         string                        `json:"updatedAt"`
-	DurationMS        int64                         `json:"durationMs,omitempty"`
-	Attempts          []GenerationTaskAttemptRecord `json:"attempts,omitempty"`
-	RetryCount        int                           `json:"retryCount"`
-	LastAttemptAt     string                        `json:"lastAttemptAt,omitempty"`
+	ID                         string                          `json:"id"`
+	BatchID                    string                          `json:"batchId,omitempty"`
+	BatchItemID                string                          `json:"batchItemId,omitempty"`
+	BatchIndex                 int                             `json:"batchIndex,omitempty"`
+	ProviderTaskID             string                          `json:"providerTaskId,omitempty"`
+	ProviderConfigVersion      string                          `json:"-"`
+	ProviderConfigSnapshotJSON string                          `json:"-"`
+	ConversationID             string                          `json:"sessionId,omitempty"`
+	ProjectID                  string                          `json:"projectId,omitempty"`
+	DocumentID                 string                          `json:"documentId,omitempty"`
+	SectionID                  string                          `json:"sectionId,omitempty"`
+	CapabilityID               string                          `json:"capabilityId,omitempty"`
+	ResourceType               string                          `json:"resourceType,omitempty"`
+	Kind                       string                          `json:"kind" ts:"Kind"`
+	RouteID                    string                          `json:"routeId"`
+	FamilyID                   string                          `json:"familyId"`
+	VersionID                  string                          `json:"versionId"`
+	Provider                   string                          `json:"provider"`
+	ModelID                    string                          `json:"modelId"`
+	Model                      string                          `json:"model"`
+	Prompt                     string                          `json:"prompt"`
+	SourceRefs                 []ContentSourceRef              `json:"sourceRefs,omitempty"`
+	AssetTitle                 string                          `json:"assetTitle,omitempty"`
+	ReferenceURLs              []string                        `json:"referenceUrls"`
+	ReferenceMedia             []coregeneration.ReferenceMedia `json:"referenceMedia,omitempty"`
+	ReferenceAssetIDs          []string                        `json:"referenceAssetIds"`
+	Params                     map[string]any                  `json:"params"`
+	Status                     string                          `json:"status"`
+	Message                    string                          `json:"message"`
+	Text                       string                          `json:"text,omitempty"`
+	Assets                     []GenerationAsset               `json:"assets"`
+	DeletedAssetSlots          []int                           `json:"deletedAssetSlots,omitempty"`
+	Usage                      GenerationUsage                 `json:"usage"`
+	Error                      string                          `json:"error,omitempty"`
+	ErrorCode                  string                          `json:"errorCode,omitempty"`
+	ErrorType                  string                          `json:"errorType,omitempty"`
+	Retryable                  bool                            `json:"retryable,omitempty"`
+	CreatedAt                  string                          `json:"createdAt"`
+	UpdatedAt                  string                          `json:"updatedAt"`
+	DurationMS                 int64                           `json:"durationMs,omitempty"`
+	Attempts                   []GenerationTaskAttemptRecord   `json:"attempts,omitempty"`
+	RetryCount                 int                             `json:"retryCount"`
+	LastAttemptAt              string                          `json:"lastAttemptAt,omitempty"`
 }
 
 // GenerationTaskAttemptRecord is a stored task attempt.
@@ -453,17 +464,6 @@ type SelectedGenerationAssetsResponse struct {
 	Assets []SelectedGenerationAssetRecord `json:"assets"`
 }
 
-// StoryboardVideoResourcesResponse groups project video assets by storyboard document and reel.
-type StoryboardVideoResourcesResponse struct {
-	ProjectID string                         `json:"projectId,omitempty"`
-	Groups    []StoryboardVideoDocumentGroup `json:"groups"`
-}
-
-// StoryboardVideoDocumentGroup contains all storyboard reels for one storyboard document.
-type StoryboardVideoDocumentGroup struct {
-	DocumentID    string                `json:"documentId"`
-	DocumentTitle string                `json:"documentTitle"`
-	Reels         []StoryboardVideoReel `json:"reels"`
 // SectionReferenceImageRecord is one explicit additional reference image bound
 // to a document section. The cover/main image remains in selected-assets.
 type SectionReferenceImageRecord struct {
@@ -493,6 +493,17 @@ type UpdateSectionReferenceImagesRequest struct {
 	AssetIDs []string `json:"assetIds"`
 }
 
+// StoryboardVideoResourcesResponse groups project video assets by storyboard document and reel.
+type StoryboardVideoResourcesResponse struct {
+	ProjectID string                         `json:"projectId,omitempty"`
+	Groups    []StoryboardVideoDocumentGroup `json:"groups"`
+}
+
+// StoryboardVideoDocumentGroup contains all storyboard reels for one storyboard document.
+type StoryboardVideoDocumentGroup struct {
+	DocumentID    string                `json:"documentId"`
+	DocumentTitle string                `json:"documentTitle"`
+	Reels         []StoryboardVideoReel `json:"reels"`
 }
 
 // StoryboardVideoReel is one storyboard group section with generated video assets.

@@ -19,6 +19,7 @@ import {
 	buildMentionReferenceInputs,
 	extractDocumentImageAssets,
 	filterMentionReferenceMedia,
+	missingVisualMentionImageTitles,
 	resolveMentionPayloadWithSelectedAssets,
 	type MentionPreviewReferences,
 	uniqueResolvedMention,
@@ -219,6 +220,17 @@ export const useEpisodeVideoGenerationRequest = ({
 			}),
 		[resolveActiveMentionsFromPrompt],
 	);
+	const validatePrompt = useCallback(
+		(promptMarkdown: string) => {
+			const missing = missingVisualMentionImageTitles(
+				resolveActiveMentionsFromPrompt(promptMarkdown),
+			);
+			if (missing.length === 0) return null;
+
+			return `${missing.join("、")}缺少参考图，请先生成/选择参考图，或从引用中移除。`;
+		},
+		[resolveActiveMentionsFromPrompt],
+	);
 	const removePreviewReferenceAsset = useCallback((asset: MediaAsset) => {
 		const mediaKey = latestMentionPreviewRef.current.assetMediaKeys[asset.id];
 		if (!mediaKey) return;
@@ -308,6 +320,7 @@ export const useEpisodeVideoGenerationRequest = ({
 			selectedAssetResourceType: reelSelection.selectedAssetResourceType,
 			selectedAssetSourceDocumentId: reelSelection.selectedAssetSourceDocumentId,
 			selectedAssetTitle: generationContext.headingText,
+			validatePrompt,
 			viewMode: "history",
 			onToggleAsset: canSelectProjectResource ? toggleGeneratedVideo : undefined,
 			onRemoveReferencePreview: removePreviewReferenceAsset,

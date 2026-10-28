@@ -2,6 +2,8 @@ package generation
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"log/slog"
 	"strings"
 	"time"
@@ -77,15 +79,40 @@ func sanitizedGenerationRequest(request coregeneration.Request) map[string]any {
 		"provider":        request.Provider,
 		"model_id":        request.ModelID,
 		"model":           request.Model,
-		"prompt":          request.Prompt,
 		"prompt_bytes":    len(request.Prompt),
+		"prompt_sha256":   promptDigest(request.Prompt),
 		"reference_count": len(request.ReferenceURLs),
 		"reference_urls":  sanitizedReferenceURLs(request.ReferenceURLs),
+		"reference_media": sanitizedReferenceMedia(request.ReferenceMedia),
 		"output_format":   request.OutputFormat,
 		"response_format": request.ResponseFormat,
 		"watermark":       request.Watermark,
 		"params":          sanitizedLogValue(request.Params),
 		"options":         sanitizedLogValue(request.Options),
+	}
+}
+
+func promptDigest(prompt string) string {
+	digest := sha256.Sum256([]byte(prompt))
+	return hex.EncodeToString(digest[:])
+}
+
+func sanitizedReferenceMedia(values []coregeneration.ReferenceMedia) map[string]any {
+	byKind := map[string]int{}
+	byRole := map[string]int{}
+	named := 0
+	for _, value := range values {
+		byKind[string(value.Kind)]++
+		byRole[string(value.Role)]++
+		if strings.TrimSpace(value.ReferenceName) != "" {
+			named++
+		}
+	}
+	return map[string]any{
+		"count":       len(values),
+		"by_kind":     byKind,
+		"by_role":     byRole,
+		"named_count": named,
 	}
 }
 

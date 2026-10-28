@@ -4,6 +4,8 @@ import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BookOpen, History, Menu, MessageSquare, MessageSquareOff } from "lucide-react";
 import { useLocation } from "react-router-dom";
+import useSWR from "swr";
+import { getMediaAssets, type MediaAsset } from "@/domains/workspace/api/media";
 import {
 	MarkdownHybridEditor,
 	prewarmMarkdownHybridEditorContent,
@@ -87,6 +89,12 @@ export const WritingEditor: React.FC<WritingEditorProps> = ({
 	});
 	const selectedGenerationAssetsRef = useRef(selectedGenerationAssets);
 	selectedGenerationAssetsRef.current = selectedGenerationAssets;
+	const { data: mentionMediaAssets } = useSWR(
+		projectId ? ["writing-editor-mention-media-assets", projectId] : null,
+		() => getMediaAssets({ kind: "image", projectId: projectId ?? undefined }),
+	);
+	const mentionMediaAssetsRef = useRef<MediaAsset[]>([]);
+	mentionMediaAssetsRef.current = mentionMediaAssets?.assets ?? [];
 	const documents = useDocumentsStore((state) => state.documents);
 	const assets = useDocumentsStore((state) => state.assets);
 	const activeDocumentId = useDocumentsStore((state) => state.activeDocumentId);
@@ -121,6 +129,7 @@ export const WritingEditor: React.FC<WritingEditorProps> = ({
 		() => [
 			createDocumentGenerationSelection(() => generationScopeRef.current),
 			createDocumentMentionExtension({
+				getMediaAssets: () => mentionMediaAssetsRef.current,
 				getSelectedGenerationAssets: () => selectedGenerationAssetsRef.current,
 			}),
 		],
@@ -373,6 +382,7 @@ export const WritingEditor: React.FC<WritingEditorProps> = ({
 								comments={activeDocument.comments}
 								documentId={activeDocument.id}
 								extraExtensions={activeWritingEditorExtraExtensions}
+								projectId={projectId || undefined}
 								toolbarActions={toolbarActions}
 								pendingSelectionAnchor={
 									activePendingComment ? (activeSelection?.anchor ?? null) : null

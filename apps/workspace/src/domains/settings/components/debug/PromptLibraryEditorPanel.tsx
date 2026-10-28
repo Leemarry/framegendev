@@ -46,6 +46,7 @@ import { listPromptPacks, promptPacksKey } from "@/domains/settings/api/packs";
 import { orderItemsByPackTag } from "@/domains/settings/lib/pack-tag-order";
 import { PromptPackActions } from "./PromptPackActionsSlot";
 import { PromptPackMembershipBadge } from "./PromptPackMembershipBadge";
+import { SettingsFilterChip } from "./SettingsFilterChip";
 import { SettingsMarkdownPreview } from "./SettingsMarkdownEditor";
 
 interface Draft {
@@ -379,13 +380,13 @@ export const PromptLibraryEditorPanel: React.FC<{ showActions?: boolean }> = ({
 
 			<div className="flex h-full min-h-0 flex-col overflow-hidden px-5 py-5">
 				<div className="mb-3 flex shrink-0 flex-wrap items-center gap-2">
-					<CategoryChip
+					<SettingsFilterChip
 						active={categoryFilter === "all"}
 						onClick={() => setCategoryFilter("all")}
 						label="全部"
 					/>
 					{filterCategoryOptions.map((category) => (
-						<CategoryChip
+						<SettingsFilterChip
 							key={category.value}
 							active={categoryFilter === category.value}
 							onClick={() => setCategoryFilter(category.value)}
@@ -552,26 +553,6 @@ export const PromptLibraryEditorPanel: React.FC<{ showActions?: boolean }> = ({
 		</>
 	);
 };
-
-const CategoryChip: React.FC<{ active: boolean; label: string; onClick: () => void }> = ({
-	active,
-	label,
-	onClick,
-}) => (
-	<button
-		type="button"
-		aria-pressed={active}
-		onClick={onClick}
-		className={cn(
-			"rounded-full border px-3 py-1 text-xs",
-			active
-				? "border-primary bg-primary/10 font-medium text-foreground"
-				: "border-border text-muted-foreground hover:bg-ide-list-hover",
-		)}
-	>
-		{label}
-	</button>
-);
 
 const FieldRow: React.FC<{ label: string; children: React.ReactNode }> = ({ label, children }) => (
 	<div className="grid items-center gap-2 md:grid-cols-[5rem_minmax(0,1fr)]">

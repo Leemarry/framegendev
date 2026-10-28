@@ -708,7 +708,11 @@ func TestAliyunWanSchedulerLimitsConcurrency(t *testing.T) {
 			defer waitGroup.Done()
 			_, err := scheduler.run(context.Background(), func(context.Context) (generation.Response, error) {
 				current := active.Add(1)
-				for current > maxActive.Load() && !maxActive.CompareAndSwap(maxActive.Load(), current) {
+				for {
+					previous := maxActive.Load()
+					if current <= previous || maxActive.CompareAndSwap(previous, current) {
+						break
+					}
 				}
 				time.Sleep(20 * time.Millisecond)
 				active.Add(-1)

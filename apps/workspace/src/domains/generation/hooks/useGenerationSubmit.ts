@@ -25,6 +25,8 @@ import {
 } from "@/domains/generation/api/generation";
 import type { GenerationTaskType } from "@/domains/generation/lib/prompt-categories";
 import { analytics, AnalyticsEvent } from "@/shared/analytics";
+import { errorMessage } from "@/shared/lib/error-message";
+import { buildGenerationReferenceMedia } from "../lib/generation-reference-media";
 import {
 	generationParamsWithRequestDetails,
 	generatedAssetsIncludeMediaAssets,
@@ -71,6 +73,7 @@ export interface GenerationSubmitOverrides {
 	referenceAssetIds?: string[];
 	referenceBindings?: GenerationReferenceBinding[];
 	referenceUrls?: string[];
+	referenceMedia?: GenerationMessageRequest["referenceMedia"];
 	resetPrompt?: boolean;
 	sectionId?: string | null;
 	selectedFamily?: GenerationFamily;
@@ -235,7 +238,37 @@ export const useGenerationSubmit = ({
 			const requestVersionId = overrides.selectedVersion?.id ?? selectedVersion.id;
 			const requestSelectedParams = overrides.selectedParams ?? selectedParams;
 			const requestSourceRefs = overrides.sourceRefs ?? sourceRefs;
-			const requestReferenceCount = requestReferenceUrls.length + requestReferenceAssetIds.length;
+			const requestReferenceMedia = buildGenerationReferenceMedia({
+				referenceUrls: requestReferenceUrls,
+				referenceAssetIds: requestReferenceAssetIds,
+				mediaAssets,
+				sources: overrides.referenceMedia,
+				referenceBindings: requestReferenceBindings,
+				kind: requestRoute.kind,
+				params: requestRoute.params,
+				videoMode: requestSelectedParams.videoMode,
+			});
+			const requestReferenceCount = Math.max(
+				requestReferenceUrls.length + requestReferenceAssetIds.length,
+				requestReferenceMedia.length,
+			);
+			const hasReferenceInput =
+				requestReferenceCount > 0 ||
+				requestReferenceMedia.length > 0 ||
+				requestReferenceBindings.length > 0;
+			const referenceCapability =
+				requestRoute.referenceCapability ??
+				(requestRoute.supportsReferenceUrls ? "supported" : "unsupported");
+			if (hasReferenceInput && referenceCapability === "unsupported") {
+				const message = "当前模型不支持参考媒体，无法保证参考人物一致。";
+				setError(message);
+				notifySubmitCallback(onSubmitFailure, {
+					kind: requestRoute.kind,
+					localMessageId: "",
+					message,
+				});
+				return;
+			}
 			const maxReferenceUrls = maxReferenceUrlsForRoute(requestRoute);
 			if (maxReferenceUrls && requestReferenceCount > maxReferenceUrls) {
 				const message = `当前模型最多支持 ${maxReferenceUrls} 个参考素材。`;
@@ -351,7 +384,13 @@ export const useGenerationSubmit = ({
 				localMessageId: loadingMessage.id,
 				prompt: displayPrompt,
 			});
-			const shouldResetPrompt = overrides.resetPrompt ?? true;
+			/*
+			 * 媒体生成保留提示词：分镜提示词是用户的编辑底稿，参考图也可能由
+			 * 提示词里的 @ 引用派生。提交即清空会让输入区、引用条一起消失，
+			 * 生成按钮也会因 canSubmit 变 false 而被禁用。
+			 * 文本对话仍按聊天习惯清空输入框。
+			 */
+			const shouldResetPrompt = overrides.resetPrompt ?? requestKind === "text";
 			if (shouldResetPrompt) setPrompt("");
 			let activeAssistantMessageId = loadingMessage.id;
 
@@ -384,9 +423,10 @@ export const useGenerationSubmit = ({
 							assetTitle: requestAssetTitle || undefined,
 							params: requestParams,
 							promptOptimization: overrides.promptOptimization,
-							referenceUrls: [],
-							referenceAssetIds: [],
-							referenceBindings: [],
+							referenceUrls: requestReferenceUrls,
+							referenceMedia: requestReferenceMedia,
+							referenceAssetIds: requestReferenceAssetIds,
+							referenceBindings: requestReferenceBindings,
 						},
 						{
 							onStart: (event) => {
@@ -482,9 +522,10 @@ export const useGenerationSubmit = ({
 					params: requestParams,
 					promptOptimization: overrides.promptOptimization,
 					sourceRefs: requestSourceRefs,
-					referenceUrls: requestRoute.supportsReferenceUrls ? requestReferenceUrls : [],
-					referenceAssetIds: requestRoute.supportsReferenceUrls ? requestReferenceAssetIds : [],
-					referenceBindings: requestRoute.supportsReferenceUrls ? requestReferenceBindings : [],
+					referenceUrls: requestReferenceUrls,
+					referenceMedia: requestReferenceMedia,
+					referenceAssetIds: requestReferenceAssetIds,
+					referenceBindings: requestReferenceBindings,
 				};
 				const promptOptimizedResponse = overrides.promptOptimization
 					? await sendPromptOptimizedGenerationMessage(generationPayload)
@@ -549,7 +590,7 @@ export const useGenerationSubmit = ({
 					status: response.status,
 				});
 			} catch (err) {
-				const message = err instanceof Error ? err.message : "生成请求失败。";
+				const message = errorMessage(err, "生成请求失败。");
 				const errorMessageId = `${localID}:error`;
 				const hasPersistedAssistantMessage = activeAssistantMessageId !== loadingMessage.id;
 				const failedAssistantMessageId = hasPersistedAssistantMessage

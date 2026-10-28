@@ -277,6 +277,8 @@ export const generationConversationsQueryKey = (
 export const generationPreferencesQueryKey = (scopeId: string) =>
 	[generationPreferencesKey, scopeId] as const;
 
+export const generationLogsQueryKey = [generationTasksKey, "logs"] as const;
+
 export const getGenerationTasks = async (
 	conversationId?: string | null,
 	kind?: GenerationKind,
@@ -304,6 +306,12 @@ export const getGenerationTasks = async (
 		tasks: response.data.tasks.map(normalizeGenerationTask),
 	};
 };
+
+export const getGenerationLogs = async (limit = 200) =>
+	getGenerationTasks(null, undefined, defaultGenerationConversationScopeId, null, {
+		limit,
+		offset: 0,
+	});
 
 export const getGenerationConversations = async (
 	kind?: GenerationKind,
@@ -387,14 +395,6 @@ const selectedGenerationAssetsParams = (filters: SelectedGenerationAssetsFilters
 	return params;
 };
 
-export const getGenerationNotifications = async (projectId?: string | null) => {
-	const normalizedProjectId = projectId?.trim();
-	const response = await httpClient.get<GenerationNotificationsResponse>(
-		normalizedProjectId
-			? `/projects/${encodeURIComponent(normalizedProjectId)}/generation/notifications`
-			: generationNotificationsKey,
-	);
-	return response.data;
 export const sectionReferenceImagesQueryKey = (
 	projectId?: string | null,
 	documentId?: string | null,
@@ -426,6 +426,14 @@ export const putSectionReferenceImages = async (
 	return response.data;
 };
 
+export const getGenerationNotifications = async (projectId?: string | null) => {
+	const normalizedProjectId = projectId?.trim();
+	const response = await httpClient.get<GenerationNotificationsResponse>(
+		normalizedProjectId
+			? `/projects/${encodeURIComponent(normalizedProjectId)}/generation/notifications`
+			: generationNotificationsKey,
+	);
+	return response.data;
 };
 
 export const markGenerationNotificationRead = async (id: string) => {

@@ -165,4 +165,71 @@ describe("SkillsEditorPanel layout", () => {
 		await waitFor(() => expect(getSkill).toHaveBeenLastCalledWith("scene-writing"));
 		expect(await screen.findByText("场景写作指导")).toBeInTheDocument();
 	});
+
+	it("filters the skill list by group and shows each skill's technical name", async () => {
+		vi.mocked(listSkills).mockResolvedValue([
+			{
+				description: "剧本写作规范",
+				group: "写作",
+				name: "screenplay-writer",
+				packId: "builtin",
+				source: "pack",
+				title: "剧本写作",
+			},
+			{
+				description: "角色出图规范",
+				group: "出图规范",
+				name: "character-image",
+				packId: "builtin",
+				source: "pack",
+				title: "角色出图规范",
+			},
+			{
+				description: "老技能没有分组",
+				name: "legacy-helper",
+				packId: "local.story-tools",
+				source: "user",
+				title: "老技能",
+			},
+		]);
+
+		render(
+			<SWRConfig value={{ provider: () => new Map() }}>
+				<SkillsEditorPanel />
+			</SWRConfig>,
+		);
+
+		const navigation = await screen.findByRole("navigation", { name: "Skill 列表" });
+		const filters = screen.getByRole("group", { name: "Skill 分组筛选" });
+		expect(within(filters).getByRole("button", { name: "全部" })).toHaveAttribute(
+			"aria-pressed",
+			"true",
+		);
+		for (const label of ["写作", "出图规范", "未分组"]) {
+			expect(within(filters).getByRole("button", { name: label })).toBeInTheDocument();
+		}
+
+		// 列表每项同时给出中文标题与技术标识，便于对上 frontmatter 里的文件名。
+		const screenplayRow = within(navigation).getByRole("button", { name: "查看 Skill 剧本写作" });
+		expect(screenNameWithin(screenplayRow)).toBe("screenplay-writer");
+
+		fireEvent.click(within(filters).getByRole("button", { name: "写作" }));
+		expect(
+			within(navigation).getByRole("button", { name: "查看 Skill 剧本写作" }),
+		).toBeInTheDocument();
+		expect(
+			within(navigation).queryByRole("button", { name: "查看 Skill 角色出图规范" }),
+		).not.toBeInTheDocument();
+
+		fireEvent.click(within(filters).getByRole("button", { name: "未分组" }));
+		expect(
+			within(navigation).getByRole("button", { name: "查看 Skill 老技能" }),
+		).toBeInTheDocument();
+		expect(
+			within(navigation).queryByRole("button", { name: "查看 Skill 剧本写作" }),
+		).not.toBeInTheDocument();
+	});
 });
+
+const screenNameWithin = (row: HTMLElement) =>
+	row.querySelector(".font-mono")?.textContent?.trim() ?? "";

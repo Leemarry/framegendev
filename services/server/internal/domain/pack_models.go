@@ -4,17 +4,18 @@ import "time"
 
 // PackModel is the GORM model for an installed prompt pack.
 type PackModel struct {
-	ID          string    `gorm:"column:id;primaryKey"`
-	Name        string    `gorm:"column:name;not null"`
-	Version     string    `gorm:"column:version;not null"`
-	ReleaseID   string    `gorm:"column:release_id;not null;default:'';index:packs_release_idx"`
-	Author      string    `gorm:"column:author;not null;default:''"`
-	Description string    `gorm:"column:description;not null;default:''"`
-	Source      string    `gorm:"column:source;not null;default:'imported';index:packs_source_idx"`
-	Origin      string    `gorm:"column:origin;not null;default:''"`
-	Enabled     bool      `gorm:"column:enabled;not null;default:true;index:packs_enabled_idx"`
-	CreatedAt   time.Time `gorm:"column:created_at;not null;autoCreateTime:nano"`
-	UpdatedAt   time.Time `gorm:"column:updated_at;not null;autoUpdateTime:nano"`
+	RuntimePolicy string    `gorm:"column:runtime_policy;not null;type:text;default:'{}'"`
+	ID            string    `gorm:"column:id;primaryKey"`
+	Name          string    `gorm:"column:name;not null"`
+	Version       string    `gorm:"column:version;not null"`
+	ReleaseID     string    `gorm:"column:release_id;not null;default:'';index:packs_release_idx"`
+	Author        string    `gorm:"column:author;not null;default:''"`
+	Description   string    `gorm:"column:description;not null;default:''"`
+	Source        string    `gorm:"column:source;not null;default:'imported';index:packs_source_idx"`
+	Origin        string    `gorm:"column:origin;not null;default:''"`
+	Enabled       bool      `gorm:"column:enabled;not null;default:true;index:packs_enabled_idx"`
+	CreatedAt     time.Time `gorm:"column:created_at;not null;autoCreateTime:nano"`
+	UpdatedAt     time.Time `gorm:"column:updated_at;not null;autoUpdateTime:nano"`
 }
 
 // TableName returns the backing table name.

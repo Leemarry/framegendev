@@ -51,6 +51,12 @@ type AgentBackendService struct {
 	activeID  string
 	binDir    string
 	persister func(string) error
+
+	// DeepSeek Harness location, mirrored from server config so the backend can
+	// be self-checked with exactly the values handed to the adapter process.
+	dshCommand string
+	dshProfile string
+	dshHome    string
 }
 
 type agentManifest struct {

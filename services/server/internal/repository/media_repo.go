@@ -1,6 +1,7 @@
 package repository
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -9,6 +10,9 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
+
+// ErrMediaAssetInUse prevents permanent deletion of a bound section reference.
+var ErrMediaAssetInUse = errors.New("素材仍被章节副图引用，请先在章节中取消引用后再删除")
 
 // MediaAssetRepository persists local media asset metadata.
 type MediaAssetRepository struct {
@@ -343,20 +347,47 @@ func (repo *MediaAssetRepository) CreateMediaAsset(model domain.AssetModel) erro
 
 // DeleteMediaAsset deletes a media asset by ID.
 func (repo *MediaAssetRepository) DeleteMediaAsset(id string) (bool, error) {
-	result := repo.db.Delete(&domain.AssetModel{}, "id = ?", strings.TrimSpace(id))
-	if result.Error != nil {
-		return false, fmt.Errorf("deleting media asset: %w", result.Error)
-	}
-	return result.RowsAffected > 0, nil
+	return repo.deleteMediaAsset(id, nil)
 }
 
 // DeleteMediaAssetIfRevision deletes an asset only if its revision still matches.
 func (repo *MediaAssetRepository) DeleteMediaAssetIfRevision(id string, revision time.Time) (bool, error) {
-	result := repo.db.Where("id = ? AND updated_at = ?", strings.TrimSpace(id), revision).Delete(&domain.AssetModel{})
-	if result.Error != nil {
-		return false, fmt.Errorf("deleting media asset by revision: %w", result.Error)
+	return repo.deleteMediaAsset(id, &revision)
+}
+
+func (repo *MediaAssetRepository) deleteMediaAsset(id string, revision *time.Time) (bool, error) {
+	id = strings.TrimSpace(id)
+	deleted := false
+	err := repo.db.Transaction(func(tx *gorm.DB) error {
+		var count int64
+		if err := tx.Model(&domain.ProjectSectionReferenceImageModel{}).Where("asset_id = ?", id).Count(&count).Error; err != nil {
+			return fmt.Errorf("checking section image references: %w", err)
+		}
+		if count > 0 {
+			return ErrMediaAssetInUse
+		}
+		query := tx.Where("id = ?", id)
+		if revision != nil {
+			query = query.Where("updated_at = ?", *revision)
+		}
+		result := query.Delete(&domain.AssetModel{})
+		if result.Error != nil {
+			return fmt.Errorf("deleting media asset: %w", result.Error)
+		}
+		deleted = result.RowsAffected > 0
+		return nil
+	})
+	return deleted && err == nil, err
+}
+
+// ListMediaAssetSectionReferences returns live section references across projects.
+func (repo *MediaAssetRepository) ListMediaAssetSectionReferences(assetID string) ([]domain.ProjectSectionReferenceImageModel, error) {
+	models := []domain.ProjectSectionReferenceImageModel{}
+	if err := repo.db.Where("asset_id = ?", strings.TrimSpace(assetID)).
+		Order("project_id ASC, document_id ASC, section_id ASC, sort_order ASC").Find(&models).Error; err != nil {
+		return nil, fmt.Errorf("listing media asset section references: %w", err)
 	}
-	return result.RowsAffected > 0, nil
+	return models, nil
 }
 
 // TrashMediaAsset moves a media asset to the trash without touching its files.

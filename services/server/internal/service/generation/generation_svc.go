@@ -111,6 +111,15 @@ type SelectedGenerationAssetRecord = dto.SelectedGenerationAssetRecord
 // SelectedGenerationAssetsResponse lists project-selected creative resources.
 type SelectedGenerationAssetsResponse = dto.SelectedGenerationAssetsResponse
 
+// SectionReferenceImageRecord is one explicit additional section reference image.
+type SectionReferenceImageRecord = dto.SectionReferenceImageRecord
+
+// SectionReferenceImagesResponse lists explicit section reference images.
+type SectionReferenceImagesResponse = dto.SectionReferenceImagesResponse
+
+// UpdateSectionReferenceImagesRequest replaces one section's reference images.
+type UpdateSectionReferenceImagesRequest = dto.UpdateSectionReferenceImagesRequest
+
 // StoryboardVideoResourcesResponse groups project video assets by storyboard document and reel.
 type StoryboardVideoResourcesResponse = dto.StoryboardVideoResourcesResponse
 

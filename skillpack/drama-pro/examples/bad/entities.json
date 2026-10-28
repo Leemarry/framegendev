@@ -1,0 +1,17 @@
+{
+  "kind": "entities",
+  "characters": [
+    {
+      "name": "林小满（主角）",
+      "anchors": ["齐肩直发"],
+      "voice": ""
+    }
+  ],
+  "scenes": [],
+  "props": [
+    {
+      "name": "记账本",
+      "function": "班费凭证"
+    }
+  ]
+}

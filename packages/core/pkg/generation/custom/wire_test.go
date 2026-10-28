@@ -129,13 +129,14 @@ func TestNormalizeStatusUsesWireValues(t *testing.T) {
 	}
 }
 
-func TestAssetURLUsesWireResultPaths(t *testing.T) {
+func TestDecodeAssetsUsesWireResultPaths(t *testing.T) {
 	provider := &AsyncMediaProvider{Model: videoModelWithWire(&Wire{
 		ResultPaths: []string{"data.video_url"},
 	})}
 	payload := map[string]any{"data": map[string]any{"video_url": "https://cdn.example.com/out.mp4"}}
-	if got := provider.assetURL(payload); got != "https://cdn.example.com/out.mp4" {
-		t.Fatalf("应按 data.video_url 取到地址，实际 %q", got)
+	assets, err := provider.decodeAssets(payload)
+	if err != nil || len(assets) != 1 || assets[0].URL != "https://cdn.example.com/out.mp4" {
+		t.Fatalf("应按 data.video_url 取到地址，assets=%+v err=%v", assets, err)
 	}
 }
 
@@ -162,6 +163,7 @@ func TestWireRoundTripsJSON(t *testing.T) {
 		t.Fatalf("Wire 往返丢失: %+v", decoded.Wire)
 	}
 }
+
 // 画质、分辨率、比例必须出现在视频路由参数里，否则界面上没有入口，
 // 用户只能吃对方默认档位——这正是「生成出来形状不对」的直接原因。
 func TestVideoRouteParamsExposeQualityResolutionRatio(t *testing.T) {

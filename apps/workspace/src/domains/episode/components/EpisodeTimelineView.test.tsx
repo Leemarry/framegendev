@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type React from "react";
+import { useEffect } from "react";
 import { MemoryRouter } from "react-router-dom";
 import useSWR from "swr";
 import type { MarkdownSectionContext } from "@/domains/documents/components/MarkdownHybridEditor";
@@ -45,6 +46,7 @@ const fixtures = vi.hoisted(() => ({
 	previewProvider: {
 		play: vi.fn(() => Promise.resolve()),
 	},
+	videoDialogMounts: 0,
 }));
 
 vi.mock("swr", () => ({
@@ -257,11 +259,16 @@ vi.mock("@/shared/components/generation-dialogs/VideoGenerationDialog", () => ({
 		workspaceProps,
 	}: {
 		workspaceProps?: { onToggleAsset?: () => void };
-	}) => (
-		<button type="button" onClick={() => workspaceProps?.onToggleAsset?.()}>
-			模拟视频生成完成
-		</button>
-	),
+	}) => {
+		useEffect(() => {
+			fixtures.videoDialogMounts += 1;
+		}, []);
+		return (
+			<button type="button" onClick={() => workspaceProps?.onToggleAsset?.()}>
+				模拟视频生成完成
+			</button>
+		);
+	},
 }));
 
 const makeDocument = (overrides: Partial<MarkdownDocument> = {}): MarkdownDocument => ({
@@ -296,6 +303,7 @@ describe("EpisodeTimelineView canvas generation", () => {
 		fixtures.previewPlayerPause.mockReset();
 		fixtures.previewProvider.play.mockReset();
 		vi.mocked(useSWR).mockReset();
+		fixtures.videoDialogMounts = 0;
 		const episode = makeStoryboardEpisode();
 		vi.mocked(useSWR).mockImplementation(
 			(key: unknown) =>
@@ -398,7 +406,7 @@ describe("EpisodeTimelineView canvas generation", () => {
 		expect(screen.queryByTestId("timeline-editor")).toBeNull();
 	});
 
-	it("hides cached controls while the timeline revalidates and does not fall back from a missing explicit document", () => {
+	it("keeps cached controls visible while the timeline revalidates and does not fall back from a missing explicit document", () => {
 		const episode = makeStoryboardEpisode();
 		vi.mocked(useSWR).mockReturnValue({
 			data: { documentId: "story-doc", projectId: "project-a", episode },
@@ -410,8 +418,9 @@ describe("EpisodeTimelineView canvas generation", () => {
 				<EpisodeTimelineView documentId="story-doc" />
 			</MemoryRouter>,
 		);
-		expect(screen.getByRole("status")).toHaveTextContent("正在读取时间轴");
-		expect(screen.queryByRole("button", { name: "剪辑工作台" })).toBeNull();
+		expect(screen.queryByRole("status")).toBeNull();
+		expect(screen.getByRole("button", { name: "剪辑工作台" })).toBeTruthy();
+		expect(screen.getByTestId("timeline-editor")).toBeTruthy();
 		view.unmount();
 		const keySpy = vi
 			.mocked(useSWR)
@@ -428,6 +437,50 @@ describe("EpisodeTimelineView canvas generation", () => {
 			),
 		).toBe(false);
 		expect(screen.queryByTestId("timeline-editor")).toBeNull();
+	});
+
+	it("keeps the open video generation dialog mounted across revalidation and loading fallback", () => {
+		const episode = makeStoryboardEpisode();
+		const resolvedEpisode = {
+			documentId: "story-doc",
+			episode,
+			projectId: "project-a",
+		};
+		const renderTree = () => (
+			<MemoryRouter initialEntries={["/projects?projectId=project-a&workbench=timeline"]}>
+				<EpisodeTimelineView documentId="story-doc" />
+			</MemoryRouter>
+		);
+		const view = render(renderTree());
+
+		screen.getByRole("button", { name: "模拟请求视频生成" }).click();
+		expect(screen.getByRole("button", { name: "模拟视频生成完成" })).toBeTruthy();
+		const mountsAfterOpen = fixtures.videoDialogMounts;
+
+		vi.mocked(useSWR).mockImplementation((key: unknown) => {
+			if (Array.isArray(key) && key[0] === "workspace-resolved-episode") {
+				return {
+					data: resolvedEpisode,
+					isValidating: true,
+					mutate: vi.fn(),
+				} as never;
+			}
+			return { data: undefined, mutate: vi.fn() } as never;
+		});
+		view.rerender(renderTree());
+
+		expect(screen.queryByRole("status")).toBeNull();
+		expect(screen.getByTestId("timeline-editor")).toBeTruthy();
+		expect(screen.getByRole("button", { name: "模拟视频生成完成" })).toBeTruthy();
+		expect(fixtures.videoDialogMounts).toBe(mountsAfterOpen);
+
+		vi.mocked(useSWR).mockImplementation(() => ({ data: undefined, mutate: vi.fn() }) as never);
+		view.rerender(renderTree());
+
+		expect(screen.getByRole("status")).toHaveTextContent("正在读取时间轴");
+		expect(screen.queryByTestId("timeline-editor")).toBeNull();
+		expect(screen.getByRole("button", { name: "模拟视频生成完成" })).toBeTruthy();
+		expect(fixtures.videoDialogMounts).toBe(mountsAfterOpen);
 	});
 
 	it("starts preview playback from the timeline button using the native video element", async () => {

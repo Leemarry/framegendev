@@ -2,27 +2,34 @@ import http from "@/shared/lib/http";
 import type { ParamCombo } from "@/api/types/generation";
 
 export type CustomProtocol =
+	| "openai-chat"
+	| "async-media"
 	| "openai-completions"
 	| "openai-responses"
 	| "anthropic-messages"
 	| "openai-images"
 	| "openai-video"
+	| "openai-videos"
+	| "scripted-http-v1"
 	| "openai-audio"
 	| "comfyui";
 
 /**
  * 供应商的接入方式。
  *
- * - `aggregate`：只填 Base URL 和 Key，模型清单来自对方的 `/models`，能力按模型名推断。
- * - `custom`：逐个模型手写卡片，自己声明协议与能力。
+ * - `aggregate`：从上游自动发现，服务端归一化能力。
+ * - `custom`：从配置文件导入。此字段仅用于兼容旧定义的来源标记。
  *
  * 老数据没有这个字段，一律按 `custom` 解读，见 `customProviderModeOf`。
  */
 export type CustomProviderMode = "aggregate" | "custom";
 export interface CustomModel {
+	[key: string]: unknown;
 	id: string;
+	/** 多输出模型的路由 id；单输出模型留空。 */
+	routeId?: string;
 	name: string;
-	kind: "text" | "image" | "video" | "audio";
+	kind: "text" | "image" | "video" | "audio" | "unknown";
 	protocol: CustomProtocol;
 	streaming: boolean;
 	tools: boolean;
@@ -74,6 +81,35 @@ export interface CustomModel {
 	 * 预设名（0.2MP、768p）不是可推导的数字，所以必须声明。
 	 */
 	pixels?: Record<string, Record<string, [number, number]>>;
+	capabilities?: CustomModelCapabilities;
+	protocolGroup?: string;
+	/** 协议名称字符串，例如 `openai-video`；后端字段是 string，不是对象。 */
+	protocolOverride?: string;
+	script?: { version: 1; source: string };
+	requestOverride?: CustomModelWire;
+	resultOverride?: CustomModelWire;
+	metadata?: Record<string, unknown>;
+}
+export interface CustomModelCapabilities {
+	input?: string[];
+	output?: string[];
+	operations?: string[];
+	params?: {
+		durations?: string[];
+		ratios?: string[];
+		resolutions?: string[];
+		qualities?: string[];
+		sizes?: string[];
+		maxReferenceImages?: number;
+		[key: string]: unknown;
+	};
+	unknown?: boolean;
+	[key: string]: unknown;
+}
+export interface CustomProtocolGroup {
+	adapter: string;
+	script?: { version: 1; source: string };
+	[key: string]: unknown;
 }
 /** ComfyUI 工作流的帧数网格声明。 */
 export interface CustomFrameGrid {
@@ -83,25 +119,49 @@ export interface CustomFrameGrid {
 }
 
 /**
- * 一条模型的「方言表」：只描述字段名，不含任何厂商分支。
+ * 一条模型的「接线表」：只描述字段名与取值映射，不含任何厂商分支。
  *
- * 实测三家中转的写法差异：
+ * 参考图字段可能是 `image_urls` 或 `images`，比例字段可能是 `aspect_ratio`
+ * 或 `ratio`；这些差异都填在这里。留空一律走协议默认值，因此老数据零影响。
  *
- *	KOKO      POST /videos              ratio         images        mode
- *	lingdong  POST /video/generations   ratio         images        —
- *	token6688 POST /videos/generations  aspect_ratio  images        mode
- *
- * 留空一律走协议默认值（image_urls / aspect_ratio / quality / 不发 mode），
- * 因此老数据零影响。
+ * 与后端 `custom.Wire` 保持一致；保留索引签名是为了导入/导出时不丢未知扩展字段。
  */
 export interface CustomModelWire {
-	referenceField?: string;
+	submitPath?: string;
+	pollPath?: string;
+	contentPath?: string;
+	taskIDPaths?: string[];
+	modelField?: string;
+	promptField?: string;
+	durationField?: string;
+	durationAsString?: boolean;
+	sizeField?: string;
+	referenceShape?: string;
 	ratioField?: string;
+	resolutionField?: string;
 	qualityField?: string;
+	referenceField?: string;
+	imagesField?: string;
+	videosField?: string;
+	audiosField?: string;
+	firstFrameField?: string;
+	lastFrameField?: string;
+	promptReferenceTemplate?: Record<string, string>;
 	modeField?: string;
+	modeValues?: Record<string, string>;
+	extra?: Record<string, unknown>;
+	statusKeys?: string[];
+	statusValues?: Record<string, string>;
+	resultPaths?: string[];
+	base64Paths?: string[];
+	mimePaths?: string[];
+	[key: string]: unknown;
 }
 export interface CustomProviderDefinition {
-	schemaVersion: 1;
+	[key: string]: unknown;
+	schemaVersion: 1 | 2;
+	/** 服务端迁移过的旧定义会保留这个标记；用于刷新时替换迁移生成的默认能力。 */
+	legacySchemaVersion?: number;
 	id: string;
 	name: string;
 	baseURL: string;
@@ -109,19 +169,43 @@ export interface CustomProviderDefinition {
 	/** 缺省视为 `custom`，兼容本字段出现之前保存的定义。 */
 	mode?: CustomProviderMode;
 	models: CustomModel[];
+	protocolGroups?: Record<string, CustomProtocolGroup>;
+	metadata?: Record<string, unknown>;
+	auth?: { type: string; [key: string]: unknown };
 }
 
 /** 取接入方式，老定义一律按 `custom` 解读。 */
 export const customProviderModeOf = (
 	definition: Pick<CustomProviderDefinition, "mode"> & Partial<CustomProviderDefinition>,
 ): CustomProviderMode => (definition.mode === "aggregate" ? "aggregate" : "custom");
+
+/**
+ * 下载用的配置模板由后端生成，前端只负责保存文件。
+ *
+ * 模板必须能通过 `custom.Definition.Validate`，字段也会随协议演进；放在后端
+ * 只有一份事实源，避免前端手写的模板与校验规则漂移。
+ */
+export const getCustomProviderTemplate = async () =>
+	(await http.get<CustomProviderDefinition>(`${customProvidersKey}/template`)).data;
+export const exportCustomProvider = async (id: string) =>
+	(
+		await http.get<CustomProviderDefinition>(
+			`${customProvidersKey}/${encodeURIComponent(id)}/export`,
+		)
+	).data;
 export interface CustomTestResult {
+	revision?: string;
+	taskId?: string;
+	pending?: boolean;
 	modelId: string;
 	protocol: CustomProtocol;
 	operation: string;
 	passed: boolean;
 	message: string;
 	testedAt: string;
+	status?: string;
+	text?: string;
+	artifacts?: { kind: string; mimeType: string; bytes: number }[];
 }
 export interface CustomProvider {
 	definition: CustomProviderDefinition;
@@ -136,6 +220,7 @@ export interface CustomMutation {
 	apiKey?: string;
 }
 export const customProvidersKey = "/settings/custom-providers";
+
 export const getCustomProviders = async () =>
 	(await http.get<{ providers: CustomProvider[] }>(customProvidersKey)).data;
 export const saveCustomProvider = async (input: CustomMutation, id?: string) =>
@@ -153,33 +238,50 @@ export const clearCustomProviderKey = async (provider: CustomProvider) =>
 	});
 export const validateCustomProvider = async (value: unknown) =>
 	(await http.post<CustomProviderDefinition>(`${customProvidersKey}/validate`, value)).data;
+/** Discovery is normalized by the server; the UI must retain its complete declaration. */
+export type DiscoveredCustomModel = CustomModel;
 export const discoverCustomModels = async (
 	input: {
 		baseURL: string;
-		protocol: CustomProtocol;
+		protocol?: CustomProtocol;
 		apiKey?: string;
 		providerId?: string;
 		revision?: string;
 	},
 	signal?: AbortSignal,
 ) =>
-	// kind 是服务端从上游 category / capabilities / supported_endpoint_types
-	// 推断出来的提示值，仅供候选列表预选与标注，不代表能力已验证。
+	// Discovery does not perform paid model invocations.
 	(
-		await http.post<{ models: { id: string; name: string; kind?: CustomModel["kind"] }[] }>(
-			`${customProvidersKey}/discover-models`,
-			input,
-			{ timeout: 35000, signal },
-		)
+		await http.post<{
+			models: DiscoveredCustomModel[];
+			baseURL: string;
+			protocolGroups?: Record<string, CustomProtocolGroup>;
+			metadata?: Record<string, unknown>;
+		}>(`${customProvidersKey}/discover-models`, input, { timeout: 35000, signal })
 	).data;
 export const testCustomProvider = async (
 	provider: CustomProvider,
 	input: {
 		modelId: string;
+		taskId?: string;
 		protocol: CustomProtocol;
 		operation: string;
 		prompt: string;
 		referenceURLs?: string[];
+		referenceMedia?: {
+			kind: "image" | "video" | "audio";
+			role: "reference" | "firstFrame" | "lastFrame";
+			url: string;
+			base64?: string;
+			mimeType?: string;
+		}[];
+		params?: {
+			duration?: string;
+			aspectRatio?: string;
+			resolution?: string;
+			quality?: string;
+			size?: string;
+		};
 	},
 	signal?: AbortSignal,
 ) =>
@@ -201,17 +303,22 @@ export const customProviderError = (error: unknown) =>
  * 与后端 `custom.ProtocolValues` 保持一致。
  */
 export const protocolKinds: Record<CustomProtocol, CustomModel["kind"]> = {
+	"openai-chat": "text",
+	"async-media": "video",
 	"openai-completions": "text",
 	"openai-responses": "text",
 	"anthropic-messages": "text",
 	"openai-images": "image",
 	"openai-video": "video",
+	"openai-videos": "video",
 	"openai-audio": "audio",
+	"scripted-http-v1": "unknown",
 	comfyui: "video",
 };
 
 /** 模型卡片与种类标签的文案来源，新增 kind 只改这一处。 */
 export const customModelKindLabels: Record<CustomModel["kind"], string> = {
+	unknown: "未确认",
 	text: "文本",
 	image: "图片",
 	video: "视频",

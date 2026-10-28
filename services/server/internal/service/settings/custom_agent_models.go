@@ -27,7 +27,7 @@ func (service *Settings) appendCustomAgentProfiles(ctx context.Context, profiles
 		if !item.Definition.Enabled || !item.Configured {
 			continue
 		}
-		for _, model := range item.Definition.Models {
+		for _, model := range item.Definition.RuntimeModels() {
 			if model.Kind != generation.KindText {
 				continue
 			}

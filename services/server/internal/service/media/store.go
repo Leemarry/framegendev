@@ -43,6 +43,9 @@ const (
 
 var mediaAssetHTTPClient = &http.Client{Timeout: 2 * time.Minute}
 
+// ErrMediaAssetInUse identifies assets that must be unbound before permanent deletion.
+var ErrMediaAssetInUse = repository.ErrMediaAssetInUse
+
 type MediaAssets struct {
 	mu                       sync.RWMutex
 	repo                     *repository.MediaAssetRepository

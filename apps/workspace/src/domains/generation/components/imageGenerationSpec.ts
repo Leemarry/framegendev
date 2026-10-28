@@ -239,12 +239,12 @@ const hasAnySplitComboForRatio = (combo: SplitCombo | undefined, ratioValue: str
 };
 
 const isRatioParam = (param: GenerationParam) => {
-	if (param.type !== "select" || !param.options?.length) return false;
+	if (param.allowCustom || param.type !== "select" || !param.options?.length) return false;
 	return param.name === "aspectRatio" || param.name === "ratio";
 };
 
 const isResolutionParam = (param: GenerationParam) => {
-	if (param.type !== "select" || !param.options?.length) return false;
+	if (param.allowCustom || param.type !== "select" || !param.options?.length) return false;
 	return (
 		param.name === "resolution" || param.name === "resolutionType" || param.name === "imageSize"
 	);

@@ -20,6 +20,7 @@ type WorkspaceRepositories struct {
 	Billing                 *BillingRepository
 	GenerationNotifications *GenerationNotificationRepository
 	GenerationTasks         *GenerationTaskRepository
+	UpscaleJobs             *UpscaleJobRepository
 	MediaAssets             *MediaAssetRepository
 	ProjectAssets           *ProjectAssetRepository
 	Workflows               *WorkflowRepository
@@ -50,6 +51,7 @@ func OpenWorkspaceRepositories(dbPath string) (WorkspaceRepositories, error) {
 		Billing:                 NewBillingRepositoryFromDB(db),
 		GenerationNotifications: NewGenerationNotificationRepositoryFromDB(db),
 		GenerationTasks:         NewGenerationTaskRepositoryFromDB(db),
+		UpscaleJobs:             NewUpscaleJobRepositoryFromDB(db),
 		MediaAssets:             NewMediaAssetRepositoryFromDB(db),
 		ProjectAssets:           NewProjectAssetRepositoryFromDB(db),
 		Workflows:               NewWorkflowRepository(db),

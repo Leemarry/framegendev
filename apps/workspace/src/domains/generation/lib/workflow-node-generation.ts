@@ -14,6 +14,7 @@ import {
 } from "./workflow-video-frames";
 import { resolveWorkflowModelParams } from "./workflow-model-params";
 import { appendWorkflowCandidates } from "./workflow-node-candidates";
+import { buildGenerationReferenceMedia } from "./generation-reference-media";
 
 /**
  * 按节点配置的 `modelId` 找到目录路由。
@@ -119,6 +120,15 @@ export function workflowNodeRequest(
 		prompt,
 		assetTitle: node.data.label,
 		referenceUrls,
+		referenceMedia: buildGenerationReferenceMedia({
+			sources: media.map(({ output }) => ({
+				kind: output.dataType.toLowerCase(),
+				url: String(output.value),
+			})),
+			kind,
+			params: paramRoute?.params,
+			videoMode: params.videoMode,
+		}),
 		referenceAssetIds: [
 			...new Set(
 				media.map(({ assetId }) => (typeof assetId === "string" ? assetId : "")).filter(Boolean),
@@ -145,17 +155,29 @@ export function workflowNodeResult(
 		};
 	if (["submitted", "queued", "pending", "running", "processing"].includes(result.status))
 		return { status: "generating", taskId: result.id };
-	if (getNodeCapability(node.type).textual && result.text?.trim()) {
+	/*
+	 * 文本节点走流式：正文是边收边写进 `outputs` 的，最后那次响应往往只有结束状态、
+	 * `text` 为空。只看 `result.text` 会判成「没返回东西」，状态卡在 `generating`。
+	 * 所以这里回退到节点上已经累积的文本 —— 它才是这次生成真正的产物。
+	 */
+	if (getNodeCapability(node.type).textual) {
 		const handle = node.data.handles.find((item) => item.type === "source");
-		return {
-			status: "succeeded",
-			taskId: undefined,
-			error: undefined,
-			outputs: {
-				...node.data.outputs,
-				[handle?.id ?? "output"]: { dataType: "TEXT", value: result.text },
-			},
-		};
+		const outputId = handle?.id ?? "output";
+		const streamed = node.data.outputs?.[outputId];
+		const streamedText =
+			streamed?.dataType === "TEXT" && typeof streamed.value === "string" ? streamed.value : "";
+		const text = result.text?.trim() ? result.text : streamedText;
+		if (text.trim()) {
+			return {
+				status: "succeeded",
+				taskId: undefined,
+				error: undefined,
+				outputs: {
+					...node.data.outputs,
+					[outputId]: { dataType: "TEXT", value: text },
+				},
+			};
+		}
 	}
 	const candidates = result.assets.flatMap((asset) => {
 		const url =

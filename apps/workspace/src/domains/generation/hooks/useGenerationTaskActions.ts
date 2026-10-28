@@ -22,6 +22,7 @@ import {
 	taskIdFromGenerationEntryId,
 	type ChatMessage,
 } from "./useGenerationWorkspace.helpers";
+import { errorMessage } from "@/shared/lib/error-message";
 import { generationKindCopyOf } from "../lib/generation-kind-copy";
 
 interface UseGenerationTaskActionsOptions {
@@ -239,13 +240,34 @@ export const useGenerationTaskActions = ({
 		async (entryId: string, assetIndex: number) => {
 			if (!entryId || assetIndex < 0) return false;
 
-			const taskId = await taskIdForAssetSlotDeletion({
-				conversationMessages,
-				entryId,
-				kind,
-				mutateTasks,
-			});
-			if (!taskId) return false;
+			let taskId: string | null;
+			try {
+				taskId = await taskIdForAssetSlotDeletion({
+					conversationMessages,
+					entryId,
+					kind,
+					mutateTasks,
+				});
+			} catch (err) {
+				// A local failed entry has no task to look up. Don't let a failed task-list
+				// refresh prevent the user from clearing the local record.
+				if (!isLocalFailedGenerationEntryId(entryId, conversationMessages)) throw err;
+				taskId = null;
+			}
+			if (!taskId) {
+				if (!isLocalFailedGenerationEntryId(entryId, conversationMessages)) return false;
+
+				// A client-local failed entry has no persisted task to delete. Remove
+				// its local messages directly instead of showing "找不到可删除的生成…".
+				setError(null);
+				setMessages((current) => removeGenerationEntryMessages(current, entryId));
+				setActiveEntryId((current) => (current === entryId ? null : current));
+				setDeletedAssetPlaceholderCounts((current) => {
+					const { [entryId]: _removed, ...rest } = current;
+					return rest;
+				});
+				return true;
+			}
 
 			const deletingKey = `${entryId}:${assetIndex}`;
 			setError(null);
@@ -273,7 +295,10 @@ export const useGenerationTaskActions = ({
 			mutateProjectGenerationTasks,
 			mutateTasks,
 			resolvedConversationScopeId,
+			setActiveEntryId,
+			setDeletedAssetPlaceholderCounts,
 			setError,
+			setMessages,
 		],
 	);
 
@@ -339,6 +364,20 @@ const taskIdForAssetSlotDeletion = async ({
 	return orphanTaskIdForLocalEntry(latest?.tasks ?? [], entryId, conversationMessages, kind);
 };
 
+const localGenerationEntryBaseId = (entryId: string) =>
+	/^(local-[^:]+)(?::(?:assistant|prompt|error))?$/.exec(entryId.trim())?.[1] ?? null;
+
+const isLocalFailedGenerationEntryId = (entryId: string, messages: ChatMessage[]) => {
+	const localBase = localGenerationEntryBaseId(entryId);
+	if (!localBase) return false;
+
+	return messages.some(
+		(message) =>
+			(message.id === `${localBase}:error` || message.id === `${localBase}:assistant`) &&
+			message.status === "error",
+	);
+};
+
 // A client-local (optimistic or client-side-errored) entry has no task id, yet the submit may
 // have created a backend task (e.g. the request timed out client-side while the server kept
 // going). Find that orphan task so deleting the local entry also removes it and it does not
@@ -350,7 +389,7 @@ export const orphanTaskIdForLocalEntry = (
 	messages: ChatMessage[],
 	kind: GenerationKind,
 ): string | null => {
-	const localBase = /^(local-[^:]+)(?::(?:assistant|prompt|error))?$/.exec(entryId)?.[1];
+	const localBase = localGenerationEntryBaseId(entryId);
 	if (!localBase) return null;
 
 	const prompt = messages
@@ -395,16 +434,6 @@ const videoRefreshFailureContent = (content: string) => {
 
 const isSubmittedVideoPlaceholder = (content: string) =>
 	content.includes("已提交") && content.includes("检查状态");
-
-const errorMessage = (error: unknown, fallback: string) => {
-	if (error instanceof Error) return error.message;
-	if (error && typeof error === "object" && "message" in error) {
-		const message = (error as { message?: unknown }).message;
-		if (typeof message === "string" && message.trim()) return message;
-	}
-
-	return fallback;
-};
 
 // 素材实体的叫法取自 lib/generation-kind-copy.ts 的 assetLabel，不在本地再判一次。
 const generationKindLabel = (kind: GenerationKind) => generationKindCopyOf(kind).assetLabel;

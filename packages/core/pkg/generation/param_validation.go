@@ -133,7 +133,7 @@ func validateSelectParam(spec ParamSpec, value any) (string, error) {
 	if selected == "" && !spec.Required {
 		return selected, nil
 	}
-	if len(spec.Options) == 0 {
+	if len(spec.Options) == 0 || spec.AllowCustom {
 		return selected, nil
 	}
 

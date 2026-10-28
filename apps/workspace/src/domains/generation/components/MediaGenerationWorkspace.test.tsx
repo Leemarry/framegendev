@@ -66,6 +66,12 @@ const desktopActionMocks = vi.hoisted(() => ({
 	openExternalUrl: vi.fn(),
 	pickDesktopDirectory: vi.fn(),
 }));
+const layoutMocks = vi.hoisted(() => ({
+	nudgeInputPanelHeight: vi.fn(),
+	promptExpanded: false,
+	startInputPanelResize: vi.fn(),
+	togglePromptExpanded: vi.fn(),
+}));
 
 vi.mock("@/domains/generation/hooks/useGenerationWorkspace", () => ({
 	useGenerationWorkspace: vi.fn(),
@@ -136,12 +142,19 @@ vi.mock("@/domains/generation/components/ImageStickerEditorDialog", () => ({
 vi.mock("@/domains/generation/components/useMediaGenerationWorkspaceLayout", () => ({
 	historyPanelWidth: { max: 520, min: 280 },
 	historyResizeHandleWidth: 1,
+	inputPanelMinHeight: 220,
 	resizeHandleHeight: 1,
 	resizeKeyboardStep: 24,
 	useMediaGenerationWorkspaceLayout: () => ({
 		historyWidth: 320,
+		inputPanelHeight: 300,
+		inputPanelMaxHeight: 800,
 		nudgeHistoryWidth: vi.fn(),
+		nudgeInputPanelHeight: layoutMocks.nudgeInputPanelHeight,
+		promptExpanded: layoutMocks.promptExpanded,
 		startHistoryResize: vi.fn(),
+		startInputPanelResize: layoutMocks.startInputPanelResize,
+		togglePromptExpanded: layoutMocks.togglePromptExpanded,
 	}),
 }));
 
@@ -154,8 +167,10 @@ vi.mock("@/domains/generation/components/MediaGenerationInputPanel", () => ({
 		primaryParamControls,
 		promptEditor,
 		promptOptimizeControl,
+		promptActions,
 		referenceButtonLabel,
 		secondaryParamControls,
+		videoSettingsControl,
 	}: {
 		error?: string | null;
 		imageSpecControl?: React.ReactNode;
@@ -164,8 +179,10 @@ vi.mock("@/domains/generation/components/MediaGenerationInputPanel", () => ({
 		primaryParamControls?: React.ReactNode;
 		promptEditor?: React.ReactNode;
 		promptOptimizeControl?: React.ReactNode;
+		promptActions?: React.ReactNode;
 		referenceButtonLabel?: string;
 		secondaryParamControls?: React.ReactNode;
+		videoSettingsControl?: React.ReactNode;
 	}) => {
 		const promptEditorClassName = React.isValidElement<{ className?: string }>(promptEditor)
 			? (promptEditor.props.className ?? "")
@@ -180,6 +197,8 @@ vi.mock("@/domains/generation/components/MediaGenerationInputPanel", () => ({
 				{modelControls}
 				{imageSpecControl}
 				{primaryParamControls}
+				{videoSettingsControl}
+				{promptActions}
 				{promptOptimizeControl}
 				{secondaryParamControls}
 				{previewReferenceAssets.map((asset) => (
@@ -521,10 +540,12 @@ const textGenerationCatalog = {
 describe("MediaGenerationWorkspace", () => {
 	afterEach(() => {
 		cleanup();
+		delete window.mediagoDesktop;
 	});
 
 	beforeEach(() => {
 		vi.clearAllMocks();
+		layoutMocks.promptExpanded = false;
 		useGenerationWorkspacePreferenceStore.getState().setPromptOptimizeRouteId("");
 		generationApiMocks.streamGenerationText.mockReset();
 		window.requestAnimationFrame = ((callback: FrameRequestCallback) => {
@@ -699,6 +720,35 @@ describe("MediaGenerationWorkspace", () => {
 				useRawPrompt: true,
 			}),
 		);
+	});
+
+	it("blocks submission when prompt validation rejects missing references", async () => {
+		const submit = vi.fn((event: React.FormEvent<HTMLFormElement>) => event.preventDefault());
+		vi.mocked(useGenerationWorkspace).mockReturnValue({
+			...workspaceDefaults,
+			prompt: "周正华把椅子往后推。",
+			submit,
+		} as unknown as ReturnType<typeof useGenerationWorkspace>);
+
+		const { container } = renderWithIsolatedSWR(
+			<MediaGenerationWorkspace
+				historyScopeId="history-a"
+				initialPrompt="初始提示词"
+				kind="video"
+				validatePrompt={() => "周正华缺少参考图，请先生成/选择参考图，或从引用中移除。"}
+			/>,
+		);
+
+		const form = container.querySelector("form");
+		expect(form).not.toBeNull();
+		fireEvent.submit(form as HTMLFormElement);
+
+		await waitFor(() => {
+			expect(toastMocks.warning).toHaveBeenCalledWith("无法生成", {
+				description: "周正华缺少参考图，请先生成/选择参考图，或从引用中移除。",
+			});
+		});
+		expect(submit).not.toHaveBeenCalled();
 	});
 
 	it("renders the tabbed history list under StrictMode without recursive ref updates", () => {
@@ -903,6 +953,48 @@ describe("MediaGenerationWorkspace", () => {
 
 		expect(onToggleAsset).toHaveBeenCalledWith(secondImageEntry.assets?.[0], true);
 		expect(generationApiMocks.updateSelectedGenerationAsset).not.toHaveBeenCalled();
+	});
+
+	it("exposes a draggable prompt splitter and prompt expand toggle in tabbed history", () => {
+		vi.mocked(useGenerationWorkspace).mockReturnValue({
+			...workspaceDefaults,
+		} as unknown as ReturnType<typeof useGenerationWorkspace>);
+
+		render(
+			<MediaGenerationWorkspace
+				historyScopeId="history-a"
+				initialPrompt="初始提示词"
+				kind="image"
+				viewMode="history"
+			/>,
+		);
+
+		const separator = screen.getByRole("separator", { name: "调整提示词区域高度" });
+		fireEvent.keyDown(separator, { key: "ArrowUp" });
+		expect(layoutMocks.nudgeInputPanelHeight).toHaveBeenCalledWith(24);
+
+		fireEvent.click(screen.getByRole("button", { name: "放大提示词区域" }));
+		expect(layoutMocks.togglePromptExpanded).toHaveBeenCalledTimes(1);
+	});
+
+	it("hides the history area when the prompt panel is expanded", () => {
+		layoutMocks.promptExpanded = true;
+		vi.mocked(useGenerationWorkspace).mockReturnValue({
+			...workspaceDefaults,
+		} as unknown as ReturnType<typeof useGenerationWorkspace>);
+
+		render(
+			<MediaGenerationWorkspace
+				historyScopeId="history-a"
+				initialPrompt="初始提示词"
+				kind="image"
+				viewMode="history"
+			/>,
+		);
+
+		expect(screen.queryByRole("region", { name: "历史记录" })).toBeNull();
+		expect(screen.getByRole("region", { name: "编辑" })).toBeTruthy();
+		expect(screen.getByRole("button", { name: "还原提示词区域" })).toBeTruthy();
 	});
 
 	it("selects the first generated image by default when the target has no selection", async () => {
@@ -1959,7 +2051,7 @@ describe("MediaGenerationWorkspace", () => {
 		expect(onMaterialLibraryImportOpenChange).toHaveBeenCalledWith(false);
 	});
 
-	it.each(["loading", "refreshing", "error"])(
+	it.each(["loading", "error"])(
 		"preserves the editable prompt through history %s and recovery",
 		(state) => {
 			const mutateTasks = vi.fn();
@@ -1967,7 +2059,7 @@ describe("MediaGenerationWorkspace", () => {
 			let historyState = {
 				historyError: state === "error" ? new Error("offline") : null,
 				isLoadingHistory: state === "loading",
-				isRefreshingHistory: state === "refreshing",
+				isRefreshingHistory: false,
 			};
 			vi.mocked(useGenerationWorkspace).mockImplementation(() => {
 				const [prompt, setPrompt] = useState("未保存提示词");
@@ -2017,6 +2109,56 @@ describe("MediaGenerationWorkspace", () => {
 			);
 		},
 	);
+
+	it("keeps cached history visible while refreshing and preserves the prompt", () => {
+		const mutateTasks = vi.fn();
+		const onHistoryCountChange = vi.fn();
+		let historyState = {
+			historyError: null,
+			isLoadingHistory: false,
+			isRefreshingHistory: true,
+		};
+		vi.mocked(useGenerationWorkspace).mockImplementation(() => {
+			const [prompt, setPrompt] = useState("未保存提示词");
+			return {
+				...workspaceDefaults,
+				...historyState,
+				mutateTasks,
+				prompt,
+				setPrompt,
+			} as unknown as ReturnType<typeof useGenerationWorkspace>;
+		});
+		const workspace = () => (
+			<MediaGenerationWorkspace
+				historyScopeId="history-a"
+				initialPrompt="未保存提示词"
+				kind="image"
+				viewMode="history"
+				onHistoryCountChange={onHistoryCountChange}
+				renderPromptEditor={({ value, onChange }) => (
+					<input
+						aria-label="测试提示词"
+						value={value}
+						onChange={(event) => onChange(event.target.value)}
+					/>
+				)}
+			/>
+		);
+		const { rerender } = render(workspace());
+		const refresh = screen.getByRole("button", { name: "刷新生成历史" });
+		expect(refresh).toHaveProperty("disabled", true);
+		expect(screen.getAllByRole("button", { name: "使用此提示词" }).length).toBeGreaterThan(0);
+		expect(screen.queryByRole("status")).toBeNull();
+		expect(onHistoryCountChange).toHaveBeenLastCalledWith(
+			workspaceDefaults.orderedGenerationEntries.length,
+		);
+		fireEvent.change(screen.getByRole("textbox", { name: "测试提示词" }), {
+			target: { value: "刷新期间继续编辑" },
+		});
+		historyState = { historyError: null, isLoadingHistory: false, isRefreshingHistory: false };
+		rerender(workspace());
+		expect(screen.getByRole("textbox", { name: "测试提示词" })).toHaveValue("刷新期间继续编辑");
+	});
 
 	it("hides cached history actions while the history read fails and retries the same task", () => {
 		const mutateTasks = vi.fn();
@@ -2687,6 +2829,7 @@ describe("MediaGenerationWorkspace", () => {
 	});
 
 	it("downloads generated videos with the selected section title", async () => {
+		window.mediagoDesktop = { isElectron: true } as typeof window.mediagoDesktop;
 		const videoWithPlaceholderTitle: GenerationEntry = {
 			...videoEntry,
 			assets: [
@@ -2725,7 +2868,8 @@ describe("MediaGenerationWorkspace", () => {
 			/>,
 		);
 
-		fireEvent.click(screen.getByRole("button", { name: "下载视频" }));
+		const downloadButton = screen.getByRole("button", { name: "下载视频" });
+		fireEvent.click(downloadButton);
 
 		await waitFor(() => {
 			expect(desktopActionMocks.copyDesktopFileToDirectory).toHaveBeenCalledWith({
@@ -2891,11 +3035,13 @@ describe("MediaGenerationWorkspace", () => {
 			/>,
 		);
 
-		expect(screen.getByRole("button", { name: /视频大小/ })).toBeTruthy();
-		expect(screen.getByRole("button", { name: "秒数：5 秒" })).toBeTruthy();
+		expect(screen.queryByRole("button", { name: /视频大小/ })).toBeNull();
+		fireEvent.click(screen.getByRole("button", { name: "生成设置" }));
+		expect(screen.getByRole("group", { name: "比例" })).toBeTruthy();
+		expect(screen.getByRole("group", { name: "清晰度" })).toBeTruthy();
+		expect(screen.getByText("视频时长")).toBeTruthy();
 
-		fireEvent.click(screen.getByRole("button", { name: "其他" }));
-
+		expect(screen.queryByRole("button", { name: "其他" })).toBeNull();
 		expect(screen.getByText("生成音频")).toBeTruthy();
 	});
 

@@ -185,7 +185,8 @@ describe("Settings model access page", () => {
 		expect(screen.getByRole("heading", { name: "Codex 接入" })).toBeInTheDocument();
 		expect(screen.getByRole("heading", { name: "会员 CLI 接入" })).toBeInTheDocument();
 		expect(screen.getByRole("heading", { name: "官方 API 接入" })).toBeInTheDocument();
-		expect(screen.getByRole("heading", { name: "聚合平台接入" })).toBeInTheDocument();
+		expect(screen.getByRole("heading", { name: "供应商" })).toBeInTheDocument();
+		expect(screen.queryByRole("heading", { name: "聚合平台接入" })).not.toBeInTheDocument();
 	});
 
 	it.each(["api-keys", "codex-access", "codex-relay", "agent-model-profiles"])(
@@ -297,7 +298,7 @@ describe("Settings model access page", () => {
 		renderSettings();
 
 		await screen.findByRole("heading", { name: "会员 CLI 接入" });
-		expect(screen.getByTestId("aggregator-section")).toBeInTheDocument();
+		expect(screen.getByRole("heading", { name: "供应商" })).toBeInTheDocument();
 		expect(screen.getByText("OpenRouter")).toBeInTheDocument();
 	});
 

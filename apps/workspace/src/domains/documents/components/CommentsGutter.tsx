@@ -29,6 +29,18 @@ const pendingEmptyEstimateHeight = 144;
 const pendingWithActionsEstimateHeight = 176;
 const itemGap = 8;
 const pendingCommentComposerSelector = "[data-pending-comment-composer]";
+/** 卡片底边与面板底边保留的空白，避免长批注贴着底边而看不全。 */
+export const gutterBottomGap = 20;
+export const minimumCardHeight = 180;
+
+/**
+ * 卡片可用高度：面板高度减去卡片顶部偏移，再留出 `gutterBottomGap` 的空白。
+ * 超出部分由卡片内部滚动，内容始终能看到最后一行。
+ */
+export const commentCardMaxHeight = (paneHeight: number, offsetTop: number) =>
+	paneHeight > 0
+		? Math.max(minimumCardHeight, paneHeight - offsetTop - gutterBottomGap)
+		: undefined;
 
 type CommentTab = "anchored" | "dangling";
 
@@ -43,6 +55,8 @@ export const CommentsGutter: React.FC = () => {
 	const [pendingHeight, setPendingHeight] = useState<number | null>(null);
 	const [bodyTop, setBodyTop] = useState(0);
 	const [bodyHeight, setBodyHeight] = useState(0);
+	const [paneHeight, setPaneHeight] = useState(0);
+	const [paneTop, setPaneTop] = useState(0);
 	const bodyRef = useRef<HTMLDivElement>(null);
 	const documents = useDocumentsStore((state) => state.documents);
 	const activeDocumentId = useDocumentsStore((state) => state.activeDocumentId);
@@ -131,6 +145,9 @@ export const CommentsGutter: React.FC = () => {
 		const rect = body.getBoundingClientRect();
 		setBodyTop(rect.top);
 		setBodyHeight(rect.height);
+		const paneRect = body.parentElement?.getBoundingClientRect();
+		setPaneHeight(paneRect?.height ?? rect.height);
+		setPaneTop(paneRect ? rect.top - paneRect.top : 0);
 
 		const anchorResolver = createDOMTextAnchorResolver(editorRoot);
 		const nextOffsets: Record<string, number> = {};
@@ -237,10 +254,18 @@ export const CommentsGutter: React.FC = () => {
 		if (!body || activeTab !== "anchored") return;
 		const scrollDocument = (event: WheelEvent) => {
 			if (event.ctrlKey) return;
+			// 长批注卡片内部可滚动时让浏览器自己滚，不把滚轮转给正文编辑器。
+			let node = event.target instanceof Element ? event.target : null;
+			while (node && node !== body) {
+				const canScroll =
+					event.deltaY > 0
+						? node.scrollTop + node.clientHeight < node.scrollHeight - 1
+						: node.scrollTop > 0;
+				if (node.scrollHeight > node.clientHeight + 1 && canScroll) return;
+				node = node.parentElement;
+			}
 			const editor = document.querySelector<HTMLElement>("[data-document-scroll-container]");
 			if (!editor) return;
-			const target = event.target instanceof Element ? event.target.closest("textarea") : null;
-			if (target && target.scrollHeight > target.clientHeight) return;
 			event.preventDefault();
 			const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? editor.clientHeight : 1;
 			editor.scrollTop += event.deltaY * unit;
@@ -339,14 +364,14 @@ export const CommentsGutter: React.FC = () => {
 	return (
 		<aside
 			aria-label="文档批注"
-			className="absolute inset-y-0 right-0 z-30 flex h-full min-h-0 w-[min(420px,90vw)] max-w-full shrink-0 flex-col bg-ide-editor text-foreground shadow-lg md:static md:w-[30%] md:min-w-80 md:shadow-none"
+			className="document-comments-rail absolute inset-y-0 right-0 z-30 flex h-full min-h-0 max-w-full shrink-0 flex-col bg-ide-editor text-foreground shadow-lg md:static md:shadow-none"
 		>
 			<Tabs
 				value={activeTab}
 				onValueChange={(value) => setActiveTab(value as CommentTab)}
 				className="flex min-h-0 flex-1 flex-col"
 			>
-				<header aria-label="批注工具栏" className="flex h-14 shrink-0 items-start gap-2 px-3 pt-4">
+				<header aria-label="批注工具栏" className="flex h-14 shrink-0 items-start gap-2 px-4 pt-4">
 					<TabsList aria-label="批注分类" className="h-7 shrink-0">
 						<TabsTrigger value="anchored">正文 {anchoredComments.length}</TabsTrigger>
 						<TabsTrigger value="dangling">悬空 {danglingComments.length}</TabsTrigger>
@@ -376,7 +401,7 @@ export const CommentsGutter: React.FC = () => {
 				<TabsContent
 					forceMount
 					value="anchored"
-					className="relative mt-0 min-h-0 flex-1 overflow-hidden px-5 py-4 data-[state=inactive]:hidden"
+					className="relative mt-0 min-h-0 flex-1 overflow-hidden px-4 py-4 data-[state=inactive]:hidden"
 				>
 					<div
 						ref={bodyRef}
@@ -405,6 +430,7 @@ export const CommentsGutter: React.FC = () => {
 								editing={editingCommentId === comment.id}
 								focused={activeCommentId === comment.id}
 								top={top}
+								maxHeight={commentCardMaxHeight(paneHeight, paneTop + top)}
 								onCancelEdit={cancelEditingComment}
 								onDelete={() => {
 									if (editingCommentId === comment.id) cancelEditingComment();
@@ -424,7 +450,7 @@ export const CommentsGutter: React.FC = () => {
 						) : null}
 					</div>
 				</TabsContent>
-				<TabsContent value="dangling" className="mt-0 min-h-0 flex-1 overflow-y-auto px-5 py-4">
+				<TabsContent value="dangling" className="mt-0 min-h-0 flex-1 overflow-y-auto px-4 py-4">
 					<div className="h-full w-full max-w-96 space-y-3">
 						{danglingComments.map((comment) => (
 							<CommentCard
@@ -538,6 +564,8 @@ interface CommentCardProps {
 	editing: boolean;
 	focused: boolean;
 	top?: number;
+	/** 卡片最大高度；超出部分在卡片内部滚动，避免长批注被面板底边裁掉。 */
+	maxHeight?: number;
 	onCancelEdit: () => void;
 	onDelete: () => void;
 	onEditBodyChange: (body: string) => void;
@@ -554,6 +582,7 @@ const CommentCard: React.FC<CommentCardProps> = ({
 	editing,
 	focused,
 	top,
+	maxHeight,
 	onCancelEdit,
 	onDelete,
 	onEditBodyChange,
@@ -568,13 +597,13 @@ const CommentCard: React.FC<CommentCardProps> = ({
 		role={editing ? undefined : "button"}
 		tabIndex={editing ? undefined : 0}
 		className={cn(
-			"rounded-lg border border-border bg-card p-3 text-xs shadow-sm transition-[box-shadow,border-color]",
+			"flex flex-col rounded-lg border border-border bg-card p-3 text-xs shadow-sm transition-[box-shadow,border-color]",
 			top !== undefined && "absolute inset-x-0",
 			!editing && "cursor-pointer",
 			focused && "border-primary shadow-lg",
 			comment.resolved && "opacity-75",
 		)}
-		style={top !== undefined ? { top } : undefined}
+		style={top !== undefined || maxHeight !== undefined ? { top, maxHeight } : undefined}
 		onClick={editing ? undefined : onFocus}
 		onKeyDown={(event) => {
 			if (editing) return;
@@ -584,9 +613,13 @@ const CommentCard: React.FC<CommentCardProps> = ({
 			}
 		}}
 	>
-		<p className="line-clamp-2 leading-5 text-muted-foreground">{comment.anchorText}</p>
+		<p className="line-clamp-2 shrink-0 leading-5 text-muted-foreground">{comment.anchorText}</p>
 		{editing ? (
-			<form className="mt-1.5" onSubmit={onSaveEdit} onClick={(event) => event.stopPropagation()}>
+			<form
+				className="mt-1.5 min-h-0 overflow-y-auto"
+				onSubmit={onSaveEdit}
+				onClick={(event) => event.stopPropagation()}
+			>
 				<Textarea
 					value={editBody}
 					onChange={(event) => onEditBodyChange(event.target.value)}
@@ -619,10 +652,12 @@ const CommentCard: React.FC<CommentCardProps> = ({
 				</div>
 			</form>
 		) : (
-			<p className="mt-1.5 whitespace-pre-wrap leading-5 text-foreground">{comment.body}</p>
+			<div className="mt-1.5 min-h-0 overflow-y-auto">
+				<p className="whitespace-pre-wrap leading-5 text-foreground">{comment.body}</p>
+			</div>
 		)}
 		{editing ? null : (
-			<div className="mt-2 flex items-center justify-between gap-2">
+			<div className="mt-2 flex shrink-0 items-center justify-between gap-2">
 				<span className="text-caption text-muted-foreground">{getCommentMetaLabel(comment)}</span>
 				<div className="flex items-center gap-1">
 					<Button

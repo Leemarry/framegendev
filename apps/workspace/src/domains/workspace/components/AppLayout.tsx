@@ -12,6 +12,8 @@ interface AppLayoutProps {
 	children: React.ReactNode;
 	headerActions?: React.ReactNode;
 	headerTitle: React.ReactNode;
+	/** 标题前的操作入口，例如项目切换器。 */
+	headerTitlePrefix?: React.ReactNode;
 	showHeader?: boolean;
 	projectManagement?: boolean;
 	projectWorkspace?: boolean;
@@ -31,6 +33,7 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
 	children,
 	headerActions,
 	headerTitle,
+	headerTitlePrefix,
 	showHeader = true,
 	projectManagement = false,
 	projectWorkspace = false,
@@ -151,6 +154,7 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
 				{showHeader || (globalNavigation && narrow) ? (
 					<AppHeader
 						title={globalSettings ? "软件设置" : headerTitle}
+						titlePrefix={headerTitlePrefix}
 						actions={headerActions}
 						navigationToggle={navigationToggle}
 					/>
@@ -175,6 +179,7 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
 interface AppHeaderProps {
 	actions?: React.ReactNode;
 	title: React.ReactNode;
+	titlePrefix?: React.ReactNode;
 	navigationToggle?: React.ReactNode;
 }
 
@@ -182,7 +187,12 @@ interface AppHeaderProps {
  * AppHeader is the draggable title bar for the right content area.
  * Interactive actions opt out of the drag region so they remain clickable.
  */
-export const AppHeader: React.FC<AppHeaderProps> = ({ actions, title, navigationToggle }) => {
+export const AppHeader: React.FC<AppHeaderProps> = ({
+	actions,
+	title,
+	titlePrefix,
+	navigationToggle,
+}) => {
 	const startWindowDrag = useDesktopWindowDragHandler();
 
 	return (
@@ -192,7 +202,12 @@ export const AppHeader: React.FC<AppHeaderProps> = ({ actions, title, navigation
 			onPointerDown={startWindowDrag}
 		>
 			{navigationToggle ? <div data-desktop-no-drag>{navigationToggle}</div> : null}
-			<div className="flex h-full min-w-0 flex-1 items-center">
+			<div className="flex h-full min-w-0 flex-1 items-center gap-1">
+				{titlePrefix ? (
+					<div className="shrink-0" data-desktop-no-drag>
+						{titlePrefix}
+					</div>
+				) : null}
 				<h1 className="min-w-0 truncate text-sm font-medium text-foreground">{title}</h1>
 			</div>
 			{actions ? (

@@ -13,7 +13,12 @@ import (
 	"github.com/mediago-dev/mediago-drama/services/server/internal/service/shared"
 )
 
-var renameDirectory = os.Rename
+var (
+	renameDirectory = os.Rename
+	// removeFile is a seam for tests: a locked file inside the source makes removal
+	// fail partway, which is the case the rollback below covers.
+	removeFile = os.Remove
+)
 
 // projectTrashRoot returns the directory that holds trashed project directories.
 // Permanent deletion only removes paths strictly inside this root.
@@ -133,10 +138,71 @@ func moveDirectory(source string, target string) error {
 	if err := copyDirectory(source, target); err != nil {
 		return fmt.Errorf("copying directory to %s: %w", target, err)
 	}
-	if err := os.RemoveAll(source); err != nil {
-		return fmt.Errorf("removing original directory %s: %w", source, err)
+	return removeSourceAfterCopy(source, target)
+}
+
+// removeSourceAfterCopy deletes the source once a complete copy exists at target.
+//
+// The copy is the only full snapshot at this point, and on Windows a file held open
+// by a live agent session cannot be removed. os.RemoveAll would delete files one by
+// one and then abort, leaving the project half-deleted while the row stayed active —
+// that silently destroyed user documents. So delete file by file, and if any file
+// cannot be removed, put every already-deleted file back from the copy and drop the
+// copy, returning the project to its original state.
+func removeSourceAfterCopy(source string, target string) error {
+	var removed []string
+	err := filepath.WalkDir(source, func(path string, entry fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if entry.IsDir() {
+			return nil
+		}
+		if removeErr := removeFile(path); removeErr != nil {
+			return removeErr
+		}
+		if relative, relErr := filepath.Rel(source, path); relErr == nil {
+			removed = append(removed, relative)
+		}
+		return nil
+	})
+	if err == nil {
+		// Only empty directories are left, and directories cannot be locked.
+		if removeErr := os.RemoveAll(source); removeErr != nil {
+			err = removeErr
+		}
 	}
-	return nil
+	if err == nil {
+		return nil
+	}
+
+	restoreErr := restoreRemovedFiles(target, source, removed)
+	cleanupErr := os.RemoveAll(target)
+	if restoreErr != nil || cleanupErr != nil {
+		return fmt.Errorf("%w: removing original directory %s: %v; restoring the original failed: %v; removing the copy %s failed: %v", ErrProjectFilesInUse, source, err, restoreErr, target, cleanupErr)
+	}
+	return fmt.Errorf("%w: removing original directory %s: %v", ErrProjectFilesInUse, source, err)
+}
+
+// restoreRemovedFiles copies the given relative paths back from the copy into the
+// source so a failed removal does not leave the project missing files.
+func restoreRemovedFiles(copyDir string, sourceDir string, relativePaths []string) error {
+	var firstErr error
+	for _, relative := range relativePaths {
+		from := filepath.Join(copyDir, relative)
+		to := filepath.Join(sourceDir, relative)
+		info, err := os.Stat(from)
+		if err != nil {
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
+		}
+		if err := copyRegularFile(from, to, info.Mode().Perm()); err != nil && firstErr == nil {
+			firstErr = err
+		}
+	}
+	return firstErr
 }
 
 func copyDirectory(source string, target string) error {

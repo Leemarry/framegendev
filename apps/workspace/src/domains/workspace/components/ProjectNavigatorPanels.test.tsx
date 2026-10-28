@@ -123,7 +123,16 @@ describe("SettingsSidebarPanel", () => {
 			within(workspaceGroup as HTMLElement)
 				.getAllByRole("button")
 				.map((button) => button.textContent),
-		).toEqual(["账户", "用量分析", "基础设置", "浏览器设置", "存储管理", "快捷键", "应用更新"]);
+		).toEqual([
+			"账户",
+			"用量分析",
+			"基础设置",
+			"生成日志",
+			"浏览器设置",
+			"存储管理",
+			"快捷键",
+			"应用更新",
+		]);
 	});
 
 	it("navigates every generation service and preserves its selected state", () => {

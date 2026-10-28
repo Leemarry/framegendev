@@ -77,6 +77,20 @@ export function WorkflowNodePromptPanel({
 }) {
 	const catalog = useSWR(generationModelsKey, getGenerationModels);
 	const [rewriteOpen, setRewriteOpen] = useState(false);
+	/**
+	 * 文本节点的「对 AI 说的话」和「节点里已有的正文」是两件事。
+	 *
+	 * 文本节点的正文就是 `config.prompt`（生成结果），如果输入框也绑它，
+	 * 用户看到的就是「自己刚生成的段落」而不是「下一句话该怎么说」。
+	 * 所以这里留一份只属于输入框的草稿：发出去时把草稿当作请求内容，
+	 * 生成结果回填到 `config.prompt`，草稿清空。
+	 */
+	const [draft, setDraft] = useState("");
+	const isTextKind = kind === "text";
+	const composerValue = isTextKind ? draft : prompt;
+	const composerChange = isTextKind ? setDraft : onPromptChange;
+	/** 文本节点看草稿能不能提交；其他节点仍看各自的提示词。 */
+	const composerReady = Boolean((isTextKind ? draft : prompt).trim());
 	const copy = generationKindCopyOf(kind);
 	const route = findWorkflowNodeRoute(catalog.data, kind, config.modelId);
 	const available = useMemo(
@@ -84,7 +98,7 @@ export function WorkflowNodePromptPanel({
 		[catalog.data, kind],
 	);
 	const generating = node.data.status === "generating";
-	const canSubmit = Boolean(prompt.trim()) && Boolean(config.modelId) && !generating;
+	const canSubmit = composerReady && Boolean(config.modelId) && !generating;
 	// 比例/分辨率/画幅/时长由 `WorkflowGenerationOptionFields` 接管，视频模式是画布概念，
 	// 参数下拉里都不再重复。
 	const excludedParams = generationOptionParamNames;
@@ -102,7 +116,16 @@ export function WorkflowNodePromptPanel({
 			<form
 				onSubmit={(event) => {
 					event.preventDefault();
-					if (canSubmit && !generationLocked) onGenerate();
+					if (!canSubmit || generationLocked) return;
+					if (isTextKind && draft.trim()) {
+						/*
+						 * 草稿就是这次要发给 AI 的内容，写进配置供生成请求读取；
+						 * **不清空输入框** —— 用户多半要在这句上继续改（「再详细一点」「换成夏天」），
+						 * 清空等于逼他重打一遍。
+						 */
+						onPromptChange(draft);
+					}
+					onGenerate();
 				}}
 			>
 				<GenerationComposerPanel
@@ -114,9 +137,13 @@ export function WorkflowNodePromptPanel({
 					promptInput={
 						<div className="relative">
 							<PromptEditor
-								value={prompt}
-								onChange={onPromptChange}
-								placeholder={promptPlaceholderOf(kind)}
+								value={composerValue}
+								onChange={composerChange}
+								placeholder={
+									isTextKind
+										? "写下你想讲的故事、场景或角色设定。例如：一个来自未来的机器人，在城市屋顶看星星。"
+										: promptPlaceholderOf(kind)
+								}
 								className={generationComposerPromptInputClassName}
 							/>
 							<div className="absolute right-0.5 top-0.5 flex items-center gap-0.5">

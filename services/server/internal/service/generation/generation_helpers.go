@@ -348,36 +348,38 @@ func GenerationRequestFromMessage(
 	model := generationModelForReferences(route, payload.Model, referenceURLs)
 	if route.Kind == coregeneration.KindText {
 		return coregeneration.Request{
-			Kind:          coregeneration.Kind(payload.Kind),
-			RouteID:       payload.RouteID,
-			FamilyID:      payload.FamilyID,
-			VersionID:     payload.VersionID,
-			Provider:      payload.Provider,
-			ProjectID:     payload.ProjectID,
-			ProjectName:   payload.ProjectName,
-			ModelID:       payload.ModelID,
-			Model:         model,
-			Prompt:        payload.Prompt,
-			ReferenceURLs: referenceURLs,
-			Params:        providerGenerationParams(payload.Params),
-			Options:       generationRequestOptions(payload),
+			Kind:           coregeneration.Kind(payload.Kind),
+			RouteID:        payload.RouteID,
+			FamilyID:       payload.FamilyID,
+			VersionID:      payload.VersionID,
+			Provider:       payload.Provider,
+			ProjectID:      payload.ProjectID,
+			ProjectName:    payload.ProjectName,
+			ModelID:        payload.ModelID,
+			Model:          model,
+			Prompt:         payload.Prompt,
+			ReferenceURLs:  referenceURLs,
+			ReferenceMedia: payload.ReferenceMedia,
+			Params:         providerGenerationParams(payload.Params),
+			Options:        generationRequestOptions(payload),
 		}
 	}
 	if route.Kind == coregeneration.KindAudio {
 		return coregeneration.Request{
-			Kind:          coregeneration.Kind(payload.Kind),
-			RouteID:       payload.RouteID,
-			FamilyID:      payload.FamilyID,
-			VersionID:     payload.VersionID,
-			Provider:      payload.Provider,
-			ProjectID:     payload.ProjectID,
-			ProjectName:   payload.ProjectName,
-			ModelID:       payload.ModelID,
-			Model:         model,
-			Prompt:        payload.Prompt,
-			ReferenceURLs: referenceURLs,
-			Params:        providerGenerationParams(payload.Params),
-			Options:       generationRequestOptions(payload),
+			Kind:           coregeneration.Kind(payload.Kind),
+			RouteID:        payload.RouteID,
+			FamilyID:       payload.FamilyID,
+			VersionID:      payload.VersionID,
+			Provider:       payload.Provider,
+			ProjectID:      payload.ProjectID,
+			ProjectName:    payload.ProjectName,
+			ModelID:        payload.ModelID,
+			Model:          model,
+			Prompt:         payload.Prompt,
+			ReferenceURLs:  referenceURLs,
+			ReferenceMedia: payload.ReferenceMedia,
+			Params:         providerGenerationParams(payload.Params),
+			Options:        generationRequestOptions(payload),
 		}
 	}
 
@@ -393,6 +395,7 @@ func GenerationRequestFromMessage(
 		Model:          model,
 		Prompt:         payload.Prompt,
 		ReferenceURLs:  referenceURLs,
+		ReferenceMedia: payload.ReferenceMedia,
 		OutputFormat:   "png",
 		ResponseFormat: ResponseFormatForRoute(route),
 		Watermark:      BoolPtr(false),
@@ -683,7 +686,7 @@ func GenerationTaskFromMessage(
 	assetTitle := firstNonEmpty(request.AssetTitle, generationFirstAssetTitle(response.Assets))
 	response = generationResponseWithAssetTitle(response, assetTitle)
 	responseError := generationTaskErrorFromResponse(response)
-	return GenerationTaskRecord{
+	task := GenerationTaskRecord{
 		ID:                response.ID,
 		BatchID:           strings.TrimSpace(request.BatchID),
 		BatchItemID:       strings.TrimSpace(request.BatchItemID),
@@ -705,6 +708,7 @@ func GenerationTaskFromMessage(
 		Prompt:            request.Prompt,
 		SourceRefs:        request.SourceRefs,
 		ReferenceURLs:     CompactStrings(request.ReferenceURLs),
+		ReferenceMedia:    request.ReferenceMedia,
 		ReferenceAssetIDs: CompactStrings(request.ReferenceAssetIDs),
 		Params: generationParamsWithReferenceBindings(
 			generationParamsWithAssetTitle(request.Params, assetTitle),
@@ -720,6 +724,8 @@ func GenerationTaskFromMessage(
 		ErrorType: response.ErrorType,
 		Retryable: response.Retryable,
 	}
+	task.ProviderConfigVersion, task.ProviderConfigSnapshotJSON = customTaskSnapshot(route)
+	return task
 }
 
 func generationTaskErrorFromResponse(response GenerationMessageResponse) string {
@@ -853,7 +859,9 @@ func GenerationTaskWithMessage(task GenerationTaskRecord, response GenerationMes
 	task.Status = response.Status
 	task.Message = response.Message
 	task.Text = response.Text
+	previousAssets := task.Assets
 	task.Assets = response.Assets
+	task.DeletedAssetSlots = generationDeletedSlotsAfterDelivery(task.DeletedAssetSlots, previousAssets, response.Assets)
 	task.Usage = response.Usage
 	if response.Error != "" {
 		task.Error = response.Error
@@ -891,6 +899,34 @@ func GenerationTaskWithMessage(task GenerationTaskRecord, response GenerationMes
 	return task
 }
 
+// generationDeletedSlotsAfterDelivery preserves a real deletion but clears a
+// tombstone that predates the delivered asset. A placeholder can be removed
+// while a task is still running; the eventual result must still be visible.
+func generationDeletedSlotsAfterDelivery(deletedSlots []int, previousAssets, deliveredAssets []GenerationAsset) []int {
+	if len(deletedSlots) == 0 || len(deliveredAssets) == 0 {
+		return deletedSlots
+	}
+	previous := map[int]bool{}
+	for index, asset := range previousAssets {
+		if strings.TrimSpace(asset.AssetID) == "" && strings.TrimSpace(asset.URL) == "" && strings.TrimSpace(asset.Base64) == "" {
+			continue
+		}
+		previous[assetSlotIndex(index, asset)] = true
+	}
+	delivered := map[int]bool{}
+	for index, asset := range deliveredAssets {
+		delivered[assetSlotIndex(index, asset)] = true
+	}
+	kept := make([]int, 0, len(deletedSlots))
+	for _, slot := range deletedSlots {
+		if delivered[slot] && !previous[slot] {
+			continue
+		}
+		kept = append(kept, slot)
+	}
+	return normalizeGenerationDeletedAssetSlots(kept)
+}
+
 // storedGenerationAssetCount counts non-deleted assets that reference stored
 // content (asset id, URL, or inline payload).
 func storedGenerationAssetCount(task GenerationTaskRecord) int {
@@ -926,6 +962,18 @@ var activeGenerationStatuses = []string{
 	"pending",
 	"processing",
 	"queued",
+}
+
+// activeGenerationTaskPollingStatuses also contains timeout: a video that
+// crossed the soft timeout is still polled in the background until it finishes.
+var activeGenerationTaskPollingStatuses = []string{
+	"submitting",
+	"submitted",
+	"running",
+	"pending",
+	"processing",
+	"queued",
+	"timeout",
 }
 
 // IsActiveGenerationStatus reports whether a task status is still in progress.

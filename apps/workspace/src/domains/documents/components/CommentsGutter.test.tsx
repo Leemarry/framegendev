@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, expect, it, vi } from "vitest";
-import { CommentsGutter } from "./CommentsGutter";
+import { CommentsGutter, commentCardMaxHeight } from "./CommentsGutter";
 import { useAgentStore } from "@/domains/agent/stores";
 import { useDocumentsStore } from "@/domains/documents/stores";
 import { useProjectStore } from "@/domains/projects/stores";
@@ -104,6 +104,12 @@ it("anchors formatted multi-block selections and moves their cards with document
 	await waitFor(() => expect(danglingTab).toHaveAttribute("data-state", "active"));
 	fireEvent.scroll(editor);
 	await waitFor(() => expect(danglingTab).toHaveAttribute("data-state", "active"));
+});
+
+it("keeps a 20px gap under long comment cards and lets their body scroll", () => {
+	expect(commentCardMaxHeight(600, 116)).toBe(464);
+	expect(commentCardMaxHeight(600, 476)).toBe(180);
+	expect(commentCardMaxHeight(0, 100)).toBeUndefined();
 });
 
 it("opens Drami with the visible document's open comments without auto-sending", () => {

@@ -7,6 +7,8 @@ export interface SkillMeta {
 	name: string;
 	title?: string;
 	description: string;
+	/** 技能分组（来自 frontmatter 的 group 字段），用于技能包页面的分类筛选。 */
+	group?: string;
 	source: SkillSource;
 	overridden?: boolean;
 	templateId?: string;

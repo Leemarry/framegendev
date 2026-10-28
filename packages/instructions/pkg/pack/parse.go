@@ -35,6 +35,7 @@ type skillFrontmatter struct {
 	Name             string         `yaml:"name"`
 	Title            string         `yaml:"title"`
 	Description      string         `yaml:"description"`
+	Group            string         `yaml:"group,omitempty"`
 	Hidden           bool           `yaml:"hidden"`
 	DocumentCategory string         `yaml:"document_category"`
 	TemplateID       string         `yaml:"template_id"`
@@ -130,6 +131,7 @@ func parseSkillEntries(ctx context.Context, fsys fs.FS, packID string, entries *
 			Raw:         raw,
 			Metadata: map[string]any{
 				"hidden":      meta.Hidden,
+				"group":       strings.TrimSpace(meta.Group),
 				"hint":        normalizeSkillHint(meta.Hint, meta.DocumentCategory),
 				"template_id": strings.TrimSpace(meta.TemplateID),
 			},

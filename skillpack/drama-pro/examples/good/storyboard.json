@@ -1,0 +1,38 @@
+{
+  "kind": "storyboard",
+  "title": "演示·第1集分镜",
+  "episodes": [
+    {
+      "ep": 1,
+      "segments": [
+        {
+          "id": "E01-01",
+          "sceneIndex": 1,
+          "cuts": [
+            { "shot": 1, "beats": [1, 1], "seconds": 2.5, "size": "中景", "camera": "固定", "characters": ["林小满"], "props": ["信封"], "frame": "教室后墙，林小满站在课桌旁，手按信封" },
+            { "shot": 2, "beats": [2, 2], "seconds": 2.0, "size": "特写", "camera": "推", "characters": ["林小满"], "frame": "她的手压在信封上，指节发白" },
+            { "shot": 3, "beats": [3, 3], "seconds": 2.5, "size": "全景", "camera": "固定", "characters": ["周雨桐"], "frame": "周雨桐后退半步，抬手示意全班" }
+          ]
+        },
+        {
+          "id": "E01-02",
+          "sceneIndex": 2,
+          "cuts": [
+            { "shot": 1, "beats": [1, 1], "seconds": 2.5, "size": "中景", "camera": "固定", "characters": ["林小满"], "props": ["记账本"], "frame": "她抽出记账本，翻到最后一页" },
+            { "shot": 2, "beats": [2, 2], "seconds": 3.2, "size": "特写", "camera": "推", "characters": ["周雨桐"], "frame": "周雨桐抬手指向记账本" },
+            { "shot": 3, "beats": [3, 4], "seconds": 2.0, "size": "近景", "camera": "固定", "characters": ["林小满"], "frame": "林小满抬头，台下有人笑出声" }
+          ]
+        },
+        {
+          "id": "E01-03",
+          "sceneIndex": 3,
+          "cuts": [
+            { "shot": 1, "beats": [1, 1], "seconds": 2.5, "size": "中景", "camera": "固定", "characters": ["林小满"], "frame": "走廊尽头，她拦住江野" },
+            { "shot": 2, "beats": [2, 2], "seconds": 2.8, "size": "特写", "camera": "固定", "characters": ["江野"], "frame": "江野压低声音说话" },
+            { "shot": 3, "beats": [3, 3], "seconds": 2.5, "size": "全景", "camera": "拉", "characters": ["江野"], "props": ["存储卡"], "frame": "他把存储卡塞进她掌心，转身走" }
+          ]
+        }
+      ]
+    }
+  ]
+}

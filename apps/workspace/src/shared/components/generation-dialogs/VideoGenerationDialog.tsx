@@ -1,3 +1,4 @@
+import { Film } from "lucide-react";
 import type React from "react";
 import { useEffect, useState } from "react";
 import type { GenerationAsset, SelectedGenerationAsset } from "@/domains/generation/api/generation";
@@ -10,6 +11,7 @@ import {
 } from "@/domains/generation/components/MediaGenerationWorkspace";
 import { GlobalToolboxButton } from "@/domains/workspace/components/GlobalToolboxDrawer";
 import { Button } from "@/shared/components/ui/button";
+import { cn } from "@/shared/lib/utils";
 import { WorkflowGenerationSurface } from "@/domains/generation/components/WorkflowGenerationSurface";
 
 import { WorkflowManager } from "@/domains/generation/components/canvas/WorkflowManager";
@@ -93,7 +95,7 @@ export const VideoGenerationDialog: React.FC<VideoGenerationDialogProps> = ({
 				role="region"
 				aria-label="生成素材"
 				data-testid="media-generation-target-rail"
-				className="space-y-1 p-2"
+				className="space-y-1.5 p-2"
 			>
 				{resourceTargets.map((target) => {
 					const active = target.id === (activeTargetId ?? sectionKey);
@@ -104,12 +106,32 @@ export const VideoGenerationDialog: React.FC<VideoGenerationDialogProps> = ({
 							aria-label={`切换到素材：${target.title}`}
 							aria-current={active ? "true" : undefined}
 							onClick={() => onSelectTarget?.(target.id)}
-							className={`relative flex h-16 w-full items-center justify-between gap-2 overflow-hidden rounded-md border border-border px-3 text-left text-sm focus-visible:outline-2 focus-visible:outline-ring ${active ? "bg-primary/5 font-semibold ring-2 ring-inset ring-primary" : "hover:bg-muted"}`}
-						>
-							<span className="truncate">{target.title}</span>
-							{target.thumbnailUrl && (
-								<img alt="" src={target.thumbnailUrl} className="h-full w-20 object-cover" />
+							className={cn(
+								"group flex h-[4.5rem] w-full items-center gap-3 overflow-hidden rounded-lg border px-2.5 py-2 text-left text-sm transition-colors focus-visible:outline-2 focus-visible:outline-ring",
+								active
+									? "border-primary/70 bg-primary/5 font-semibold ring-1 ring-inset ring-primary/50"
+									: "border-border/80 hover:border-border hover:bg-muted/60",
 							)}
+						>
+							<span
+								className="line-clamp-2 min-w-0 flex-1 text-balance break-words text-[13px] leading-5"
+								title={target.title}
+							>
+								{target.title}
+							</span>
+							<span className="relative flex h-12 w-20 shrink-0 items-center justify-center overflow-hidden rounded-md border border-border/60 bg-muted">
+								{target.thumbnailUrl ? (
+									<img
+										alt=""
+										src={target.thumbnailUrl}
+										decoding="async"
+										loading="lazy"
+										className="size-full object-cover object-center transition-transform duration-300 group-hover:scale-[1.03]"
+									/>
+								) : (
+									<Film className="size-5 text-muted-foreground" aria-hidden="true" />
+								)}
+							</span>
 						</button>
 					);
 				})}

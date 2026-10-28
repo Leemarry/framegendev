@@ -101,6 +101,10 @@ func (workflow *GenerationService) StreamGenerationText(
 	if err != nil {
 		return http.StatusServiceUnavailable, err
 	}
+	generationRequest, err := workflow.generationRequestFromMessage(payload, route, nil)
+	if err != nil {
+		return http.StatusBadRequest, err
+	}
 
 	taskID, err := workflow.generationTasks.idGenerator("generation")
 	if err != nil {
@@ -133,7 +137,6 @@ func (workflow *GenerationService) StreamGenerationText(
 	runCtx, cancel := context.WithTimeout(ctx, generationRequestTimeout)
 	defer cancel()
 
-	generationRequest := GenerationRequestFromMessage(payload, route, nil)
 	streamProvider, ok := provider.(coregeneration.TextStreamProvider)
 	if !ok {
 		return workflow.generateGenerationTextWithoutStream(

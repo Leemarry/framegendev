@@ -83,6 +83,19 @@ func (store *MediaAssets) ListAssetReferences(assetID string) (MediaAssetReferen
 
 	references := selected
 	references = append(references, documentRefs...)
+	sectionRefs, err := store.repo.ListMediaAssetSectionReferences(assetID)
+	if err != nil {
+		return response, false, err
+	}
+	for _, reference := range sectionRefs {
+		references = append(references, MediaAssetReference{
+			ID: reference.ID, ProjectID: reference.ProjectID,
+			Kind: "project-reference", Source: "section-reference",
+			Label: "章节副图 · " + reference.SectionID, DocumentID: reference.DocumentID,
+			SortOrder: reference.SortOrder,
+			CreatedAt: domain.StringFromTime(reference.CreatedAt), UpdatedAt: domain.StringFromTime(reference.UpdatedAt),
+		})
+	}
 	names, err := store.projectNamesForReferences(references)
 	if err != nil {
 		return response, false, err

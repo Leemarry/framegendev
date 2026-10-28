@@ -4,6 +4,7 @@ import { createDefaultProject, type DirectorProject } from "../model/document";
 import {
 	addModelAsset,
 	addModelProp,
+	duplicateObject,
 	nextAssetId,
 	removeAsset,
 	setObjectTransform,
@@ -112,5 +113,25 @@ describe("模型道具与通用变换", () => {
 		const prop = moved.objects.find((object) => object.id === propId);
 		expect(prop?.transform.position).toEqual([3, 0, -2]);
 		expect(prop?.transform.scale).toEqual([2, 2, 2]);
+	});
+
+	it("复制角色会产生错开的新对象", () => {
+		const character = base().objects.find((object) => object.kind === "character")!;
+		const copied = duplicateObject(base(), character.id);
+		const characters = copied.objects.filter((object) => object.kind === "character");
+
+		expect(characters).toHaveLength(2);
+		expect(characters[1]?.name).toContain("副本");
+		expect(characters[1]?.transform.position).not.toEqual(character.transform.position);
+	});
+
+	it("复制机位会同时复制场景替身并切到新机位", () => {
+		const project = base();
+		const cameraObject = project.objects.find((object) => object.kind === "camera")!;
+		const copied = duplicateObject(project, cameraObject.id);
+
+		expect(copied.cameras).toHaveLength(2);
+		expect(copied.objects.filter((object) => object.kind === "camera")).toHaveLength(2);
+		expect(copied.activeCameraId).toBe(copied.cameras[1]?.id);
 	});
 });

@@ -1,4 +1,5 @@
 import { copyDesktopFileToDirectory, pickDesktopDirectory } from "@/shared/desktop/actions";
+import { isElectronRuntime } from "@/shared/desktop/runtime";
 
 export type DownloadFileKind = "image" | "video" | "audio" | "text" | "binary" | string;
 
@@ -49,6 +50,75 @@ export const downloadLocalFileWithDirectoryPicker = async ({
 	const directory = await pickDownloadDirectory();
 	if (!directory) return null;
 	return copyLocalFileToDirectory({ ...filenameOptions, directory, sourcePath });
+};
+
+/**
+ * Hand a generated file to the browser's own download flow.
+ *
+ * Desktop builds copy files through the native directory picker instead; this is
+ * the path used by the browser runtime, which has no directory picker at all.
+ */
+export const saveFileToBrowserDownload = (file: File) => {
+	if (typeof document === "undefined") throw new Error("当前运行环境不支持下载文件。");
+	const url = URL.createObjectURL(file);
+	const link = document.createElement("a");
+	link.href = url;
+	link.download = file.name;
+	link.rel = "noopener";
+	link.style.display = "none";
+	document.body.appendChild(link);
+	link.click();
+	link.remove();
+	setTimeout(() => URL.revokeObjectURL(url), 1000);
+	return file.name;
+};
+
+/**
+ * Download a file by its reachable URL. The bytes are fetched into a `File` first,
+ * which keeps `data:` sources and cross-origin responses on the same path as
+ * locally produced files.
+ */
+export const downloadURLToBrowser = async (url: string, filename: string) => {
+	const response = await fetch(url);
+	if (!response.ok) throw new Error(`文件下载失败：${response.status}`);
+	const blob = await response.blob();
+	return saveFileToBrowserDownload(
+		new File([blob], filename, { type: blob.type || "application/octet-stream" }),
+	);
+};
+
+export interface SaveDownloadedFileOptions extends DownloadLocalFileOptions {
+	/** Reachable URL used by the browser runtime, which has no directory picker. */
+	sourceURL?: string | null;
+}
+
+/**
+ * Save a file for the user, picking the right strategy per runtime.
+ *
+ * Desktop copies the local file into a directory the user picks and reports the
+ * written path. The browser has no directory picker, so the asset URL goes
+ * through the browser's own download flow instead of silently doing nothing.
+ *
+ * Returns `null` only when the user cancels the directory picker; every other
+ * failure throws so the caller can surface it.
+ */
+export const saveDownloadedFile = async ({
+	sourceURL,
+	sourcePath,
+	...filenameOptions
+}: SaveDownloadedFileOptions) => {
+	const filename = downloadFilename(filenameOptions);
+	if (sourcePath?.trim() && isElectronRuntime()) {
+		const directory = await pickDownloadDirectory();
+		if (!directory) return null;
+		const saved = await copyLocalFileToDirectory({ ...filenameOptions, directory, sourcePath });
+		return { filename: saved.filename?.trim() || filename, path: saved.path };
+	}
+
+	const url = sourceURL?.trim();
+	if (!url) throw new Error("当前文件缺少可下载地址，无法下载。");
+	await downloadURLToBrowser(url, filename);
+	return { filename };
 };
 
 export const downloadFilename = ({

@@ -2,64 +2,49 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "@/shared/components/ui/button";
 import { Input } from "@/shared/components/ui/input";
 import {
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from "@/shared/components/ui/select";
+import {
 	customProviderError,
 	discoverCustomModels,
 	saveCustomProvider,
-	type CustomProtocol,
+	type CustomModel,
 	type CustomProvider,
 	type CustomProviderDefinition,
+	type CustomProtocolGroup,
 } from "../../api/custom-providers";
 import {
-	aggregateModelKindLabel,
-	inferAggregateModels,
-	type DiscoveredModelLike,
+	customModelKey,
+	matchesModelModalityFilter,
+	mergeDiscoveredModels,
+	modelModalityFilters,
+	type ModelModalityFilter,
 } from "../../lib/custom-provider-inference";
-import { CustomDialogShell, CustomField, protocolLabels } from "./CustomProviderDialog";
+import { CustomDialogShell, CustomField, ModelCapabilitySummary } from "./ProviderDialogShared";
 
-/**
- * 聚合供应商的快捷添加框。
- *
- * 和「自定义供应商」的区别只有一个：**不出现模型卡片**。用户填 Base URL 和 Key，
- * 点一次「获取模型列表」，勾选要启用的模型即可；能力由
- * `lib/custom-provider-inference.ts` 按模型名推断。
- *
- * 需要逐条声明能力（协议混杂、自建网关）时，走自定义供应商那一区。
- */
-
-const selectClass = "h-9 w-full min-w-0 rounded-md border border-input bg-background px-2 text-sm";
-const providerIdPattern = /^[a-z][a-z0-9_-]{0,63}$/;
-
-/**
- * 由名称推导供应商 ID。
- *
- * 中文名 slug 后为空，`^[a-z]` 也不成立；这两种情况都回退到 `provider`，
- * 再由调用方补序号，避免让用户卡在一个看不出来源的表单错误上。
- */
-export const deriveProviderId = (name: string, taken: readonly string[]): string => {
+export const deriveProviderId = (name: string, taken: readonly string[]) => {
 	const slug = name
 		.toLowerCase()
 		.replace(/[^a-z0-9]+/g, "-")
 		.replace(/^-+|-+$/g, "")
-		.slice(0, 64);
-	const startsWithLetter = /^[a-z]/.test(slug);
-	let base: string;
-	if (startsWithLetter && slug.length >= 2) {
-		base = slug;
-	} else if (startsWithLetter) {
-		// 单个字母（例如「中转站 A」只剩 "a"）虽合法但没有辨识度，直接回退。
-		base = "provider";
-	} else {
-		// 数字开头或中文名（slug 为空），保留剩余部分以便区分。
-		base = slug ? `provider-${slug}` : "provider";
-	}
-	if (!taken.includes(base)) return base;
+		.slice(0, 54);
+	const base =
+		/^[a-z]/.test(slug) && slug.length > 1
+			? slug
+			: slug && !/^[a-z]/.test(slug)
+				? `provider-${slug}`
+				: "provider";
+	let id = base;
 	let index = 2;
-	while (taken.includes(`${base}-${index}`)) index += 1;
-	return `${base}-${index}`;
+	while (taken.includes(id)) id = `${base}-${index++}`;
+	return id;
 };
-
+const providerIdPattern = /^[a-z][a-z0-9_-]{0,63}$/;
 export interface AggregateProviderDialogProps {
-	/** 传入表示编辑已有聚合供应商。 */
 	provider?: CustomProvider;
 	existing: readonly CustomProvider[];
 	onClose: () => void;
@@ -73,52 +58,35 @@ export function AggregateProviderDialog({
 	onSaved,
 }: AggregateProviderDialogProps) {
 	const target = provider?.definition;
-	const [name, setName] = useState(target?.name ?? "");
-	const [id, setId] = useState(target?.id ?? "");
-	const [idTouched, setIdTouched] = useState(Boolean(target));
 	const [baseURL, setBaseURL] = useState(target?.baseURL ?? "");
-	const [key, setKey] = useState("");
-	const [enabled, setEnabled] = useState(target?.enabled ?? true);
-	const [protocol, setProtocol] = useState<CustomProtocol>(
-		target?.models[0]?.protocol ?? "openai-completions",
+	const [apiKey, setAPIKey] = useState("");
+	const [name, setName] = useState(target?.name ?? "");
+	const [id, setID] = useState(target?.id ?? "");
+	const [models, setModels] = useState<CustomModel[]>(target?.models ?? []);
+	const [groups, setGroups] = useState<Record<string, CustomProtocolGroup>>(
+		target?.protocolGroups ?? {},
 	);
-	const [discovered, setDiscovered] = useState<DiscoveredModelLike[]>(
-		target?.models.map((model) => ({ id: model.id, name: model.name })) ?? [],
-	);
-	const [selected, setSelected] = useState<string[]>(target?.models.map((model) => model.id) ?? []);
-	const [skipped, setSkipped] = useState<string[]>([]);
-	const [refreshNotice, setRefreshNotice] = useState("");
+	const [metadata, setMetadata] = useState<Record<string, unknown>>(target?.metadata ?? {});
+	const [selected, setSelected] = useState(() => new Set(target?.models.map(customModelKey) ?? []));
 	const [query, setQuery] = useState("");
+	const [modalityFilter, setModalityFilter] = useState<ModelModalityFilter>("all");
 	const [selectedOnly, setSelectedOnly] = useState(false);
 	const [busy, setBusy] = useState(false);
 	const [discovering, setDiscovering] = useState(false);
 	const [error, setError] = useState("");
+	const [notice, setNotice] = useState("");
 	const request = useRef<AbortController | null>(null);
 	useEffect(() => () => request.current?.abort(), []);
-
 	const takenIDs = existing
 		.filter((item) => item.definition.id !== target?.id)
 		.map((item) => item.definition.id);
-	const effectiveID = idTouched ? id : deriveProviderId(name, takenIDs);
-	const inference = inferAggregateModels(discovered, protocol);
-	const inferenceByID = new Map(inference.models.map((model) => [model.id, model]));
-
-	// 聚合站动辄上百个模型，勾选状态肉眼找不到，所以列表要能按名字过滤、也能只看已选。
-	const normalizedQuery = query.trim().toLowerCase();
-	const visibleModels = inference.models.filter((model) => {
-		if (selectedOnly && !selected.includes(model.id)) return false;
-		if (!normalizedQuery) return true;
-		return `${model.id} ${model.name}`.toLowerCase().includes(normalizedQuery);
-	});
-	const filtering = selectedOnly || normalizedQuery.length > 0;
-
-	const toggle = (modelID: string) =>
-		setSelected((current) =>
-			current.includes(modelID)
-				? current.filter((item) => item !== modelID)
-				: [...current, modelID],
-		);
-
+	let defaultName = "";
+	try {
+		defaultName = new URL(baseURL.trim()).hostname;
+	} catch {
+		// The URL field is validated before saving; keep the optional fields usable while typing.
+	}
+	const defaultID = deriveProviderId(defaultName, takenIDs);
 	const discover = async () => {
 		request.current?.abort();
 		const controller = new AbortController();
@@ -128,75 +96,71 @@ export function AggregateProviderDialog({
 		try {
 			const result = await discoverCustomModels(
 				{
-					baseURL,
-					protocol,
-					apiKey: key || undefined,
-					providerId: target ? target.id : undefined,
+					baseURL: baseURL.trim(),
+					apiKey: apiKey || undefined,
+					providerId: target?.id,
 					revision: provider?.revision,
 				},
 				controller.signal,
 			);
 			if (controller.signal.aborted) return;
 			if (!result.models.length) {
-				setError("对方未返回模型列表，请确认地址是否为兼容 /v1 的 API 根地址。");
+				setError("对方未返回模型列表，已保留现有模型。请检查 API 根地址和密钥。");
 				return;
 			}
-			const next = inferAggregateModels(result.models, protocol);
-			const nextIDs = next.models.map((model) => model.id);
-			const available = new Set(nextIDs);
-			// 已经有一份列表时，重新获取通常是想看看有没有新模型；这时候必须保留用户
-			// 已有的勾选，否则「再查一次」就等于把手工挑的模型全部重置成全选。
-			const knownIDs = new Set(discovered.map((model) => model.id));
-			const added = nextIDs.filter((modelID) => !knownIDs.has(modelID)).length;
-			setDiscovered(result.models);
-			setSkipped(next.skipped);
-			if (!knownIDs.size) {
-				// 第一次拿到列表：默认全选，让用户取消比让用户逐个勾更快。
-				setSelected(nextIDs);
-				setRefreshNotice("");
-			} else {
-				setSelected((current) => current.filter((modelID) => available.has(modelID)));
-				setRefreshNotice(
-					added > 0
-						? `已保留你之前的勾选，新出现的 ${added} 个模型未自动勾选。`
-						: "已保留你之前的勾选。",
-				);
-			}
+			setBaseURL(result.baseURL || baseURL.trim());
+			setModels((current) =>
+				mergeDiscoveredModels(current, result.models, {
+					legacyCapabilities: target?.legacySchemaVersion === 1,
+				}),
+			);
+			setGroups((current) => ({ ...result.protocolGroups, ...current }));
+			setMetadata((current) => ({ ...result.metadata, ...current }));
+			setNotice("已保留原有模型和勾选，新发现的模型不会自动选中。");
 		} catch (err) {
 			if (!controller.signal.aborted) setError(customProviderError(err));
 		} finally {
 			if (request.current === controller) setDiscovering(false);
 		}
 	};
-
 	const save = async () => {
-		if (!name.trim()) {
-			setError("请填写供应商名称。");
-			return;
-		}
-		if (!providerIdPattern.test(effectiveID)) {
-			setError("供应商 ID 须以小写字母开头，仅含小写字母、数字、横线或下划线，最多 64 位。");
-			return;
-		}
-		const models = inference.models.filter((model) => selected.includes(model.id));
-		if (!models.length) {
-			setError("请先获取模型列表并至少勾选一个模型。");
-			return;
-		}
-		const definition: CustomProviderDefinition = {
-			schemaVersion: 1,
-			id: effectiveID,
-			name: name.trim(),
-			baseURL: baseURL.trim(),
-			enabled,
-			mode: "aggregate",
-			models,
-		};
+		const chosen = models.filter((model) => selected.has(customModelKey(model)));
+		if (!chosen.length) return;
 		setBusy(true);
 		setError("");
 		try {
+			const host = new URL(baseURL.trim()).hostname;
+			const providerID = target?.id ?? (id.trim() || deriveProviderId(host, takenIDs));
+			if (!providerIdPattern.test(providerID)) {
+				throw new Error(
+					"供应商 ID 须以小写字母开头，仅含小写字母、数字、横线或下划线，最多 64 位。",
+				);
+			}
+			if (takenIDs.includes(providerID)) {
+				throw new Error("供应商 ID 已存在，请换一个 ID。");
+			}
+			const definition: CustomProviderDefinition = target
+				? {
+						...target,
+						name: name.trim() || target.name,
+						baseURL: baseURL.trim(),
+						models: chosen,
+						...(Object.keys(groups).length ? { protocolGroups: groups } : {}),
+						...(Object.keys(metadata).length ? { metadata } : {}),
+					}
+				: {
+						schemaVersion: 2,
+						id: providerID,
+						name: name.trim() || host,
+						baseURL: baseURL.trim(),
+						enabled: true,
+						mode: "aggregate",
+						models: chosen,
+						protocolGroups: groups,
+						metadata: { ...metadata, source: "discovery" },
+					};
 			await saveCustomProvider(
-				{ definition, revision: provider?.revision, apiKey: key || undefined },
+				{ definition, revision: provider?.revision, apiKey: apiKey || undefined },
 				target?.id,
 			);
 			await onSaved();
@@ -207,10 +171,16 @@ export function AggregateProviderDialog({
 			setBusy(false);
 		}
 	};
-
+	const normalizedQuery = query.trim().toLowerCase();
+	const visibleModels = models.filter(
+		(model) =>
+			(!selectedOnly || selected.has(customModelKey(model))) &&
+			matchesModelModalityFilter(model, modalityFilter) &&
+			`${model.id} ${model.name}`.toLowerCase().includes(normalizedQuery),
+	);
 	return (
 		<CustomDialogShell
-			title={provider ? "配置聚合供应商" : "添加聚合供应商"}
+			title={target ? `配置 ${target.name}` : "自动获取供应商"}
 			onClose={onClose}
 			busy={busy}
 		>
@@ -222,40 +192,14 @@ export function AggregateProviderDialog({
 				}}
 			>
 				<p className="text-sm text-muted-foreground">
-					填 Base URL 和 API Key 即可，模型清单从对方的 /models 自动获取，能力按模型名推断。
-					需要逐个模型声明能力时，请改用「自定义供应商」。
+					填写地址与密钥，获取模型后手动选择。能力由服务端识别，未确认项会明确标注；特殊接口可用「导入配置」。
 				</p>
-				{error && (
-					<p
-						role="alert"
-						className="break-words rounded border border-error bg-error-surface p-3 text-sm text-error-foreground"
-					>
+				{error ? (
+					<p role="alert" className="break-words text-sm text-error-foreground">
 						{error}
 					</p>
-				)}
-				<fieldset disabled={busy} className="min-w-0 space-y-4">
-					<div className="grid gap-3 md:grid-cols-2">
-						<CustomField title="供应商名称">
-							<Input
-								required
-								value={name}
-								onChange={(event) => setName(event.target.value)}
-								placeholder="例如 中转站 A"
-							/>
-						</CustomField>
-						<CustomField title="供应商 ID">
-							<Input
-								required
-								value={effectiveID}
-								disabled={Boolean(target)}
-								onChange={(event) => {
-									setIdTouched(true);
-									setId(event.target.value);
-								}}
-								placeholder="例如 relay-a"
-							/>
-						</CustomField>
-					</div>
+				) : null}
+				<fieldset disabled={busy || discovering} className="min-w-0 space-y-4">
 					<CustomField title="API Base URL">
 						<Input
 							required
@@ -271,72 +215,97 @@ export function AggregateProviderDialog({
 						<Input
 							type="password"
 							autoComplete="new-password"
-							value={key}
-							onChange={(event) => setKey(event.target.value)}
-							placeholder={provider?.masked || "仅保存到本地凭据存储"}
+							value={apiKey}
+							onChange={(event) => setAPIKey(event.target.value)}
+							placeholder={provider?.masked || "无需鉴权的本地服务可留空"}
 						/>
 					</CustomField>
-					<label className="flex items-center gap-2 text-sm">
-						<input
-							type="checkbox"
-							checked={enabled}
-							onChange={(event) => setEnabled(event.target.checked)}
-						/>
-						启用供应商
-					</label>
-					<div className="flex flex-wrap items-center gap-2">
-						<select
-							aria-label="获取模型使用的协议"
-							className={`${selectClass} md:w-auto`}
-							value={protocol}
-							onChange={(event) => setProtocol(event.target.value as CustomProtocol)}
-						>
-							{Object.entries(protocolLabels).map(([value, label]) => (
-								<option key={value} value={value}>
-									{label}
-								</option>
-							))}
-						</select>
-						<Button
-							type="button"
-							variant="outline"
-							disabled={discovering || !baseURL.trim()}
-							onClick={() => void discover()}
-						>
-							{discovering ? "正在获取…" : discovered.length ? "重新获取模型列表" : "获取模型列表"}
-						</Button>
-					</div>
-					{discovered.length > 0 && (
-						<div className="space-y-2 rounded border border-border p-3">
-							<div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+					<details className="rounded border border-border px-3 py-2">
+						<summary className="cursor-pointer text-sm text-muted-foreground">
+							名称与 ID（可选）
+						</summary>
+						<div className="mt-3 space-y-3">
+							<CustomField title="供应商名称">
+								<Input
+									value={name}
+									onChange={(event) => setName(event.target.value)}
+									placeholder={defaultName || "默认使用地址域名"}
+								/>
+							</CustomField>
+							<CustomField title="供应商 ID">
+								<Input
+									value={id}
+									onChange={(event) => setID(event.target.value)}
+									placeholder={defaultID}
+									readOnly={Boolean(target)}
+									maxLength={64}
+									pattern="[a-z][a-z0-9_-]{0,63}"
+								/>
+							</CustomField>
+							<p className="text-xs text-muted-foreground">
+								留空使用地址生成默认名称和 ID；已有供应商的 ID 不可修改，以保留模型路由。
+							</p>
+						</div>
+					</details>
+					<Button
+						type="button"
+						variant="outline"
+						disabled={!baseURL.trim()}
+						onClick={() => void discover()}
+					>
+						{discovering ? "正在获取…" : models.length ? "重新获取模型列表" : "获取模型列表"}
+					</Button>
+					{notice ? (
+						<p role="status" className="text-xs text-muted-foreground">
+							{notice}
+						</p>
+					) : null}
+					{models.length ? (
+						<div className="space-y-3 rounded border border-border p-3">
+							<div className="flex flex-wrap items-center gap-2 text-sm">
 								<span>
-									发现 {inference.models.length} 个可用模型，已选 {selected.length} 个
+									发现 {models.length} 个模型，已选 {selected.size} 个
 								</span>
-								<div className="flex gap-1">
-									<Button
-										type="button"
-										size="sm"
-										variant="ghost"
-										onClick={() =>
-											setSelected((current) => [
-												...current,
-												...visibleModels
-													.map((model) => model.id)
-													.filter((modelID) => !current.includes(modelID)),
-											])
-										}
-									>
-										{filtering ? "全选筛出的" : "全选"}
-									</Button>
-									<Button type="button" size="sm" variant="ghost" onClick={() => setSelected([])}>
-										清空
-									</Button>
-								</div>
+								<Button
+									type="button"
+									variant="ghost"
+									size="sm"
+									onClick={() =>
+										setSelected(
+											(current) => new Set([...current, ...visibleModels.map(customModelKey)]),
+										)
+									}
+								>
+									全选筛出的
+								</Button>
+								<Button
+									type="button"
+									variant="ghost"
+									size="sm"
+									onClick={() => setSelected(new Set())}
+								>
+									清空
+								</Button>
 							</div>
 							<div className="flex flex-wrap items-center gap-2">
+								<Select
+									value={modalityFilter}
+									onValueChange={(value) => setModalityFilter(value as ModelModalityFilter)}
+								>
+									<SelectTrigger aria-label="按模型能力筛选" className="w-24 shrink-0">
+										<SelectValue />
+									</SelectTrigger>
+									<SelectContent>
+										{modelModalityFilters.map((option) => (
+											<SelectItem key={option.value} value={option.value}>
+												{option.label}
+											</SelectItem>
+										))}
+									</SelectContent>
+								</Select>
 								<Input
+									className="min-w-40 flex-1"
 									aria-label="搜索模型"
-									className="h-8 flex-1 text-sm"
 									placeholder="搜索模型名称或 ID"
 									value={query}
 									onChange={(event) => setQuery(event.target.value)}
@@ -344,60 +313,49 @@ export function AggregateProviderDialog({
 								<Button
 									type="button"
 									size="sm"
+									className="shrink-0"
 									variant={selectedOnly ? "secondary" : "outline"}
 									aria-pressed={selectedOnly}
-									onClick={() => setSelectedOnly((value) => !value)}
+									onClick={() => setSelectedOnly(!selectedOnly)}
 								>
-									已选 {selected.length}
+									已选 {selected.size}
 								</Button>
 							</div>
-							{skipped.length > 0 && (
-								<p className="text-xs text-muted-foreground">
-									已跳过 {skipped.length} 个非生成模型（向量、语音、审核等）。
-								</p>
-							)}
-							{refreshNotice && <p className="text-xs text-muted-foreground">{refreshNotice}</p>}
-							{filtering && (
-								<p role="status" className="text-xs text-muted-foreground">
-									筛出 {visibleModels.length} 个模型（共 {inference.models.length} 个）
-								</p>
-							)}
-							<div className="max-h-64 space-y-1 overflow-y-auto">
-								{visibleModels.length === 0 && (
-									<p className="px-1 py-2 text-sm text-muted-foreground">
-										{selectedOnly
-											? normalizedQuery
-												? "已选的模型里没有匹配项。"
-												: "还没有勾选任何模型。"
-											: "没有匹配的模型。"}
-									</p>
-								)}
+							<div className="max-h-80 space-y-2 overflow-y-auto">
 								{visibleModels.map((model) => (
-									<label
-										key={model.id}
-										className="flex items-center gap-2 rounded px-1 py-0.5 text-sm hover:bg-muted"
-									>
-										<input
-											type="checkbox"
-											checked={selected.includes(model.id)}
-											onChange={() => toggle(model.id)}
-										/>
-										<span className="min-w-0 flex-1 truncate" title={model.id}>
-											{model.name}
-										</span>
-										<span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
-											{aggregateModelKindLabel(inferenceByID.get(model.id) ?? model)}
-										</span>
-									</label>
+									<div key={customModelKey(model)} className="rounded border border-border p-2">
+										<label className="mb-1 flex items-center gap-2 text-sm">
+											<input
+												type="checkbox"
+												checked={selected.has(customModelKey(model))}
+												onChange={() =>
+													setSelected((current) => {
+														const next = new Set(current);
+														const key = customModelKey(model);
+														if (next.has(key)) next.delete(key);
+														else next.add(key);
+														return next;
+													})
+												}
+											/>
+											<span className="min-w-0 break-all">
+												{model.name} · {model.id}
+											</span>
+										</label>
+										<ModelCapabilitySummary model={model} />
+									</div>
 								))}
+								{!visibleModels.length ? (
+									<p className="text-sm text-muted-foreground">没有匹配的模型。</p>
+								) : null}
 							</div>
 						</div>
-					)}
+					) : null}
 					<div className="flex justify-end gap-2">
-						<Button type="button" variant="outline" disabled={busy} onClick={onClose}>
+						<Button type="button" variant="outline" onClick={onClose}>
 							取消
 						</Button>
-						<Button type="submit" disabled={busy}>
+						<Button type="submit" disabled={!selected.size || !baseURL.trim()}>
 							{busy ? "保存中…" : "保存"}
 						</Button>
 					</div>

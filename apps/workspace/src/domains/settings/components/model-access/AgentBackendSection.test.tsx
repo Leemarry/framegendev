@@ -25,10 +25,13 @@ const backendsPayload: AgentBackendsPayload = {
 
 const getAgentBackends = vi.fn();
 const setActiveAgentBackend = vi.fn();
+const getAgentBackendHealth = vi.fn();
 
 vi.mock("@/domains/agent/api/agent", () => ({
 	agentBackendsKey: "/agent/backends",
+	agentBackendHealthKey: (id: string) => `/agent/backends/${id}/health`,
 	getAgentBackends: () => getAgentBackends(),
+	getAgentBackendHealth: (id: string) => getAgentBackendHealth(id),
 	setActiveAgentBackend: (id: string) => setActiveAgentBackend(id),
 }));
 
@@ -53,6 +56,12 @@ describe("AgentBackendSection", () => {
 	beforeEach(() => {
 		getAgentBackends.mockResolvedValue(backendsPayload);
 		setActiveAgentBackend.mockResolvedValue({ ...backendsPayload, activeId: "dsh" });
+		getAgentBackendHealth.mockResolvedValue({
+			id: "codex",
+			state: "ok",
+			summary: "可用",
+			checks: [{ name: "模型", status: "ok", detail: "当前 deepseek-v4.1-flash，共 3 个可选" }],
+		});
 	});
 
 	afterEach(() => {
@@ -99,5 +108,35 @@ describe("AgentBackendSection", () => {
 
 		await waitFor(() => expect(error).toHaveBeenCalled());
 		expect(success).not.toHaveBeenCalled();
+	});
+
+	it("shows the self-check result for the active backend", async () => {
+		await renderSection();
+
+		await waitFor(() => expect(getAgentBackendHealth).toHaveBeenCalledWith("codex"));
+		expect(await screen.findByTestId("agent-backend-health")).toBeTruthy();
+		expect(screen.getByText(/自检：可用/)).toBeTruthy();
+	});
+
+	it("explains why the self-check failed and how to fix it", async () => {
+		getAgentBackendHealth.mockResolvedValue({
+			id: "codex",
+			state: "error",
+			summary: "不可用：凭据 未通过",
+			checks: [
+				{ name: "启动器", status: "ok", detail: "C:\\dsh.cmd" },
+				{
+					name: "凭据",
+					status: "error",
+					detail: "SUB2API_API_KEY：缺失",
+					hint: "在 DSH 应用的 Models 页面保存 SUB2API_API_KEY，或设置同名环境变量后重启后端。",
+				},
+			],
+		});
+		await renderSection();
+
+		expect(await screen.findByText(/自检：不可用/)).toBeTruthy();
+		expect(screen.getByText(/SUB2API_API_KEY：缺失/)).toBeTruthy();
+		expect(screen.getByText(/→ 在 DSH 应用的 Models 页面保存/)).toBeTruthy();
 	});
 });

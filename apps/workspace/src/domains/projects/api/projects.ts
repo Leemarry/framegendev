@@ -14,6 +14,12 @@ export const projectsKey = "/projects";
 export type ProjectStatus = "active" | "archived" | "trashed";
 export type ProjectStatusFilter = ProjectStatus | "all";
 
+export interface ProjectCover {
+	assetId?: string;
+	url?: string;
+	relativePath?: string;
+}
+
 export interface WorkspaceProject {
 	id: string;
 	name: string;
@@ -22,6 +28,7 @@ export interface WorkspaceProject {
 	projectDir?: string;
 	relativeDir: string;
 	documentCount: number;
+	cover?: ProjectCover;
 	createdAt: string;
 	updatedAt: string;
 	archivedAt?: string;
@@ -60,6 +67,7 @@ export interface ProjectConfig {
 	name: string;
 	description: string;
 	overview: ProjectOverviewConfig;
+	cover?: ProjectCover;
 	createdAt: string;
 }
 
@@ -69,6 +77,8 @@ export interface ProjectOverviewConfigPatch {
 
 export interface ProjectConfigPatch {
 	overview?: ProjectOverviewConfigPatch | null;
+	/** 省略表示保持原封面；所有字段为空的对象表示清除封面。 */
+	cover?: ProjectCover | null;
 }
 
 export interface ProjectConfigMutationResult {
@@ -230,5 +240,30 @@ const normalizeProjectConfig = (config: Partial<ProjectConfig> | undefined): Pro
 	overview: {
 		categoryDefaults: config?.overview?.categoryDefaults ?? {},
 	},
+	cover: normalizeProjectCover(config?.cover),
 	createdAt: config?.createdAt ?? "",
 });
+
+/** 封面只有全部字段为空时才视为未设置，和服务端保持同一判定。 */
+export const normalizeProjectCover = (cover?: ProjectCover | null): ProjectCover | undefined => {
+	if (!cover) return undefined;
+	const normalized: ProjectCover = {
+		assetId: cover.assetId?.trim() || undefined,
+		url: cover.url?.trim() || undefined,
+		relativePath: cover.relativePath?.trim() || undefined,
+	};
+	if (!normalized.assetId && !normalized.url && !normalized.relativePath) return undefined;
+	return normalized;
+};
+
+/** 由素材库素材生成封面记录；结构类型避免 projects 域依赖 workspace 域。 */
+export const projectCoverFromAsset = (asset: {
+	id: string;
+	url: string;
+	relativePath?: string;
+}): ProjectCover =>
+	normalizeProjectCover({
+		assetId: asset.id,
+		url: asset.url,
+		relativePath: asset.relativePath,
+	}) ?? {};

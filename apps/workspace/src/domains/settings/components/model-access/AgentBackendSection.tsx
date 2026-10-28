@@ -1,12 +1,15 @@
-import { Check, Loader2, Server } from "lucide-react";
+import { AlertCircle, Check, Loader2, RefreshCw, Server } from "lucide-react";
 import { useState } from "react";
 import useSWR from "swr";
 import {
+	agentBackendHealthKey,
 	agentBackendsKey,
+	getAgentBackendHealth,
 	getAgentBackends,
 	setActiveAgentBackend,
 } from "@/domains/agent/api/agent";
 import { useToast } from "@/hooks/useToast";
+import { Button } from "@/shared/components/ui/button";
 import { cn } from "@/shared/lib/utils";
 import { ProviderCardsGrid, ProviderSection } from "./ProviderSection";
 
@@ -23,6 +26,19 @@ export const AgentBackendSection: React.FC = () => {
 	const backends = data?.backends ?? [];
 	const activeID = data?.activeId ?? "";
 	const activeName = backends.find((backend) => backend.id === activeID)?.name;
+
+	// 自检：本机 DSH 能跑，项目就应该能用。检查启动器、配置、凭据、模型四项，
+	// 不调用模型也不产生费用；切换后端后自动重新检测。
+	const {
+		data: health,
+		isLoading: isHealthLoading,
+		isValidating: isHealthChecking,
+		mutate: recheckHealth,
+	} = useSWR(
+		activeID ? agentBackendHealthKey(activeID) : null,
+		() => getAgentBackendHealth(activeID),
+		{ revalidateOnFocus: false, shouldRetryOnError: false },
+	);
 
 	const select = async (id: string) => {
 		if (id === activeID || switchingID) return;
@@ -109,6 +125,62 @@ export const AgentBackendSection: React.FC = () => {
 					);
 				})}
 			</ProviderCardsGrid>
+
+			{health && health.state !== "unsupported" ? (
+				<div
+					data-testid="agent-backend-health"
+					className={cn(
+						"rounded-lg border px-3 py-2.5",
+						health.state === "ok"
+							? "border-border bg-card"
+							: "border-destructive/40 bg-destructive/5",
+					)}
+				>
+					<div className="flex flex-wrap items-center justify-between gap-2">
+						<div className="flex min-w-0 items-center gap-2">
+							{isHealthChecking ? (
+								<Loader2 className="size-3.5 shrink-0 animate-spin text-muted-foreground" />
+							) : health.state === "ok" ? (
+								<span className="size-1.5 shrink-0 rounded-full bg-success-foreground" />
+							) : (
+								<AlertCircle className="size-3.5 shrink-0 text-destructive" />
+							)}
+							<span
+								className={cn(
+									"truncate text-xs font-medium",
+									health.state === "ok" ? "text-foreground" : "text-destructive",
+								)}
+							>
+								自检：{isHealthLoading ? "检测中…" : health.summary}
+							</span>
+						</div>
+						<Button
+							variant="ghost"
+							size="sm"
+							className="h-7 gap-1 px-2 text-xs"
+							disabled={isHealthChecking}
+							onClick={() => void recheckHealth()}
+						>
+							<RefreshCw className={cn("size-3", isHealthChecking && "animate-spin")} />
+							重新检测
+						</Button>
+					</div>
+
+					{health.state === "error" ? (
+						<ul className="mt-2 space-y-1.5">
+							{(health.checks ?? [])
+								.filter((check) => check.status !== "ok")
+								.map((check) => (
+									<li key={check.name} className="text-[11px] leading-5 text-muted-foreground">
+										<span className="font-medium text-destructive">{check.name}：</span>
+										{check.detail}
+										{check.hint ? <span className="block">→ {check.hint}</span> : null}
+									</li>
+								))}
+						</ul>
+					) : null}
+				</div>
+			) : null}
 		</ProviderSection>
 	);
 };

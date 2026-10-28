@@ -117,6 +117,42 @@ func TestCustomGenerationRouteSnapshotAndPersistence(t *testing.T) {
 	}
 }
 
+func TestCustomVideoPollPersistsUpstreamTerminalFailure(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/tasks/task-1" {
+			t.Errorf("poll path = %q", r.URL.Path)
+		}
+		_, _ = w.Write([]byte("{\"status\":\"failed\",\"error\":\"上游余额不足\"}"))
+	}))
+	defer server.Close()
+	path := filepath.Join(t.TempDir(), "settings.db")
+	appStore, err := repository.NewAppSettingRepository(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	settingsSvc := settings.NewSettingsWithStores(repository.NewAPIKeyStore(path), nil, appStore)
+	model := custom.Model{ID: "video-model", Name: "Video", Kind: core.KindVideo, Protocol: custom.Videos, Generation: true, PollPath: "/tasks/{id}"}
+	definition := custom.Definition{SchemaVersion: 1, ID: "relay", Name: "Relay", BaseURL: server.URL + "/v1", Enabled: true, Models: []custom.Model{model}}
+	key := "test-key"
+	if _, err := settingsSvc.SaveCustomProvider(context.Background(), "", settings.CustomProviderMutation{Definition: definition, APIKey: &key}); err != nil {
+		t.Fatal(err)
+	}
+	tasks := newTestGenerationTaskService(t, path, nil)
+	task := GenerationTaskRecord{ID: "generation-1", RouteID: definition.RouteID(model), Provider: definition.ProviderID(), Model: model.ID, Kind: "video", Status: "running", ProviderTaskID: definition.RouteID(model) + ":task-1"}
+	if err := tasks.Upsert(task); err != nil {
+		t.Fatal(err)
+	}
+	workflow := NewGenerationService(settingsSvc, tasks, nil)
+	workflow.PollGenerationTask(context.Background(), task)
+	stored, found, err := tasks.Get(task.ID)
+	if err != nil || !found {
+		t.Fatalf("stored task: found=%v err=%v", found, err)
+	}
+	if stored.Status != "failed" || !strings.Contains(stored.Error, "上游余额不足") {
+		t.Fatalf("terminal failure was not persisted: %+v", stored)
+	}
+}
+
 func TestCustomComfyUITaskPollingPersistsResultAfterReload(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {

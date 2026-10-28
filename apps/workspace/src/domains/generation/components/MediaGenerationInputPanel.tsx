@@ -19,6 +19,7 @@ export const MediaGenerationInputPanel: React.FC<{
 	canCopyPrompt?: boolean;
 	canSubmit: boolean;
 	error?: string | null;
+	fillHeight?: boolean;
 	generationCountControl?: MediaGenerationCountControlConfig | null;
 	imageSpecControl?: React.ReactNode;
 	isSubmitting: boolean;
@@ -34,17 +35,22 @@ export const MediaGenerationInputPanel: React.FC<{
 	promptEditor: React.ReactNode;
 	promptExtras: React.ReactNode;
 	promptOptimizeControl?: React.ReactNode;
+	promptActions?: React.ReactNode;
 	referenceBadges?: Record<string, string>;
+	referenceDisabledMessage?: string;
+	referenceWarning?: string;
 	requiresReference: boolean;
 	secondaryParamControls?: React.ReactNode;
 	showReferencePreviewStrip: boolean;
 	submitLabel: string;
 	submitTone?: GenerationComposerSubmitTone;
+	videoSettingsControl?: React.ReactNode;
 }> = ({
 	canSelectReferenceImages,
 	canCopyPrompt = false,
 	canSubmit,
 	error,
+	fillHeight = false,
 	generationCountControl,
 	imageSpecControl,
 	isSubmitting,
@@ -58,14 +64,18 @@ export const MediaGenerationInputPanel: React.FC<{
 	promptEditor,
 	promptExtras,
 	promptOptimizeControl,
+	promptActions,
 	referenceButtonLabel,
 	primaryParamControls,
 	referenceBadges,
+	referenceDisabledMessage,
+	referenceWarning,
 	requiresReference,
 	secondaryParamControls,
 	showReferencePreviewStrip,
 	submitLabel,
 	submitTone = "image",
+	videoSettingsControl,
 }) => (
 	<GenerationComposerPanel
 		canCopyPrompt={canCopyPrompt}
@@ -74,6 +84,7 @@ export const MediaGenerationInputPanel: React.FC<{
 		className="bg-card"
 		error={error}
 		errorTone="error"
+		fillHeight={fillHeight}
 		isSubmitting={isSubmitting}
 		layeredComposer={layeredComposer}
 		leftControls={
@@ -87,7 +98,9 @@ export const MediaGenerationInputPanel: React.FC<{
 			showReferencePreviewStrip ? (
 				<ReferencePreviewStrip
 					disabled={!canSelectReferenceImages}
+					disabledMessage={referenceDisabledMessage}
 					enableImagePreview
+					notice={referenceWarning}
 					referenceBadges={referenceBadges}
 					references={previewReferenceAssets}
 					requiresReference={requiresReference}
@@ -99,8 +112,10 @@ export const MediaGenerationInputPanel: React.FC<{
 		referenceButtonLabel={referenceButtonLabel}
 		rightControls={
 			<>
+				{promptActions}
 				{promptOptimizeControl}
 				{imageSpecControl}
+				{videoSettingsControl}
 				{primaryParamControls}
 				{generationCountControl ? (
 					<GenerationCountControl

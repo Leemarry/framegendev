@@ -104,19 +104,16 @@ func multimodalRequestFromGeneration(request generation.Request) (multimodal.Gen
 	if strings.TrimSpace(request.Prompt) == "" {
 		return multimodal.GenerateRequest{}, generation.ErrMissingPrompt
 	}
-
+	refs, err := generation.NormalizeReferences(request)
+	if err != nil {
+		return multimodal.GenerateRequest{}, err
+	}
+	parts := []multimodal.Part{{Modality: multimodal.ModalityText, Text: request.Prompt}}
+	for _, ref := range refs {
+		parts = append(parts, multimodal.Part{Modality: multimodal.Modality(ref.Kind), URI: ref.URL, MIMEType: ref.MIMEType, Metadata: map[string]any{"role": string(ref.Role)}})
+	}
 	return multimodal.GenerateRequest{
-		Messages: []multimodal.Message{
-			{
-				Role: multimodal.RoleUser,
-				Parts: []multimodal.Part{
-					{
-						Modality: multimodal.ModalityText,
-						Text:     request.Prompt,
-					},
-				},
-			},
-		},
+		Messages: []multimodal.Message{{Role: multimodal.RoleUser, Parts: parts}},
 		Options: multimodal.GenerateOptions{
 			Model:       request.Model,
 			Temperature: float32Option(request.Params, request.Options, "temperature"),

@@ -15,6 +15,9 @@ import (
 
 // Stream decodes the protocol's SSE events and closes its HTTP body on cancellation.
 func (p *TextProvider) Stream(ctx context.Context, request multimodal.GenerateRequest) (*multimodal.StreamReader, error) {
+	clone := *p
+	clone.Model = p.Definition.NormalizeModel(p.Model)
+	p = &clone
 	if !p.Model.Streaming {
 		return nil, generation.ErrTextStreamingUnsupported
 	}
@@ -26,7 +29,7 @@ func (p *TextProvider) Stream(ctx context.Context, request multimodal.GenerateRe
 	if err != nil {
 		return nil, err
 	}
-	resp, err := Request(ctx, p.Client, p.Definition.BaseURL, path, p.Model.Protocol, p.APIKey, "application/json", bytes.NewReader(raw))
+	resp, err := Request(ctx, p.Client, p.Definition.BaseURL, path, p.Model.Protocol, p.APIKey, "application/json", bytes.NewReader(raw), p.Definition.Auth)
 	if err != nil {
 		return nil, err
 	}

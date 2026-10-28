@@ -418,6 +418,7 @@ type exportedSkillFrontmatter struct {
 	Name             string            `yaml:"name"`
 	Title            string            `yaml:"title,omitempty"`
 	Description      string            `yaml:"description"`
+	Group            string            `yaml:"group,omitempty"`
 	DocumentCategory string            `yaml:"document_category,omitempty"`
 	TemplateID       string            `yaml:"template_id,omitempty"`
 	Hint             map[string]string `yaml:"hint,omitempty"`
@@ -432,6 +433,7 @@ func skillMarkdown(entry instructionpack.Entry) (string, error) {
 		Name:             entry.Slug,
 		Title:            entry.Title,
 		Description:      entry.Description,
+		Group:            metadataString(entry.Metadata, "group"),
 		DocumentCategory: documentCategory,
 		TemplateID:       metadataString(entry.Metadata, "template_id"),
 		Hint:             hint,

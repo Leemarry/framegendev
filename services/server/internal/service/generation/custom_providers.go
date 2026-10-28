@@ -2,12 +2,14 @@ package generation
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
 	core "github.com/mediago-dev/mediago-drama/packages/core/pkg/generation"
 	"github.com/mediago-dev/mediago-drama/packages/core/pkg/generation/custom"
 	"github.com/mediago-dev/mediago-drama/packages/core/pkg/generation/runtime"
+	"github.com/mediago-dev/mediago-drama/services/server/internal/service/settings"
 )
 
 func (workflow *GenerationService) appendCustomCatalog(catalog *core.ModelCatalog) {
@@ -21,7 +23,7 @@ func (workflow *GenerationService) appendCustomCatalog(catalog *core.ModelCatalo
 	for _, item := range items {
 		d := item.Definition
 		catalog.Providers = append(catalog.Providers, core.ProviderInfo{ID: d.ProviderID(), Label: d.Name, ProviderType: core.ProviderTypeAggregator})
-		for _, model := range d.Models {
+		for _, model := range d.RuntimeModels() {
 			route := d.Route(model)
 			route.Configured = d.Enabled && item.Configured
 			if !d.Enabled {
@@ -55,16 +57,27 @@ func (workflow *GenerationService) resolveGenerationRoute(request GenerationMess
 	if request.Kind != "" && request.Kind != string(m.Kind) || request.Provider != "" && request.Provider != d.ProviderID() || request.Model != "" && request.Model != m.ID || request.FamilyID != "" && request.FamilyID != route.FamilyID || request.VersionID != "" && request.VersionID != route.VersionID {
 		return core.ModelRoute{}, fmt.Errorf("请求与自定义模型配置不一致")
 	}
-	if m.Protocol == custom.ComfyUI {
+	return workflow.customGenerationRoute(d, m, key)
+}
+
+func (workflow *GenerationService) customGenerationRoute(d custom.Definition, m custom.Model, key string) (core.ModelRoute, error) {
+	route := d.Route(m)
+	var err error
+	switch {
+	case m.Protocol == custom.ScriptedHTTP:
+		route.RuntimeProvider = &custom.AsyncMediaProvider{Definition: d, Model: m, APIKey: key}
+	case m.Protocol == custom.ComfyUI:
 		// ComfyUI is its own transport (workflow JSON + /prompt + /history), not an
 		// OpenAI media shape, so it is chosen before the kind-based providers.
 		route.RuntimeProvider = &custom.ComfyUIProvider{Definition: d, Model: m}
-	} else if m.Kind == core.KindText {
+	case m.Kind == core.KindText:
 		route.RuntimeProvider, err = runtime.NewMultimodalTextProvider(&custom.TextProvider{Definition: d, Model: m, APIKey: key})
-	} else if m.Kind == core.KindVideo || m.Kind == core.KindAudio {
+	case (m.Kind == core.KindVideo || m.Kind == core.KindAudio) && custom.IsAsyncMediaProtocol(m.Protocol):
 		route.RuntimeProvider = &custom.AsyncMediaProvider{Definition: d, Model: m, APIKey: key}
-	} else {
+	case m.Kind == core.KindImage:
 		route.RuntimeProvider = &custom.ImageProvider{Definition: d, Model: m, APIKey: key}
+	default:
+		return core.ModelRoute{}, fmt.Errorf("自定义模型协议与类型不匹配")
 	}
 	route.Configured = true
 	return route, err
@@ -81,12 +94,26 @@ func (workflow *GenerationService) findGenerationRoute(id string) (core.ModelRou
 // routeForStoredGenerationTask resolves persisted and provider-prefixed task IDs
 // through the same live connection store used by submission.
 func (workflow *GenerationService) routeForStoredGenerationTask(id string, task GenerationTaskRecord, found bool) (core.ModelRoute, error) {
+	if found && task.ProviderConfigSnapshotJSON != "" {
+		return workflow.customRouteForStoredTask(task)
+	}
 	routeID := task.RouteID
 	if !found {
 		routeID, _, _ = strings.Cut(id, ":")
 	}
 	if strings.HasPrefix(routeID, "custom-") {
-		return workflow.resolveGenerationRoute(GenerationMessageRequest{RouteID: routeID})
+		route, err := workflow.resolveGenerationRoute(GenerationMessageRequest{RouteID: routeID})
+		if err == nil || !found || !errors.Is(err, settings.ErrCustomProviderNotFound) || workflow.settings == nil {
+			return route, err
+		}
+		definition, model, key, migrateErr := workflow.settings.ResolveMigratedCustomRoute(context.Background(), routeID, task.Model)
+		if migrateErr != nil {
+			if errors.Is(migrateErr, settings.ErrCustomProviderNotFound) {
+				return core.ModelRoute{}, err
+			}
+			return core.ModelRoute{}, migrateErr
+		}
+		return workflow.customGenerationRoute(definition, model, key)
 	}
 	return RouteForStoredGenerationTask(id, task, found)
 }
@@ -105,7 +132,7 @@ func (workflow *GenerationService) TextRouteForAgentRuntimeModel(value string) (
 		return "", "", false
 	}
 	for _, item := range items {
-		for _, candidate := range item.Definition.Models {
+		for _, candidate := range item.Definition.RuntimeModels() {
 			if candidate.Kind == core.KindText && item.Definition.ProviderID()+"-"+candidate.Protocol == provider && candidate.ID == model {
 				return item.Definition.RouteID(candidate), model, true
 			}

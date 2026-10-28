@@ -39,6 +39,10 @@ func TestDocumentServerRegistersDocumentTools(t *testing.T) {
 		"ask_user_selection",
 		"ask_user_form",
 		"await_user_selection",
+		"run_automation",
+		"get_automation_run",
+		"retry_automation_run",
+		"check_document",
 	)
 }
 
@@ -446,4 +450,20 @@ func (testDeps) CreateGenerationMessage(context.Context, string, mediamcp.Genera
 
 func (testDeps) CreateGenerationBatch(context.Context, string, mediamcp.GenerationBatchInput) (mediamcp.GenerationBatchOutput, error) {
 	return mediamcp.GenerationBatchOutput{}, nil
+}
+
+func (testDeps) RunAutomation(context.Context, string, mediamcp.RunAutomationInput) (mediamcp.AutomationRunOutput, error) {
+	return mediamcp.AutomationRunOutput{}, nil
+}
+
+func (testDeps) GetAutomationRun(context.Context, string, mediamcp.AutomationRunInput) (mediamcp.AutomationRunOutput, error) {
+	return mediamcp.AutomationRunOutput{}, nil
+}
+
+func (testDeps) RetryAutomationRun(context.Context, string, mediamcp.AutomationRetryInput) (mediamcp.AutomationRunOutput, error) {
+	return mediamcp.AutomationRunOutput{}, nil
+}
+
+func (testDeps) CheckDocument(context.Context, string, mediamcp.CheckDocumentInput) (mediamcp.CheckDocumentOutput, error) {
+	return mediamcp.CheckDocumentOutput{OK: true}, nil
 }

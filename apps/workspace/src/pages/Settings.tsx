@@ -8,6 +8,7 @@ import {
 	jianyingDraftSettingsKey,
 	saveJianyingDraftSettings,
 } from "@/domains/settings/api/settings";
+import { GenerationLogsPanel } from "@/domains/settings/components/GenerationLogsPanel";
 import { ModelAccessPanel } from "@/domains/settings/components/model-access/ModelAccessPanel";
 import { CodexSkillsPanel } from "@/domains/settings/components/CodexSkillsPanel";
 import { ShortcutKeysPanel } from "@/domains/settings/components/ShortcutKeysPanel";
@@ -47,6 +48,7 @@ type SettingsTabValue =
 	| "appearance"
 	| "account"
 	| "browser"
+	| "generation-logs"
 	| "storage"
 	| "billing"
 	| "codex-skills"
@@ -64,6 +66,7 @@ const isSettingsTabValue = (value: string): value is SettingsTabValue =>
 	value === "appearance" ||
 	value === "account" ||
 	value === "browser" ||
+	value === "generation-logs" ||
 	value === "storage" ||
 	value === "billing" ||
 	value === "codex-skills" ||
@@ -109,6 +112,7 @@ export const Settings: React.FC = () => {
 	return (
 		<div className="h-full min-h-0 overflow-hidden bg-ide-editor text-ide-editor-foreground">
 			{visibleTab === "appearance" ? <BasicSettingsPanel /> : null}
+			{visibleTab === "generation-logs" ? <GenerationLogsPanel /> : null}
 			{visibleTab === "account" ? <AccountPanel /> : null}
 			{visibleTab === "browser" ? <BrowserSettingsPanel /> : null}
 

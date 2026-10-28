@@ -69,6 +69,18 @@ const activeProject: WorkspaceProject = {
 	updatedAt: "2026-06-18T16:05:00Z",
 };
 
+const coverAsset = {
+	createdAt: "2026-06-18T16:00:00Z",
+	filename: "cover.png",
+	id: "asset-cover",
+	kind: "image" as const,
+	mimeType: "image/png",
+	relativePath: "assets/asset-cover/cover.png",
+	sizeBytes: 2048,
+	updatedAt: "2026-06-18T16:00:00Z",
+	url: "/api/v1/projects/project-111/media-assets/asset-cover/content",
+};
+
 describe("Projects", () => {
 	let isProjectDeleted = false;
 	let activeProjectStatus: WorkspaceProject["status"] = "active";
@@ -379,6 +391,81 @@ describe("Projects", () => {
 			}),
 		);
 		expect(openDesktopProjectWindow).not.toHaveBeenCalled();
+	});
+
+	it("sets a project cover through the shared asset picker", async () => {
+		vi.mocked(httpClient.get).mockImplementation(async (url, config) => {
+			if (String(url).includes("/asset-catalog/assets")) {
+				return apiResponse({ items: [coverAsset], nextCursor: undefined });
+			}
+			const status = config?.params?.status ?? "active";
+			return apiResponse({
+				databasePath: "",
+				projects: projectsForStatus(
+					status,
+					activeProjectStatus,
+					isProjectDeleted,
+					activeProjectName,
+				),
+				workspaceDir: "",
+			});
+		});
+		vi.mocked(httpClient.patch).mockImplementation(async (url, payload) => {
+			if (String(url).endsWith("/config")) {
+				return apiResponse({ changed: true, config: payload });
+			}
+			return apiResponse(projectWithStatus(activeProjectStatus, activeProjectName));
+		});
+
+		renderManagement();
+		fireEvent.pointerDown(await screen.findByRole("button", { name: "项目操作：短剧项目" }), {
+			button: 0,
+			ctrlKey: false,
+			pointerType: "mouse",
+		});
+		fireEvent.click(await screen.findByRole("menuitem", { name: "设置项目封面" }));
+
+		const dialog = await screen.findByRole("dialog", { name: "从素材库中选择" });
+		fireEvent.click(await within(dialog).findByRole("checkbox"));
+		fireEvent.click(within(dialog).getByRole("button", { name: "设为项目封面" }));
+
+		await waitFor(() =>
+			expect(httpClient.patch).toHaveBeenCalledWith("/projects/project-111/config", {
+				cover: {
+					assetId: coverAsset.id,
+					relativePath: coverAsset.relativePath,
+					url: coverAsset.url,
+				},
+			}),
+		);
+	});
+
+	it("renders a stored cover and offers to remove it", async () => {
+		const coveredProject: WorkspaceProject = {
+			...activeProject,
+			cover: { assetId: "asset-cover", url: "/api/v1/projects/project-111/cover.png" },
+		};
+		vi.mocked(httpClient.get).mockImplementation(async (_url, config) => {
+			const status = config?.params?.status ?? "active";
+			return apiResponse({
+				databasePath: "",
+				projects: status === "active" ? [coveredProject] : [],
+				workspaceDir: "",
+			});
+		});
+
+		renderManagement();
+		const card = await screen.findByRole("button", { name: "短剧项目" });
+		const image = card.querySelector("img");
+		expect(image).not.toBeNull();
+		expect(image?.getAttribute("src")).toContain("cover.png");
+
+		fireEvent.pointerDown(screen.getByRole("button", { name: "项目操作：短剧项目" }), {
+			button: 0,
+			ctrlKey: false,
+			pointerType: "mouse",
+		});
+		expect(await screen.findByRole("menuitem", { name: "移除项目封面" })).toBeInTheDocument();
 	});
 
 	it("refreshes the trash list after permanently deleting a project", async () => {

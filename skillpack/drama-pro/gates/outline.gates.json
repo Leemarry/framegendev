@@ -1,0 +1,90 @@
+{
+  "target": "outline",
+  "version": 1,
+  "params": {
+    "leadMax": 5,
+    "supportMax": 10,
+    "functionalMax": 10,
+    "propMax": 8,
+    "maxBeatGap": 3
+  },
+  "gates": [
+    {
+      "id": "lead-cap",
+      "label": "主角组 1–5 人",
+      "severity": "error",
+      "check": "tierCap",
+      "params": { "tier": "lead", "min": 1, "max": 5 }
+    },
+    {
+      "id": "support-cap",
+      "label": "重要配角 ≤ 10 人",
+      "severity": "error",
+      "check": "tierCap",
+      "params": { "tier": "support", "min": 0, "max": 10 }
+    },
+    {
+      "id": "functional-cap",
+      "label": "功能性角色 ≤ 10 人",
+      "severity": "error",
+      "check": "tierCap",
+      "params": { "tier": "functional", "min": 0, "max": 10 }
+    },
+    {
+      "id": "scene-cap",
+      "label": "主场景不超上限（4 + ⌈集数/10⌉，夹 5–15）",
+      "severity": "error",
+      "check": "sceneCap"
+    },
+    {
+      "id": "prop-cap",
+      "label": "叙事道具 ≤ 8 件",
+      "severity": "error",
+      "check": "propCap",
+      "params": { "max": 8 }
+    },
+    {
+      "id": "beat-gap",
+      "label": "爽点间隔 ≤ 3 集，无真空区",
+      "severity": "error",
+      "check": "beatGap",
+      "params": { "max": 3 }
+    },
+    {
+      "id": "ep1-hook",
+      "label": "第 1 集有钩子",
+      "severity": "error",
+      "check": "ep1Hook"
+    },
+    {
+      "id": "major-early",
+      "label": "大爆点不在最后一集才首次出现",
+      "severity": "error",
+      "check": "majorEarly"
+    },
+    {
+      "id": "ep-fields",
+      "label": "每集梗概三栏齐全（含钩子、悬念）",
+      "severity": "error",
+      "check": "epFields"
+    },
+    {
+      "id": "crowd-plan",
+      "label": "三人以上同框已标注拆解方案",
+      "severity": "error",
+      "check": "crowdPlan"
+    },
+    {
+      "id": "refs",
+      "label": "引用完整：无失业角色、无空转场景、无零集道具",
+      "severity": "error",
+      "check": "outlineRefs"
+    },
+    {
+      "id": "no-dialogue",
+      "label": "梗概是叙述体，无引号对白",
+      "severity": "error",
+      "check": "noDialogueInSynopsis"
+    }
+  ]
+}

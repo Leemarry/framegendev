@@ -44,7 +44,12 @@ export interface ModelRoute {
 	docUrl: string;
 	async: boolean;
 	supportsReferenceUrls: boolean;
+	referenceCapability?: "supported" | "unsupported" | "unknown";
+	referenceKinds?: Kind[];
 	maxReferenceUrls?: number;
+	maxReferenceImages?: number;
+	maxReferenceVideos?: number;
+	maxReferenceAudios?: number;
 	status: RouteStatus;
 	statusReason?: string;
 	params: ParamSpec[];
@@ -81,7 +86,9 @@ export interface ParamSpec {
 	required?: boolean;
 	min?: number;
 	max?: number;
+	step?: number;
 	help?: string;
+	allowCustom?: boolean;
 }
 
 export interface RouteParamGroup {
@@ -179,11 +186,21 @@ export interface GenerationMessageRequest {
 	promptSupplements?: GenerationPromptSupplementRequest[];
 	assetTitle?: string;
 	referenceUrls: string[];
+	referenceMedia?: GenerationReferenceMedia[];
 	referenceAssetIds: string[];
 	referenceBindings?: GenerationReferenceBinding[];
 	params: Record<string, unknown>;
 	promptOptimization?: GenerationPromptOptimizationRequest;
 	sourceRefs?: ContentSourceRef[];
+}
+
+export interface GenerationReferenceMedia {
+	kind: "image" | "video" | "audio";
+	role?: "reference" | "firstFrame" | "lastFrame";
+	referenceName?: string;
+	url?: string;
+	base64?: string;
+	mimeType?: string;
 }
 
 export interface ContentSourceRef {
@@ -246,6 +263,7 @@ export interface GenerationReferenceBinding {
 	blockId?: string;
 	assetId?: string;
 	url?: string;
+	referenceName?: string;
 }
 
 export interface GenerationPromptOptimizationRequest {
@@ -275,6 +293,7 @@ export interface GenerationDocumentContext {
 	projectId?: string;
 	documentId?: string;
 	sectionId?: string;
+	documentVersion?: number;
 }
 
 export interface GenerationVoicePreviewRequest {
@@ -293,7 +312,6 @@ export interface GenerationVoicePreviewAsset {
 	url: string;
 	mimeType: string;
 }
-	documentVersion?: number;
 
 export interface ImportGenerationMediaAssetsRequest {
 	kind?: Kind;
@@ -392,6 +410,10 @@ export interface GenerationAsset {
 	downloadPath?: string;
 	slotIndex?: number;
 	selected?: boolean;
+	/** Name from an @mention that this input reference was bound to. */
+	referenceName?: string;
+	/** Canonical input role, retained when rendering a persisted request. */
+	referenceRole?: "reference" | "firstFrame" | "lastFrame";
 }
 
 export interface GenerationUsage {
@@ -424,6 +446,7 @@ export interface GenerationTaskRecord {
 	sourceRefs?: ContentSourceRef[];
 	assetTitle?: string;
 	referenceUrls: string[];
+	referenceMedia?: GenerationReferenceMedia[];
 	referenceAssetIds: string[];
 	params: Record<string, unknown>;
 	status: string;

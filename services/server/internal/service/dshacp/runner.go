@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"strings"
+	"sync"
 
 	acp "github.com/coder/acp-go-sdk"
 )
@@ -57,6 +58,10 @@ type CLIRunner struct {
 	Profile string
 	Home    string
 	Stderr  io.Writer
+
+	dumpOnce sync.Once
+	dump     string
+	dumpErr  error
 }
 
 // Run executes one headless turn, retrying once without a session id when the
@@ -128,7 +133,7 @@ func (runner *CLIRunner) runOnce(ctx context.Context, request RunRequest, handle
 
 	cmd := newDSHCommand(ctx, command, args)
 	cmd.Dir = cwd
-	cmd.Env = runner.environ()
+	cmd.Env = append(runner.environ(), runner.credentialEnv(ctx)...)
 	cmd.Stdin = strings.NewReader(request.Task)
 
 	stdout, err := cmd.StdoutPipe()

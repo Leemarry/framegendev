@@ -188,6 +188,26 @@ describe("AgentPanel", () => {
 		expect(popover).toHaveTextContent("运行中");
 	});
 
+	it.each([
+		["session-1", "牛魔王角色设定"],
+		["session-2", "分镜脚本"],
+	])("enters the %s session when its running row is clicked", (sessionId, title) => {
+		swrMocks.sessions = [
+			{ sessionId: "session-1", title: "牛魔王角色设定", running: true },
+			{ sessionId: "session-2", title: "分镜脚本", running: true },
+		];
+		renderAgentPanel();
+
+		fireEvent.click(screen.getByRole("button", { name: "查看 2 个执行中的会话" }));
+		fireEvent.click(screen.getByRole("button", { name: `进入会话：${title}` }));
+
+		expect(screen.getByTestId("location").getAttribute("data-path")).toContain(
+			`agentSessionId=${sessionId}`,
+		);
+		// 点完就收起来，别让浮层盖住刚切过去的会话。
+		expect(document.getElementById("agent-running-sessions")).toBeNull();
+	});
+
 	it("hides the task count when all sessions have finished", () => {
 		renderAgentPanel();
 		expect(screen.queryByRole("status")).toBeNull();

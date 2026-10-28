@@ -744,6 +744,24 @@ describe("HistoryGenerationList", () => {
 		);
 	});
 
+	it("shows upstream video failure reasons without hovering", () => {
+		const reason = "参考图未通过该渠道的内容审核（该渠道标记了 1 张：content[3]）";
+		render(
+			<HistoryGenerationList
+				activeEntryId="entry-failed-video"
+				deletingEntryIds={[]}
+				entries={[{ ...failedVideoEntry(), error: reason }]}
+				kind="video"
+				selectedAssetKeys={[]}
+				variant="list"
+				onDeleteEntry={vi.fn()}
+				onSelectEntry={vi.fn()}
+			/>,
+		);
+
+		expect(within(screen.getByRole("img", { name: /生成失败/ })).getByText(reason)).toBeTruthy();
+	});
+
 	it("extracts raw provider details for failed image placeholders", async () => {
 		const entry = {
 			...failedImageEntry(),

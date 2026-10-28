@@ -34,15 +34,18 @@ func clientFor(client *http.Client) *http.Client {
 	if client == nil {
 		client = &http.Client{Timeout: 180 * time.Second}
 	}
-	copy := *client
+	configuredClient := *client
 	// Never forward credentials to an API redirect target.
-	copy.CheckRedirect = func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }
-	return &copy
+	configuredClient.CheckRedirect = func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }
+	return &configuredClient
 }
 
 // Request performs one authenticated request without retries or credential-bearing redirects.
-func Request(ctx context.Context, client *http.Client, baseURL, path, protocol, key, contentType string, body io.Reader) (*http.Response, error) {
+func Request(ctx context.Context, client *http.Client, baseURL, path, protocol, key, contentType string, body io.Reader, auth ...*AuthConfig) (*http.Response, error) {
 	if err := ValidateURL(baseURL); err != nil {
+		return nil, err
+	}
+	if err := validateEndpoint(path); err != nil {
 		return nil, err
 	}
 	method := http.MethodPost
@@ -54,12 +57,27 @@ func Request(ctx context.Context, client *http.Client, baseURL, path, protocol, 
 		return nil, fmt.Errorf("请求地址无效")
 	}
 	if protocol == Anthropic {
-		req.Header.Set("x-api-key", key)
 		req.Header.Set("anthropic-version", "2023-06-01")
-	} else if key != "" {
-		// A local instance authenticates nothing; sending "Bearer " would be a
-		// fabricated credential.
-		req.Header.Set("Authorization", "Bearer "+key)
+	}
+	var configuration *AuthConfig
+	if len(auth) > 0 {
+		configuration = auth[0]
+	}
+	if configuration != nil && configuration.Type == "none" {
+		key = ""
+	}
+	if key != "" {
+		switch {
+		case configuration != nil && configuration.Type == "header":
+			if !headerName.MatchString(configuration.Header) || strings.ContainsAny(configuration.Prefix, "\r\n") {
+				return nil, fmt.Errorf("认证请求头无效")
+			}
+			req.Header.Set(configuration.Header, configuration.Prefix+key)
+		case protocol == Anthropic && (configuration == nil || configuration.Type == ""):
+			req.Header.Set("x-api-key", key)
+		default:
+			req.Header.Set("Authorization", "Bearer "+key)
+		}
 	}
 	if contentType != "" {
 		req.Header.Set("Content-Type", contentType)
@@ -172,29 +190,15 @@ func (p *TextProvider) payload(request multimodal.GenerateRequest, stream bool) 
 				parts = append(parts, map[string]any{"type": typ, "text": part.Text})
 				continue
 			}
-			if part.Modality != multimodal.ModalityImage || !p.Model.Vision {
-				return nil, "", fmt.Errorf("模型未声明该附件能力")
-			}
 			uri := part.URI
 			if len(part.Data) > 0 {
 				uri = "data:" + part.MIMEType + ";base64," + base64.StdEncoding.EncodeToString(part.Data)
 			}
-			switch p.Model.Protocol {
-			case Chat:
-				parts = append(parts, map[string]any{"type": "image_url", "image_url": map[string]string{"url": uri}})
-			case Responses:
-				parts = append(parts, map[string]any{"type": "input_image", "image_url": uri})
-			case Anthropic:
-				source := map[string]any{"type": "url", "url": uri}
-				if strings.HasPrefix(uri, "data:") {
-					metadata, data, ok := strings.Cut(uri[5:], ",")
-					if !ok || !strings.HasSuffix(metadata, ";base64") {
-						return nil, "", fmt.Errorf("无效的图片 data URL")
-					}
-					source = map[string]any{"type": "base64", "media_type": strings.TrimSuffix(metadata, ";base64"), "data": data}
-				}
-				parts = append(parts, map[string]any{"type": "image", "source": source})
+			media, err := p.mediaPart(part, uri)
+			if err != nil {
+				return nil, "", err
 			}
+			parts = append(parts, media)
 		}
 		if role == "tool" {
 			switch p.Model.Protocol {
@@ -282,11 +286,22 @@ func (p *TextProvider) payload(request multimodal.GenerateRequest, stream bool) 
 			}
 		}
 	}
-	return payload, path, nil
+	promptKey := "messages"
+	if p.Model.Protocol == Responses {
+		promptKey = "input"
+	}
+	mapped, err := mapRequestFields(payload, p.Model.wire(), promptKey)
+	if err != nil {
+		return nil, "", err
+	}
+	return mapped, fieldOr(p.Model.SubmitPath, path), nil
 }
 
 // Generate returns a normalized response for any supported text protocol.
 func (p *TextProvider) Generate(ctx context.Context, request multimodal.GenerateRequest) (multimodal.GenerateResponse, error) {
+	clone := *p
+	clone.Model = p.Definition.NormalizeModel(p.Model)
+	p = &clone
 	payload, path, err := p.payload(request, false)
 	if err != nil {
 		return multimodal.GenerateResponse{}, err
@@ -295,7 +310,7 @@ func (p *TextProvider) Generate(ctx context.Context, request multimodal.Generate
 	if err != nil {
 		return multimodal.GenerateResponse{}, err
 	}
-	resp, err := Request(ctx, p.Client, p.Definition.BaseURL, path, p.Model.Protocol, p.APIKey, "application/json", bytes.NewReader(raw))
+	resp, err := Request(ctx, p.Client, p.Definition.BaseURL, path, p.Model.Protocol, p.APIKey, "application/json", bytes.NewReader(raw), p.Definition.Auth)
 	if err != nil {
 		return multimodal.GenerateResponse{}, err
 	}
@@ -306,6 +321,11 @@ func (p *TextProvider) Generate(ctx context.Context, request multimodal.Generate
 	}
 	if result["error"] != nil {
 		return multimodal.GenerateResponse{}, fmt.Errorf("供应商错误: %s", SafeError(fmt.Sprint(result["error"]), p.APIKey))
+	}
+	for _, path := range p.Model.wire().ResultPaths {
+		if text := digPath(result, path); text != "" {
+			return multimodal.GenerateResponse{Messages: []multimodal.Message{{Role: multimodal.RoleAssistant, Parts: []multimodal.Part{{Modality: multimodal.ModalityText, Text: text}}}}, Usage: decodeUsage(object(result["usage"]))}, nil
+		}
 	}
 	message := multimodal.Message{Role: multimodal.RoleAssistant}
 	usage := decodeUsage(object(result["usage"]))

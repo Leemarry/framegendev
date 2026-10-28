@@ -86,7 +86,7 @@ import {
 	buildAssetLibraryItems,
 	filterAssetLibraryItems,
 } from "@/domains/workspace/lib/asset-library";
-import { downloadLocalFileWithDirectoryPicker } from "@/domains/workspace/lib/downloads";
+import { saveDownloadedFile } from "@/domains/workspace/lib/downloads";
 import { revealNativePath } from "@/shared/desktop/actions";
 import { isElectronRuntime } from "@/shared/desktop/runtime";
 import { getWorkspaceDocuments, workspaceDocumentsKey } from "@/domains/workspace/api/workspace";
@@ -295,7 +295,10 @@ export const AssetLibraryWorkspace: React.FC<{
 		isPage ? "createdDesc" : "updatedDesc",
 	);
 	const kindFilter = filters.kind;
+	const hideText = filters.hideText;
 	const setKindFilter = (value: AssetLibraryKindFilter) => patchFilters({ kind: value });
+	const setHideText = (value: boolean) =>
+		patchFilters({ hideText: value, ...(value && kindFilter === "text" ? { kind: "all" } : {}) });
 	const query = filters.q;
 	const setQuery = (value: string) => patchFilters({ q: value });
 	const tagFilter = filters.tag;
@@ -488,6 +491,10 @@ export const AssetLibraryWorkspace: React.FC<{
 				: items,
 		[browseScope, folderControls, folderId, items, selectedProjectId, visibleFolderIds],
 	);
+	const hiddenTextCount = useMemo(
+		() => (hideText ? folderItems.filter((item) => item.kind === "text").length : 0),
+		[folderItems, hideText],
+	);
 	const folderPath = libraryFolderPath(folderControls?.folders ?? [], folderId);
 	const childFolders = (folderControls?.folders ?? []).filter(
 		(folder) =>
@@ -501,6 +508,7 @@ export const AssetLibraryWorkspace: React.FC<{
 	const filteredItems = useMemo(
 		() =>
 			filterAssetLibraryItems(folderItems, {
+				hideText,
 				kind: kindFilter,
 				query,
 				provenance: provenanceFilter,
@@ -514,6 +522,7 @@ export const AssetLibraryWorkspace: React.FC<{
 			}),
 		[
 			folderItems,
+			hideText,
 			kindFilter,
 			projectMode,
 			query,
@@ -600,6 +609,7 @@ export const AssetLibraryWorkspace: React.FC<{
 		patchFiltersRef.current({
 			browseScope: "directory",
 			favorite: "all",
+			hideText: true,
 			includeSubfolders: false,
 			provenance: "all",
 			rating: "all",
@@ -784,18 +794,21 @@ export const AssetLibraryWorkspace: React.FC<{
 		if (busyKey) return;
 		setBusyKey(item.key);
 		try {
-			const saved = await downloadLocalFileWithDirectoryPicker({
+			const saved = await saveDownloadedFile({
 				fallback: item.title,
 				kind: item.kind,
 				mimeType: item.mimeType,
 				sourcePath: item.downloadPath,
+				sourceURL: assetLibraryItemSource(item),
 				title: item.title,
 			});
 			if (!saved) return;
-			toast.success("文件已下载", { description: saved.path });
+			toast.success(saved.path ? "文件已下载" : "已开始下载", {
+				description: saved.path ?? saved.filename,
+			});
 		} catch (err) {
 			toast.error("下载失败", {
-				description: errorMessage(err, "文件复制到下载位置失败。"),
+				description: errorMessage(err, "文件下载失败。"),
 			});
 		} finally {
 			setBusyKey("");
@@ -1292,6 +1305,7 @@ export const AssetLibraryWorkspace: React.FC<{
 		ratingFilter !== "all" ||
 		favoriteFilter !== "all",
 	);
+	const onlyHiddenText = hideText && !hasActiveAssetFilter && hiddenTextCount > 0;
 	// The official empty state offers one action that drops every active filter.
 	const clearAssetFilters = () =>
 		patchFilters({
@@ -1500,6 +1514,18 @@ export const AssetLibraryWorkspace: React.FC<{
 									包含子文件夹
 								</label>
 							) : null}
+							<label
+								className="flex items-center gap-2 text-xs text-muted-foreground"
+								title="隐藏 TXT、Markdown、JSON 等文本素材"
+							>
+								<input
+									type="checkbox"
+									className="accent-primary"
+									checked={hideText}
+									onChange={(event) => setHideText(event.target.checked)}
+								/>
+								隐藏文本
+							</label>
 							<AssetLibrarySelect
 								label="类型"
 								value={kindFilter}
@@ -1768,10 +1794,20 @@ export const AssetLibraryWorkspace: React.FC<{
 						isPage ? (
 							<div className="asset-library-page-empty">
 								<File className="size-10 text-muted-foreground" />
-								<h2>{hasActiveAssetFilter ? "暂无匹配素材" : "这里还没有素材"}</h2>
+								<h2>
+									{hasActiveAssetFilter
+										? "暂无匹配素材"
+										: onlyHiddenText
+											? "文本素材已隐藏"
+											: "这里还没有素材"}
+								</h2>
 								{hasActiveAssetFilter ? (
 									<Button type="button" variant="outline" onClick={clearAssetFilters}>
 										清除筛选
+									</Button>
+								) : onlyHiddenText ? (
+									<Button type="button" variant="outline" onClick={() => setHideText(false)}>
+										显示文本
 									</Button>
 								) : (
 									<p>导入文件，或把文件放入素材目录后刷新。</p>
@@ -1955,7 +1991,7 @@ export const AssetLibraryWorkspace: React.FC<{
 						? "正在加载素材"
 						: error
 							? "素材加载失败"
-							: `已加载 ${childFolders.length} 个文件夹，${filteredItems.length} 个文件${query ? `（共 ${folderItems.length} 个素材）` : ""}`}
+							: `已加载 ${childFolders.length} 个文件夹，${filteredItems.length} 个文件${hiddenTextCount > 0 ? `（已隐藏 ${hiddenTextCount} 个文本）` : ""}${query ? `（共 ${folderItems.length} 个素材）` : ""}`}
 				</footer>
 			) : null}
 			{useForCreationAssets ? (

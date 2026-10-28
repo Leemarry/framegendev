@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -62,6 +63,9 @@ func (executor *HTTPExecutor) client() *http.Client {
 
 // ExtractEntities writes one catalog document per category holding the target
 // entities, with explicit section anchors so the ids cannot drift later.
+//
+// Each document is written on its own (PATCH then POST on 404) instead of
+// replacing the whole workspace: a run must never drop documents it does not own.
 func (executor *HTTPExecutor) ExtractEntities(ctx context.Context, target Target) ([]Entity, error) {
 	byCategory := map[string][]Entity{}
 	categories := make([]string, 0, len(target.Entities))
@@ -72,18 +76,17 @@ func (executor *HTTPExecutor) ExtractEntities(ctx context.Context, target Target
 		byCategory[entity.Category] = append(byCategory[entity.Category], entity)
 	}
 
-	state := workspaceStateRequest{Documents: make([]workspaceDocument, 0, len(categories)), OperationLog: []any{}}
 	for _, category := range categories {
 		title := categoryDocumentTitle(category)
-		state.Documents = append(state.Documents, workspaceDocument{
+		document := workspaceDocument{
 			Category: category,
 			Content:  catalogMarkdown(title, byCategory[category]),
 			ID:       target.Catalog[category],
 			Title:    title,
-		})
-	}
-	if err := executor.putJSON(ctx, workspaceStatePath(target.ProjectID), state, nil); err != nil {
-		return nil, fmt.Errorf("writing catalog documents: %w", err)
+		}
+		if err := executor.upsertDocument(ctx, target.ProjectID, document); err != nil {
+			return nil, fmt.Errorf("writing catalog document %q: %w", title, err)
+		}
 	}
 	return target.Entities, nil
 }
@@ -102,7 +105,22 @@ func (executor *HTTPExecutor) GenerateImages(ctx context.Context, target Target,
 		if !ok {
 			return nil, fmt.Errorf("entity %q has no parsed resource (missing anchor or empty body)", entity.Title)
 		}
-		items = append(items, executor.batchItem("image", target.ProjectID, resource))
+		item := executor.batchItem("image", target.ProjectID, resource)
+		for _, id := range entity.ReferenceSectionIDs {
+			var dependency Entity
+			for _, candidate := range target.Entities {
+				if candidate.SectionID == id {
+					dependency = candidate
+					break
+				}
+			}
+			ref, exists := resources[resourceKey(dependency.DocumentID, id)]
+			if !exists {
+				return nil, fmt.Errorf("reference resource missing: %s", id)
+			}
+			item.Request["prompt"] = fmt.Sprint(item.Request["prompt"]) + fmt.Sprintf("\n身份参考：@[%s](mention://%s/%s)", ref.Title, ref.DocumentID, ref.SectionID)
+		}
+		items = append(items, item)
 	}
 	return executor.submitAndAwait(ctx, "image", target.ProjectID, items)
 }
@@ -119,16 +137,13 @@ func (executor *HTTPExecutor) BuildStoryboard(ctx context.Context, target Target
 	}
 	documentID := target.Shots[0].DocumentID
 	title := "分镜"
-	state := workspaceStateRequest{
-		Documents: []workspaceDocument{{
-			Category: "storyboard",
-			Content:  storyboardMarkdown(title, target.Shots, mentions),
-			ID:       documentID,
-			Title:    title,
-		}},
-		OperationLog: []any{},
+	document := workspaceDocument{
+		Category: "storyboard",
+		Content:  storyboardMarkdown(title, target.Shots, mentions),
+		ID:       documentID,
+		Title:    title,
 	}
-	if err := executor.putJSON(ctx, workspaceStatePath(target.ProjectID), state, nil); err != nil {
+	if err := executor.upsertDocument(ctx, target.ProjectID, document); err != nil {
 		return nil, fmt.Errorf("writing storyboard document: %w", err)
 	}
 	return target.Shots, nil
@@ -168,20 +183,24 @@ func (executor *HTTPExecutor) submitAndAwait(ctx context.Context, kind, projectI
 		Kind:      kind,
 		ProjectID: projectID,
 	}, &response); err != nil {
-		return produced, fmt.Errorf("submitting %s batch: %w", kind, err)
+		var status *httpStatusError
+		if errors.As(err, &status) && status.Status >= 400 && status.Status < 500 {
+			return produced, fmt.Errorf("submitting %s batch: %w", kind, err)
+		}
+		return produced, fmt.Errorf("%w: submitting %s batch: %v", ErrSubmissionUncertain, kind, err)
 	}
 	if strings.TrimSpace(response.ID) == "" {
-		return produced, nil
+		return produced, fmt.Errorf("%w: server returned no batch id", ErrSubmissionUncertain)
 	}
 	tasks, err := executor.awaitBatch(ctx, response.ID)
-	if err != nil {
-		return produced, err
-	}
 	for _, task := range tasks {
 		assets := taskMediaAssets(task)
 		if len(assets) > 0 {
 			produced[task.SectionID] = assets
 		}
+	}
+	if err != nil {
+		return produced, fmt.Errorf("%w: batch %s: %v", ErrSubmissionUncertain, response.ID, err)
 	}
 	return produced, nil
 }
@@ -202,7 +221,7 @@ func (executor *HTTPExecutor) awaitBatch(ctx context.Context, batchID string) ([
 			return payload.Tasks, nil
 		}
 		if time.Now().After(deadline) {
-			return nil, fmt.Errorf("batch %s did not finish within %s", batchID, executor.PollTimeout)
+			return payload.Tasks, fmt.Errorf("batch %s did not finish within %s", batchID, executor.PollTimeout)
 		}
 		select {
 		case <-ctx.Done():
@@ -283,8 +302,32 @@ func (executor *HTTPExecutor) documentResources(ctx context.Context, projectID s
 	return resources, nil
 }
 
-func workspaceStatePath(projectID string) string {
-	return fmt.Sprintf("/api/v1/projects/%s/workspace/state", url.PathEscape(projectID))
+func workspaceDocumentsPath(projectID string) string {
+	return fmt.Sprintf("/api/v1/projects/%s/workspace/documents", url.PathEscape(projectID))
+}
+
+// upsertDocument writes exactly one document, leaving every other document alone.
+//
+// PATCH updates in place when the document exists; a 404 falls back to POST so a
+// first run on an empty project still works. This replaces the previous
+// whole-workspace PUT, which silently deleted any document missing from the body.
+func (executor *HTTPExecutor) upsertDocument(ctx context.Context, projectID string, document workspaceDocument) error {
+	if strings.TrimSpace(document.ID) == "" {
+		if err := executor.postJSON(ctx, workspaceDocumentsPath(projectID), document, nil); err != nil {
+			return err
+		}
+		return nil
+	}
+	patchPath := fmt.Sprintf("%s/%s", workspaceDocumentsPath(projectID), url.PathEscape(document.ID))
+	err := executor.sendJSON(ctx, http.MethodPatch, patchPath, document, nil)
+	if err == nil {
+		return nil
+	}
+	var statusError *httpStatusError
+	if !errors.As(err, &statusError) || statusError.Status != http.StatusNotFound {
+		return err
+	}
+	return executor.postJSON(ctx, workspaceDocumentsPath(projectID), document, nil)
 }
 
 func (executor *HTTPExecutor) getJSON(ctx context.Context, path string, out any) error {
@@ -297,10 +340,6 @@ func (executor *HTTPExecutor) getJSON(ctx context.Context, path string, out any)
 
 func (executor *HTTPExecutor) postJSON(ctx context.Context, path string, body any, out any) error {
 	return executor.sendJSON(ctx, http.MethodPost, path, body, out)
-}
-
-func (executor *HTTPExecutor) putJSON(ctx context.Context, path string, body any, out any) error {
-	return executor.sendJSON(ctx, http.MethodPut, path, body, out)
 }
 
 func (executor *HTTPExecutor) sendJSON(ctx context.Context, method, path string, body any, out any) error {
@@ -316,6 +355,20 @@ func (executor *HTTPExecutor) sendJSON(ctx context.Context, method, path string,
 	return executor.do(request, out)
 }
 
+// httpStatusError carries the response status so callers can branch on 404
+// without parsing error strings.
+type httpStatusError struct {
+	Method string
+	Path   string
+	Status int
+	Body   string
+}
+
+// Error keeps the original message format so existing logs stay readable.
+func (err *httpStatusError) Error() string {
+	return fmt.Sprintf("%s %s: HTTP %d %s", err.Method, err.Path, err.Status, strings.TrimSpace(err.Body))
+}
+
 func (executor *HTTPExecutor) do(request *http.Request, out any) error {
 	response, err := executor.client().Do(request)
 	if err != nil {
@@ -327,17 +380,31 @@ func (executor *HTTPExecutor) do(request *http.Request, out any) error {
 		return err
 	}
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		return fmt.Errorf("%s %s: HTTP %d %s", request.Method, request.URL.Path, response.StatusCode, strings.TrimSpace(string(body)))
+		return &httpStatusError{
+			Method: request.Method,
+			Path:   request.URL.Path,
+			Status: response.StatusCode,
+			Body:   string(body),
+		}
 	}
 	if out == nil || len(bytes.TrimSpace(body)) == 0 {
 		return nil
 	}
+	var envelope struct {
+		Success *bool           `json:"success"`
+		Data    json.RawMessage `json:"data"`
+		Message string          `json:"message"`
+	}
+	if err := json.Unmarshal(body, &envelope); err != nil {
+		return err
+	}
+	if envelope.Success != nil {
+		if !*envelope.Success {
+			return fmt.Errorf("API error: %s", envelope.Message)
+		}
+		return json.Unmarshal(envelope.Data, out)
+	}
 	return json.Unmarshal(body, out)
-}
-
-type workspaceStateRequest struct {
-	Documents    []workspaceDocument `json:"documents"`
-	OperationLog []any               `json:"operationLog"`
 }
 
 type workspaceDocument struct {

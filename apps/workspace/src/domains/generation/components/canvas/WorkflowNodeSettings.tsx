@@ -13,6 +13,7 @@ import {
 } from "../GenerationModelSelect";
 import { Button } from "@/shared/components/ui/button";
 import { Input } from "@/shared/components/ui/input";
+import { ParamSuggestionInput } from "../ParamSuggestionInput";
 
 type Config = NonNullable<WorkflowNode["data"]["config"]>;
 const selectClass = "h-9 w-full rounded-md border border-input bg-background px-2 text-foreground";
@@ -65,7 +66,13 @@ export function WorkflowNodeParamFields({
 						<label key={param.name} className="block space-y-1 text-xs text-muted-foreground">
 							{param.label}
 							{param.required ? " *" : ""}
-							{param.options?.length ? (
+							{param.type === "select" && param.allowCustom ? (
+								<ParamSuggestionInput
+									param={param}
+									value={value}
+									onChange={(next) => setParam(param.name, next)}
+								/>
+							) : param.options?.length ? (
 								<select
 									aria-label={param.label}
 									className={selectClass}

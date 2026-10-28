@@ -10,6 +10,7 @@ import {
 	previewGenerationVoice,
 } from "@/domains/generation/api/generation";
 import { GenerationChatPanel } from "@/domains/generation/components/GenerationChatPanel";
+import { generationHistoryAvailability } from "@/domains/generation/lib/generation-history-state";
 import {
 	GenerationSetupNotice,
 	ModeToggle,
@@ -45,11 +46,17 @@ import { Button } from "@/shared/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger } from "@/shared/components/ui/select";
 import { useGenerationWorkspace } from "@/domains/generation/hooks/useGenerationWorkspace";
 import { useGeneratedResultActions } from "@/domains/generation/components/generatedResultActions";
+import { VideoGenerationSettings } from "@/domains/generation/components/video-settings/VideoGenerationSettings";
+import {
+	hasVideoSettingContent,
+	isVideoSettingParam,
+} from "@/domains/generation/components/video-settings/video-param-state";
 import { resolveParamGroups } from "@/domains/generation/components/mediaGenerationHelpers";
 import {
 	generationAssetSource,
 	maxReferenceUrlsForRoute,
 } from "@/domains/generation/hooks/useGenerationWorkspace.helpers";
+import { referenceCapabilityOf } from "@/domains/generation/hooks/generationCatalog";
 import { useToast } from "@/hooks/useToast";
 import {
 	errorMessage,
@@ -203,9 +210,11 @@ export const GenerationWorkspace: React.FC<GenerationWorkspaceProps> = ({
 					group.id !== "count" &&
 					group.id !== "other" &&
 					group.params.length === 1 &&
-					group.params[0]?.type === "select",
+					group.params[0]?.type === "select" &&
+					// 视频的比例/清晰度/时长/音频由共享面板统一渲染，别再画第二份。
+					!(activeGenerationKind === "video" && isVideoSettingParam(group.params[0]?.name ?? "")),
 			),
-		[routeParamGroups],
+		[activeGenerationKind, routeParamGroups],
 	);
 	const renderedPrimaryParamNames = useMemo(() => {
 		const names = new Set(imageSpecControlledParamNames);
@@ -228,8 +237,31 @@ export const GenerationWorkspace: React.FC<GenerationWorkspaceProps> = ({
 					),
 				],
 				imageSpec,
-			),
-		[imageSpec, otherParamGroup, renderedPrimaryParamNames, routeParamGroups],
+			).filter((param) => !(activeGenerationKind === "video" && isVideoSettingParam(param.name))),
+		[activeGenerationKind, imageSpec, otherParamGroup, renderedPrimaryParamNames, routeParamGroups],
+	);
+	// 视频参数统一交给共享面板渲染，和画布、批量弹窗同一份组件。
+	const applyVideoParams = useMemo(
+		() => (patch: Record<string, unknown>) => {
+			for (const [name, value] of Object.entries(patch)) ws.updateParam(name, value);
+		},
+		[ws.updateParam],
+	);
+	const videoRouteParams = useMemo(
+		() => routeParamGroups.flatMap((group) => group.params),
+		[routeParamGroups],
+	);
+	const videoSettingsControl = useMemo(
+		() =>
+			activeGenerationKind === "video" && hasVideoSettingContent(videoRouteParams) ? (
+				<VideoGenerationSettings
+					params={videoRouteParams}
+					values={ws.selectedParams}
+					disabled={ws.isSubmitting}
+					onChange={applyVideoParams}
+				/>
+			) : null,
+		[activeGenerationKind, applyVideoParams, videoRouteParams, ws.isSubmitting, ws.selectedParams],
 	);
 	const generationCountMin = routeGenerationCountParam?.min ?? 1;
 	const generationCountMax = routeGenerationCountParam?.max ?? 4;
@@ -530,7 +562,20 @@ export const GenerationWorkspace: React.FC<GenerationWorkspaceProps> = ({
 					referencePreview={
 						canSelectReferenceAssets ? (
 							<ReferencePreviewStrip
-								disabled={!ws.hasConfiguredRoutesForKind || !ws.selectedRoute.supportsReferenceUrls}
+								disabled={
+									!ws.hasConfiguredRoutesForKind ||
+									referenceCapabilityOf(ws.selectedRoute) === "unsupported"
+								}
+								disabledMessage={
+									referenceCapabilityOf(ws.selectedRoute) === "unknown"
+										? "参考能力未验证；提交时会传入所选素材，上游可能拒绝。"
+										: undefined
+								}
+								notice={
+									referenceCapabilityOf(ws.selectedRoute) === "unknown"
+										? "参考能力未验证；会尝试一次并展示上游结果。"
+										: undefined
+								}
 								enableImagePreview
 								references={ws.selectedReferenceAssets}
 								simple
@@ -540,15 +585,16 @@ export const GenerationWorkspace: React.FC<GenerationWorkspaceProps> = ({
 					}
 					rightControls={
 						<>
-							{imageSpec ? (
+							{imageSpec && activeGenerationKind !== "video" ? (
 								<ImageGenerationSpecControl
-									label={activeGenerationKind === "video" ? "视频大小" : "图片大小"}
+									label="图片大小"
 									showSizePreview={activeGenerationKind === "image"}
 									spec={imageSpec}
 									onChange={ws.updateParam}
 								/>
 							) : null}
 							{primaryParamControls}
+							{videoSettingsControl}
 							{isTextGeneration || !routeGenerationCountParam ? null : (
 								<GenerationCountControl
 									max={generationCountMax}
@@ -586,14 +632,18 @@ export const GenerationWorkspace: React.FC<GenerationWorkspaceProps> = ({
 
 	const visibleGenerationEntries =
 		focusActiveEntry && ws.activeEntry ? [ws.activeEntry] : ws.generationEntries;
-	const readingHistory = ws.isLoadingHistory || ws.isRefreshingHistory;
-	const historyUnavailable = readingHistory || Boolean(ws.historyError);
+	const { isReading: readingHistory, isUnavailable: historyUnavailable } =
+		generationHistoryAvailability({
+			error: ws.historyError,
+			isLoading: ws.isLoadingHistory,
+			isValidating: ws.isRefreshingHistory,
+		});
 
 	return (
 		<div className="flex h-full min-h-0 flex-col overflow-hidden bg-ide-editor text-ide-editor-foreground">
 			<main className="flex min-h-0 min-w-0 flex-1 flex-col">
 				<div className="flex shrink-0 items-center justify-end gap-2 border-b border-border px-3 py-1">
-					{readingHistory ? (
+					{ws.isLoadingHistory ? (
 						<span role="status" className="flex items-center gap-2 text-xs text-muted-foreground">
 							<Loader2 className="size-3.5 animate-spin" />
 							正在加载生成历史

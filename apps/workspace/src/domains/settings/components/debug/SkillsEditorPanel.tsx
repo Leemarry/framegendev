@@ -32,6 +32,11 @@ import {
 } from "@/domains/settings/lib/skill-markdown";
 import { sanitizeSkillName } from "@/domains/settings/lib/skill-name";
 import { orderSkillsByPackTag } from "@/domains/settings/lib/skill-order";
+import {
+	collectSkillGroups,
+	filterSkillsByGroup,
+	skillGroupAll,
+} from "@/domains/settings/lib/skill-group";
 import { useToast } from "@/hooks/useToast";
 import { dialogContentMotion } from "@/shared/components/ui/dialog-motion";
 import { Textarea } from "@/shared/components/ui/textarea";
@@ -40,6 +45,7 @@ import { isPromptPackContentCacheKey } from "@/domains/settings/lib/prompt-pack-
 import { listPromptPacks, promptPacksKey } from "@/domains/settings/api/packs";
 import { PromptPackActions } from "./PromptPackActionsSlot";
 import { PromptPackMembershipBadge } from "./PromptPackMembershipBadge";
+import { SettingsFilterChip } from "./SettingsFilterChip";
 import { SettingsMarkdownEditor, SettingsMarkdownPreview } from "./SettingsMarkdownEditor";
 
 export const SkillsEditorPanel: React.FC<{ showActions?: boolean }> = ({ showActions = true }) => {
@@ -55,9 +61,15 @@ export const SkillsEditorPanel: React.FC<{ showActions?: boolean }> = ({ showAct
 		() => orderSkillsByPackTag(isPacksLoading ? [] : skills, packs),
 		[isPacksLoading, packs, skills],
 	);
+	const skillGroups = useMemo(() => collectSkillGroups(orderedSkills), [orderedSkills]);
+	const [activeGroup, setActiveGroup] = useState(skillGroupAll);
+	const groupedSkills = useMemo(
+		() => filterSkillsByGroup(orderedSkills, activeGroup),
+		[activeGroup, orderedSkills],
+	);
 	const selectableSkills = useMemo(
-		() => orderedSkills.filter((skill) => !skill.packId || !importedPackIDs.has(skill.packId)),
-		[importedPackIDs, orderedSkills],
+		() => groupedSkills.filter((skill) => !skill.packId || !importedPackIDs.has(skill.packId)),
+		[importedPackIDs, groupedSkills],
 	);
 	const editablePacks = useMemo(() => packs.filter((pack) => pack.source === "local"), [packs]);
 	const [selectedName, setSelectedName] = useState("");
@@ -392,52 +404,71 @@ export const SkillsEditorPanel: React.FC<{ showActions?: boolean }> = ({ showAct
 
 			<div className="flex h-full min-h-0 flex-col overflow-hidden px-5 py-5">
 				<div className="grid min-h-0 flex-1 grid-rows-[minmax(10rem,16rem)_minmax(0,1fr)] gap-3 md:grid-cols-[15rem_minmax(0,1fr)] md:grid-rows-1">
-					<nav
-						aria-label="Skill 列表"
-						className="min-h-0 overflow-y-auto rounded-md border border-border"
-					>
-						{isLoading || isPacksLoading ? (
-							<div className="flex items-center gap-2 p-3 text-xs text-muted-foreground">
-								<Loader2 className="size-4 animate-spin" />
-								<span>加载中</span>
-							</div>
-						) : orderedSkills.length === 0 ? (
-							<p className="p-3 text-xs text-muted-foreground">没有可用技能。</p>
-						) : (
-							<>
-								{orderedSkills.map((skill) => {
-									const title = skill.title || skill.name;
-									const imported = Boolean(skill.packId && importedPackIDs.has(skill.packId));
-									const selected = selectedMeta?.name === skill.name;
-									return (
-										<button
-											key={skill.name}
-											type="button"
-											aria-label={`查看 Skill ${title}`}
-											aria-current={selected ? "page" : undefined}
-											disabled={imported}
-											className={cn(
-												"flex w-full items-center gap-3 border-l-2 px-3 py-2 text-left disabled:cursor-not-allowed disabled:opacity-50",
-												selected
-													? "border-primary bg-ide-list-hover"
-													: "border-transparent enabled:hover:bg-ide-list-hover",
-											)}
-											onClick={() => setSelectedName(skill.name)}
-										>
-											<span className="min-w-0 flex-1 truncate text-xs font-medium text-foreground">
-												{title}
-											</span>
-											<PromptPackMembershipBadge
-												className="max-w-24 shrink-0"
-												packId={skill.packId}
-												packs={packs}
-											/>
-										</button>
-									);
-								})}
-							</>
-						)}
-					</nav>
+					<div className="flex min-h-0 min-w-0 flex-col gap-2">
+						<div aria-label="Skill 分组筛选" className="flex flex-wrap gap-1" role="group">
+							{[skillGroupAll, ...skillGroups].map((group) => (
+								<SettingsFilterChip
+									key={group}
+									active={activeGroup === group}
+									label={group === skillGroupAll ? "全部" : group}
+									onClick={() => setActiveGroup(group)}
+								/>
+							))}
+						</div>
+						<nav
+							aria-label="Skill 列表"
+							className="min-h-0 flex-1 overflow-y-auto rounded-md border border-border"
+						>
+							{isLoading || isPacksLoading ? (
+								<div className="flex items-center gap-2 p-3 text-xs text-muted-foreground">
+									<Loader2 className="size-4 animate-spin" />
+									<span>加载中</span>
+								</div>
+							) : groupedSkills.length === 0 ? (
+								<p className="p-3 text-xs text-muted-foreground">
+									{orderedSkills.length === 0 ? "没有可用技能。" : "该分组下没有技能。"}
+								</p>
+							) : (
+								<>
+									{groupedSkills.map((skill) => {
+										const title = skill.title || skill.name;
+										const imported = Boolean(skill.packId && importedPackIDs.has(skill.packId));
+										const selected = selectedMeta?.name === skill.name;
+										return (
+											<button
+												key={skill.name}
+												type="button"
+												aria-label={`查看 Skill ${title}`}
+												aria-current={selected ? "page" : undefined}
+												disabled={imported}
+												className={cn(
+													"flex w-full items-center gap-3 border-l-2 px-3 py-2 text-left disabled:cursor-not-allowed disabled:opacity-50",
+													selected
+														? "border-primary bg-ide-list-hover"
+														: "border-transparent enabled:hover:bg-ide-list-hover",
+												)}
+												onClick={() => setSelectedName(skill.name)}
+											>
+												<span className="min-w-0 flex-1">
+													<span className="block truncate text-xs font-medium text-foreground">
+														{title}
+													</span>
+													<span className="block truncate font-mono text-[11px] leading-4 text-muted-foreground">
+														{skill.name}
+													</span>
+												</span>
+												<PromptPackMembershipBadge
+													className="max-w-24 shrink-0"
+													packId={skill.packId}
+													packs={packs}
+												/>
+											</button>
+										);
+									})}
+								</>
+							)}
+						</nav>
+					</div>
 
 					<section
 						aria-label="Skill 详情"
@@ -461,6 +492,17 @@ export const SkillsEditorPanel: React.FC<{ showActions?: boolean }> = ({ showAct
 										packId={selectedEntry?.packId}
 										packs={packs}
 									/>
+								</div>
+								<div className={settingsFormRowClassName}>
+									<Label className="text-sm font-medium text-foreground">技能标识</Label>
+									<p className="py-2 font-mono text-xs leading-5 text-muted-foreground">
+										{selectedEntry?.name ?? ""}
+										<span className="font-sans">
+											{" "}
+											· {selectedEntry?.group?.trim() || "未分组"} · 文件{" "}
+											{selectedEntry?.name ?? ""}.md
+										</span>
+									</p>
 								</div>
 								<div className={settingsFormRowClassName}>
 									<Label className="text-sm font-medium text-foreground">Skill 描述</Label>

@@ -349,6 +349,23 @@ describe("asset-library", () => {
 		);
 	});
 
+	it("hides text assets on request while an explicit text kind still wins", () => {
+		const items = buildAssetLibraryItems({
+			mediaAssets: [
+				mediaAsset({ id: "cover", filename: "cover.png" }),
+				mediaAsset({ id: "notes", filename: "notes.txt", kind: "text", mimeType: "text/plain" }),
+			],
+		});
+
+		expect(filterAssetLibraryItems(items).map((item) => item.id)).toEqual(["cover", "notes"]);
+		expect(filterAssetLibraryItems(items, { hideText: true }).map((item) => item.id)).toEqual([
+			"cover",
+		]);
+		expect(
+			filterAssetLibraryItems(items, { hideText: true, kind: "text" }).map((item) => item.id),
+		).toEqual(["notes"]);
+	});
+
 	it("sorts by rating descending with fallback for equal and unrated items", () => {
 		const items = buildAssetLibraryItems({
 			mediaAssets: [

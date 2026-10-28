@@ -5,7 +5,7 @@ import useSWR from "swr";
 import type { ProjectAsset } from "@/domains/workspace/api/project-assets";
 import { updateProjectAsset } from "@/domains/workspace/api/project-assets";
 import { useDocumentsStore } from "@/domains/documents/stores";
-import { downloadLocalFileWithDirectoryPicker } from "@/domains/workspace/lib/downloads";
+import { saveDownloadedFile } from "@/domains/workspace/lib/downloads";
 import { useToast } from "@/hooks/useToast";
 import { Button } from "@/shared/components/ui/button";
 import { Input } from "@/shared/components/ui/input";
@@ -97,17 +97,20 @@ export const ProjectAssetPreviewPane: React.FC<ProjectAssetPreviewPaneProps> = (
 		if (isDownloading) return;
 		setIsDownloading(true);
 		try {
-			const saved = await downloadLocalFileWithDirectoryPicker({
+			const saved = await saveDownloadedFile({
 				fallback: asset.filename,
 				kind: asset.kind,
 				mimeType: asset.mimeType,
 				sourcePath: asset.downloadPath,
+				sourceURL: source,
 				title: asset.filename,
 			});
 			if (!saved) return;
-			toast.success("文件已下载", { description: saved.path });
+			toast.success(saved.path ? "文件已下载" : "已开始下载", {
+				description: saved.path ?? saved.filename,
+			});
 		} catch (err) {
-			const message = errorMessage(err, "文件复制到下载位置失败。");
+			const message = errorMessage(err, "文件下载失败。");
 			toast.error("下载失败", { description: message });
 		} finally {
 			setIsDownloading(false);

@@ -47,12 +47,26 @@ type SelectionStore interface {
 	AwaitUserSelection(ctx context.Context, projectID string, input mediamcp.AwaitUserSelectionInput) (mediamcp.AskUserSelectionOutput, error)
 }
 
+// AutomationStore supplies production chain runs.
+type AutomationStore interface {
+	RunAutomation(ctx context.Context, projectID string, input mediamcp.RunAutomationInput) (mediamcp.AutomationRunOutput, error)
+	GetAutomationRun(ctx context.Context, projectID string, input mediamcp.AutomationRunInput) (mediamcp.AutomationRunOutput, error)
+	RetryAutomationRun(ctx context.Context, projectID string, input mediamcp.AutomationRetryInput) (mediamcp.AutomationRunOutput, error)
+}
+
+// ValidateStore supplies document structure validation.
+type ValidateStore interface {
+	CheckDocument(ctx context.Context, projectID string, input mediamcp.CheckDocumentInput) (mediamcp.CheckDocumentOutput, error)
+}
+
 // DocumentServices is the target dependency set for run-scoped document tools.
 type DocumentServices interface {
 	SkillStore
 	ProjectStore
 	CommentStore
 	SelectionStore
+	AutomationStore
+	ValidateStore
 }
 
 // ExternalServices is the target dependency set for cross-project external tools.

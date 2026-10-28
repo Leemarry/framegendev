@@ -31,13 +31,14 @@ type GenerationTaskService interface {
 	CreateGenerationConversation(payload dto.CreateGenerationConversationRequest) (dto.GenerationConversationRecord, int, error)
 	DeleteGenerationConversation(id string) (bool, error)
 	GetGenerationVideo(ctx context.Context, id string) (dto.GenerationMessageResponse, int, error)
+	ReconcileGenerationTask(ctx context.Context, id string, routeID string) (dto.GenerationMessageResponse, int, error)
 	RetryGenerationTask(ctx context.Context, id string) (dto.GenerationMessageResponse, int, error)
 	ListGenerationConversations(scopeID string, kind string) (dto.GenerationConversationsResponse, error)
 	ListGenerationTasks(query service.GenerationTaskListQuery) (dto.GenerationTasksResponse, error)
 	ListSelectedGenerationAssets(projectID string, query service.SelectedGenerationAssetQuery) (dto.SelectedGenerationAssetsResponse, error)
-	ListStoryboardVideoResources(projectID string) (dto.StoryboardVideoResourcesResponse, error)
 	ListSectionReferenceImages(projectID string, documentID string) (dto.SectionReferenceImagesResponse, error)
 	ReplaceSectionReferenceImages(projectID string, documentID string, sectionID string, assetIDs []string) (dto.SectionReferenceImagesResponse, int, error)
+	ListStoryboardVideoResources(projectID string) (dto.StoryboardVideoResourcesResponse, error)
 	UpdateSelectedGenerationAsset(projectID string, payload dto.UpdateSelectedGenerationAssetRequest) (dto.UpdateSelectedGenerationAssetResponse, int, error)
 	DeleteSelectedGenerationAsset(projectID string, id string) (bool, error)
 	GetGenerationTask(id string) (dto.GenerationTaskRecord, bool, error)
@@ -464,6 +465,39 @@ func (handler GenerationTasks) HandleGenerationVideo(context *gin.Context) {
 	httpresponse.OK(context, response)
 }
 
+// HandleReconcileGenerationTask godoc
+// @Summary 重新绑定供应商并拉取已提交任务
+// @Description 使用指定的当前供应商路由查询已有上游任务，不会重新提交或再次扣费。
+// @Tags Generation
+// @Accept json
+// @Produce json
+// @Param taskId path string true "Task ID"
+// @Param payload body SwaggerObject true "Reconcile payload"
+// @Success 200 {object} SwaggerEnvelope
+// @Failure 400 {object} SwaggerEnvelope
+// @Failure 404 {object} SwaggerEnvelope
+// @Failure 502 {object} SwaggerEnvelope
+// @Failure 503 {object} SwaggerEnvelope
+// @Router /api/v1/generation/tasks/{taskId}/reconcile [post]
+func (handler GenerationTasks) HandleReconcileGenerationTask(context *gin.Context) {
+	id, ok := requiredPathParam(context, "taskId", "taskId")
+	if !ok {
+		return
+	}
+	payload, err := decodeJSON[dto.ReconcileGenerationTaskRequest](context)
+	if err != nil {
+		httpresponse.ErrorFromStatus(context, http.StatusBadRequest, err)
+		return
+	}
+
+	response, status, err := handler.service.ReconcileGenerationTask(context.Request.Context(), id, payload.RouteID)
+	if err != nil {
+		httpresponse.ErrorFromStatus(context, status, err)
+		return
+	}
+	httpresponse.OK(context, response)
+}
+
 // HandleRetryGenerationTask godoc
 // @Summary 重试生成任务
 // @Description 对失败或可重试的生成任务重新提交请求。
@@ -590,40 +624,6 @@ func (handler GenerationTasks) HandleSelectedGenerationAssets(context *gin.Conte
 	httpresponse.OK(context, assets)
 }
 
-// HandleStoryboardVideoResources godoc
-// @Summary 获取项目分镜组成片资源
-// @Description 按分镜文档和分镜组汇总当前项目中的视频成片资源。
-// @Tags Workspace
-// @Produce json
-// @Param projectId path string true "Project ID"
-// @Success 200 {object} SwaggerEnvelope
-// @Failure 400 {object} SwaggerEnvelope
-// @Failure 500 {object} SwaggerEnvelope
-// @Router /api/v1/projects/{projectId}/workspace/storyboard-video-resources [get]
-func (handler GenerationTasks) HandleStoryboardVideoResources(context *gin.Context) {
-	projectID, ok := requiredProjectID(context)
-	if !ok {
-		return
-	}
-
-	resources, err := handler.service.ListStoryboardVideoResources(projectID)
-	if err != nil {
-		httpresponse.Fail(context, http.StatusInternalServerError, "internal error", err)
-		return
-	}
-
-	httpresponse.OK(context, resources)
-}
-
-// HandleUpdateSelectedGenerationAsset godoc
-// @Summary 更新项目选中资产
-// @Description 将图片等素材选入或取消选入项目资源概览。
-// @Tags Generation
-// @Accept json
-// @Produce json
-// @Param projectId path string true "Project ID"
-// @Param payload body SwaggerObject true "Selected asset payload"
-// @Success 200 {object} SwaggerEnvelope
 // HandleListSectionReferenceImages godoc
 // @Summary 获取段落附加参考图
 // @Description 返回项目中显式绑定到文档段落的附加参考图；主图仍从选中资产接口读取。
@@ -696,6 +696,40 @@ func (handler GenerationTasks) HandlePutSectionReferenceImages(context *gin.Cont
 	httpresponse.OK(context, response)
 }
 
+// HandleStoryboardVideoResources godoc
+// @Summary 获取项目分镜组成片资源
+// @Description 按分镜文档和分镜组汇总当前项目中的视频成片资源。
+// @Tags Workspace
+// @Produce json
+// @Param projectId path string true "Project ID"
+// @Success 200 {object} SwaggerEnvelope
+// @Failure 400 {object} SwaggerEnvelope
+// @Failure 500 {object} SwaggerEnvelope
+// @Router /api/v1/projects/{projectId}/workspace/storyboard-video-resources [get]
+func (handler GenerationTasks) HandleStoryboardVideoResources(context *gin.Context) {
+	projectID, ok := requiredProjectID(context)
+	if !ok {
+		return
+	}
+
+	resources, err := handler.service.ListStoryboardVideoResources(projectID)
+	if err != nil {
+		httpresponse.Fail(context, http.StatusInternalServerError, "internal error", err)
+		return
+	}
+
+	httpresponse.OK(context, resources)
+}
+
+// HandleUpdateSelectedGenerationAsset godoc
+// @Summary 更新项目选中资产
+// @Description 将图片等素材选入或取消选入项目资源概览。
+// @Tags Generation
+// @Accept json
+// @Produce json
+// @Param projectId path string true "Project ID"
+// @Param payload body SwaggerObject true "Selected asset payload"
+// @Success 200 {object} SwaggerEnvelope
 // @Failure 400 {object} SwaggerEnvelope
 // @Failure 404 {object} SwaggerEnvelope
 // @Failure 500 {object} SwaggerEnvelope

@@ -14,6 +14,7 @@ import {
 	ImagePlus,
 	Layers,
 	LayoutGrid,
+	Maximize,
 	Music,
 	Pencil,
 	Rotate3d,
@@ -63,5 +64,6 @@ export const toolIconComponents: Record<ToolIconName, typeof ImageIcon> = {
 	music: Music,
 	layers: Layers,
 	gauge: Gauge,
+	upscale: Maximize,
 	director: Boxes,
 };

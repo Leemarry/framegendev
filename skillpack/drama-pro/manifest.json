@@ -1,0 +1,74 @@
+{
+  "name": "drama-pro",
+  "title": "短剧生产专业包",
+  "version": "1.0.0",
+  "description": "面向 AI 短剧/漫剧的 8 个自包含技能：立项引导、小说改编、全季结构、钩子检验、实体抽取、资产设定集、分镜衔接、流水线编排。附带声明式质量门与零依赖 CLI。",
+  "license": "MIT",
+  "homepage": "https://github.com/mediago-dev/mediago-drama",
+  "requires": {
+    "runtimes": ["claude-code", "codex", "mediago-drama"],
+    "bins": ["node"]
+  },
+  "entrypoints": {
+    "cli": "bin/drama-gate.mjs",
+    "gates": "gates/"
+  },
+  "skills": [
+    {
+      "name": "drama-bootstrap",
+      "title": "立项引导",
+      "group": "写作",
+      "description": "没有剧本、没有想法时使用：一次问完关键参数，产出可确认的立项书与前三集钩子，把用户从「想做短剧」带到「可以开写」。",
+      "gates": []
+    },
+    {
+      "name": "drama-novel-adapter",
+      "title": "小说/聊天改编",
+      "group": "写作",
+      "description": "把小说、故事梗概或聊天记录改编成短剧：分卷摘要、人物分档、分集梗概、逐集剧本，并在结尾询问是否继续往下流水化。",
+      "gates": ["outline.gates.json", "script.gates.json"]
+    },
+    {
+      "name": "drama-season-architect",
+      "title": "全季结构",
+      "group": "写作",
+      "description": "设计整季骨架：四层反派升级、伏笔账、分集地图九列、集间状态交接，确保写到后面不塌、不重复、不断线。",
+      "gates": ["outline.gates.json"]
+    },
+    {
+      "name": "drama-hook-doctor",
+      "title": "钩子诊断",
+      "group": "写作",
+      "description": "诊断并改写每集结尾钩子：八类钩子判定、强度三问、叠加与去重规则，给出可执行的改写方案。",
+      "gates": ["script.gates.json"]
+    },
+    {
+      "name": "drama-entity-extract",
+      "title": "实体抽取",
+      "group": "写作",
+      "description": "从剧本抽取角色/场景/道具三册实体：四分类判据、镜头瞬态排除、强制三类计数，缺一类必须报错。",
+      "gates": ["entity.gates.json"]
+    },
+    {
+      "name": "drama-asset-bible",
+      "title": "资产设定集",
+      "group": "写作",
+      "description": "把三册写成可出图的设定集：角色音色与三视图版面、场景锚点与空景、道具状态变体与尺度参照。",
+      "gates": ["entity.gates.json"]
+    },
+    {
+      "name": "drama-storyboard-director",
+      "title": "分镜衔接",
+      "group": "写作",
+      "description": "把剧本拆成分镜并保证镜头之间接得上：节拍认领、相邻镜头五维衔接、禁止段界七条、首尾帧接力。",
+      "gates": ["storyboard.gates.json"]
+    },
+    {
+      "name": "drama-pipeline",
+      "title": "流水线编排",
+      "group": "编排",
+      "description": "编排写→抽→图→分镜→片的全流程：开工前分支询问、每环节产出计数、失败按项隔离、中断必须上报缺口。",
+      "gates": []
+    }
+  ]
+}

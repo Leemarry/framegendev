@@ -1,0 +1,43 @@
+{
+  "kind": "outline",
+  "title": "演示·前两集",
+  "totalEpisodes": 2,
+  "characters": [
+    { "id": "c1", "name": "林小满", "tier": "lead" },
+    { "id": "c2", "name": "周雨桐", "tier": "support" },
+    { "id": "c3", "name": "江野", "tier": "support" }
+  ],
+  "scenes": [
+    { "id": "s1", "name": "教室后墙", "primary": true },
+    { "id": "s2", "name": "走廊尽头", "primary": true }
+  ],
+  "props": [
+    { "id": "p1", "name": "信封" },
+    { "id": "p2", "name": "记账本" },
+    { "id": "p3", "name": "存储卡" }
+  ],
+  "beats": [
+    { "episode": 1, "weight": "major", "text": "当众翻书包" },
+    { "episode": 2, "weight": "minor", "text": "拿到半段备份" }
+  ],
+  "episodes": [
+    {
+      "ep": 1,
+      "synopsis": "林小满被当众指认拿了班费，她要求查监控。",
+      "hook": "信封被按在桌上，全班看着她",
+      "suspense": "监控被删，备份在谁手里",
+      "characterIds": ["c1", "c2"],
+      "sceneIds": ["s1"],
+      "propIds": ["p1", "p2"]
+    },
+    {
+      "ep": 2,
+      "synopsis": "她在走廊拦住江野，拿到只含半段画面的存储卡。",
+      "hook": "江野把存储卡塞进她掌心",
+      "suspense": "半段画面里出现的是谁",
+      "characterIds": ["c1", "c3"],
+      "sceneIds": ["s2"],
+      "propIds": ["p3"]
+    }
+  ]
+}

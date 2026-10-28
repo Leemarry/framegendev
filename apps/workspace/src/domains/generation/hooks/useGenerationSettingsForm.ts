@@ -109,6 +109,7 @@ export interface GenerationSettingsFormController {
 	updateFamily: (familyId: string) => void;
 	updateModelRoute: (versionId: string, routeId: string) => void;
 	updateParam: (name: string, value: unknown) => void;
+	updateParams: (patch: Record<string, unknown>) => void;
 	uploadReferenceAsset: (event: React.ChangeEvent<HTMLInputElement>) => Promise<void>;
 }
 
@@ -487,6 +488,24 @@ export const useGenerationSettingsForm = ({
 				{
 					...valueRef.current,
 					params: { ...valueRef.current.params, [name]: paramValue },
+				},
+				promptItemsForNormalization,
+			);
+			commitValue(next);
+		},
+		[commitValue, kind, promptItemsForNormalization, workspace.catalog],
+	);
+
+	// 视频设置里的一个开关会同时改两个值（开关位 + 参数值），必须一次提交，
+	// 否则连续两次 updateParam 会拿同一个旧快照互相覆盖。
+	const updateParams = useCallback(
+		(patch: Record<string, unknown>) => {
+			const next = normalizeGenerationSettingsValue(
+				workspace.catalog,
+				kind,
+				{
+					...valueRef.current,
+					params: { ...valueRef.current.params, ...patch },
 				},
 				promptItemsForNormalization,
 			);
@@ -908,6 +927,7 @@ export const useGenerationSettingsForm = ({
 		updateFamily,
 		updateModelRoute,
 		updateParam,
+		updateParams,
 		uploadReferenceAsset,
 	};
 };

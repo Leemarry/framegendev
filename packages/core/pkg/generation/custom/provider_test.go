@@ -28,7 +28,7 @@ func TestIncompleteTextResponsesFail(t *testing.T) {
 		{Anthropic, `{"content":[{"type":"tool_use","id":"c1","name":"tool","input":null}]}`},
 	} {
 		t.Run(test.protocol+test.body, func(t *testing.T) {
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				_, _ = io.WriteString(w, test.body)
 			}))
 			defer server.Close()
@@ -107,7 +107,7 @@ func TestStreamingProtocols(t *testing.T) {
 		{Anthropic, []string{`{"type":"message_start","message":{"usage":{"input_tokens":2}}}`, `{"type":"content_block_delta","delta":{"type":"text_delta","text":"OK"}}`, `{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":1}}`, `{"type":"message_stop"}`}},
 	} {
 		t.Run(test.protocol, func(t *testing.T) {
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				w.Header().Set("Content-Type", "text/event-stream")
 				for _, event := range test.events {
 					_, _ = fmt.Fprintf(w, ": heartbeat\n\ndata: %s\n\n", event)
@@ -156,7 +156,7 @@ func TestStreamToolArgumentFragments(t *testing.T) {
 		{Anthropic, []string{`{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"c1","name":"weather"}}`, `{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\"city\":"}}`, `{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"\"Paris\"}"}}`, `{"type":"message_delta","delta":{"stop_reason":"tool_use"}}`, `{"type":"message_stop"}`}},
 	} {
 		t.Run(test.protocol, func(t *testing.T) {
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				for _, event := range test.events {
 					_, _ = fmt.Fprintf(w, "data: %s\n\n", event)
 				}
@@ -192,7 +192,7 @@ func TestStreamToolArgumentFragments(t *testing.T) {
 
 func TestStreamFailureAndCancellation(t *testing.T) {
 	for _, body := range []string{"data: {bad}\n\n", "data: {\"choices\":[{\"delta\":{\"content\":\"partial\"}}]}\n\n", "data: {\"error\":{\"message\":\"secret-key\"}}\n\n"} {
-		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = io.WriteString(w, body) }))
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, body) }))
 		p := &TextProvider{Definition: Definition{BaseURL: server.URL}, Model: Model{Protocol: Chat, Streaming: true}, APIKey: "secret-key"}
 		reader, err := p.Stream(context.Background(), textRequest())
 		if err != nil {
@@ -282,7 +282,7 @@ func TestImagesGenerationEditAndFailures(t *testing.T) {
 		})
 	}
 	for _, body := range []string{`{"data":[]}`, `{"error":{"message":"secret"}}`, `{"data":[{"b64_json":"bad"}]}`} {
-		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = io.WriteString(w, body) }))
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, body) }))
 		p := &ImageProvider{Definition: Definition{BaseURL: server.URL}, Model: Model{Generation: true}, APIKey: "secret"}
 		_, err := p.Generate(context.Background(), generation.Request{Prompt: "test"})
 		server.Close()

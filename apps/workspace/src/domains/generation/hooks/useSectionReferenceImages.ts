@@ -1,5 +1,5 @@
 import { useCallback, useMemo } from "react";
-import useSWR from "swr";
+import useSWR, { useSWRConfig } from "swr";
 import {
 	getSectionReferenceImages,
 	putSectionReferenceImages,
@@ -11,6 +11,7 @@ export const useSectionReferenceImages = (
 	projectId?: string | null,
 	documentId?: string | null,
 ) => {
+	const { mutate: mutateCache } = useSWRConfig();
 	const normalizedProjectId = projectId?.trim() ?? "";
 	const normalizedDocumentId = documentId?.trim() ?? "";
 	const key = normalizedProjectId
@@ -43,9 +44,14 @@ export const useSectionReferenceImages = (
 				sectionId,
 				assetIds,
 			);
-			await mutate();
+			await mutateCache(
+				(cacheKey) =>
+					Array.isArray(cacheKey) &&
+					cacheKey[0] === sectionReferenceImagesQueryKey()[0] &&
+					cacheKey[1] === normalizedProjectId,
+			);
 		},
-		[mutate, normalizedDocumentId, normalizedProjectId],
+		[mutateCache, normalizedDocumentId, normalizedProjectId],
 	);
 
 	return {

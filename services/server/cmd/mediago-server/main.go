@@ -18,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mediago-dev/mediago-drama/packages/core/pkg/generation/custom"
 	corepricing "github.com/mediago-dev/mediago-drama/packages/core/pkg/pricing"
 	server "github.com/mediago-dev/mediago-drama/services/server/internal/app"
 	appagent "github.com/mediago-dev/mediago-drama/services/server/internal/app/agent"
@@ -75,6 +76,12 @@ var defaultPromptPackPolicy = "marketplace"
 // @tag.name Internal
 // @tag.description Internal bridge endpoints used by local agent processes.
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "--provider-script-worker" {
+		if err := custom.RunScriptWorker(os.Stdin, os.Stdout); err != nil {
+			os.Exit(2)
+		}
+		return
+	}
 	if err := run(os.Args[1:]); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
@@ -196,7 +203,19 @@ func run(args []string) error {
 		AgentBridgeToken:           bridgeToken,
 		PromptMaxSectionChars:      config.Prompt.MaxSectionChars,
 		PromptDelivery:             config.Prompt.InstructionDelivery,
-		BillingPrices:              billingPrices,
+		Upscale: server.UpscaleSettings{
+			Enabled:        config.Upscale.Enabled,
+			BaseURL:        config.Upscale.BaseURL,
+			Provider:       config.Upscale.Provider,
+			VideoModel:     config.Upscale.VideoModel,
+			ImageModel:     config.Upscale.ImageModel,
+			Dtype:          config.Upscale.Dtype,
+			Scale:          config.Upscale.Scale,
+			LocalRange:     config.Upscale.LocalRange,
+			RequestTimeout: time.Duration(config.Upscale.RequestTimeoutSec) * time.Second,
+			JobTimeout:     time.Duration(config.Upscale.JobTimeoutSec) * time.Second,
+		},
+		BillingPrices: billingPrices,
 	}
 	if err := configureEdition(&appConfig); err != nil {
 		return fmt.Errorf("configuring server edition: %w", err)
@@ -334,6 +353,19 @@ func applyEnvOverrides(config *serverconfig.ServerConfig) error {
 	}
 	if value := strings.TrimSpace(os.Getenv("MEDIAGO_LOG_LEVEL")); value != "" {
 		config.LogLevel = value
+	}
+	if value := strings.TrimSpace(os.Getenv("MEDIAGO_UPSCALE_BASE_URL")); value != "" {
+		config.Upscale.BaseURL = value
+	}
+	if value := strings.TrimSpace(os.Getenv("MEDIAGO_UPSCALE_ENABLED")); value != "" {
+		enabled, err := strconv.ParseBool(value)
+		if err != nil {
+			return fmt.Errorf("invalid MEDIAGO_UPSCALE_ENABLED: %w", err)
+		}
+		config.Upscale.Enabled = enabled
+	}
+	if value := strings.TrimSpace(os.Getenv("MEDIAGO_UPSCALE_PROVIDER")); value != "" {
+		config.Upscale.Provider = value
 	}
 	return nil
 }

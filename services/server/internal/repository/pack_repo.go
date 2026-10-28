@@ -59,6 +59,7 @@ func (repo *PackRepository) UpsertPack(model domain.PackModel) error {
 		DoUpdates: clause.AssignmentColumns([]string{
 			"name",
 			"version",
+			"runtime_policy",
 			"release_id",
 			"author",
 			"description",

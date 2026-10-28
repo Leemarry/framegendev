@@ -71,6 +71,7 @@ func NewDocumentServerWithSkillRegistry(
 
 	adapter := NewAdapterWithSkillRegistry(store, toolServer.config.Events, skillRegistry)
 	adapter.document = toolServer
+	adapter.SetAutomationBaseURL(serverOrigin(toolServer.config.BridgeURL))
 	server, err := mcpserver.NewDocumentServer(mcpserver.Config{
 		WorkspaceDir: store.Dir(),
 		ProjectID:    toolServer.projectID,

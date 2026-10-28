@@ -12,6 +12,7 @@ import { DocumentConflictNotice } from "@/domains/documents/components/DocumentC
 import { DocumentHeaderActions } from "@/domains/documents/components/DocumentHeaderActions";
 import { AppLayout } from "@/domains/workspace/components/AppLayout";
 import { ProjectNavigator } from "@/domains/workspace/components/ProjectNavigator";
+import { ProjectSwitcher } from "@/domains/workspace/components/ProjectSwitcher";
 import { resolveAppRouteDescriptor } from "@/domains/workspace/lib/app-route-descriptor";
 import {
 	getRouteAgentSessionId,
@@ -38,7 +39,10 @@ export const App: React.FC = () => {
 	const projectWorkspace = Boolean(routeProjectId) && (isProjectRoute || routeIsSettings);
 	const globalSettings = routeIsSettings && !projectWorkspace;
 	const globalSettingsTab = useSettingsNavigationStore((state) => state.activeTab);
-	const { data: projectsData } = useSWR(projectWorkspace ? projectsKey : null, getProjects);
+	const { data: projectsData, isLoading: projectsLoading } = useSWR(
+		projectWorkspace ? projectsKey : null,
+		getProjects,
+	);
 	const projectTitle =
 		projectsData?.projects.find((project) => project.id === routeProjectId)?.name ?? "加载项目";
 	const showProjectWorkspaceFrame = isProjectRoute && !routeIsSettings;
@@ -94,6 +98,15 @@ export const App: React.FC = () => {
 			<AppLayout
 				headerActions={headerActions}
 				headerTitle={projectWorkspace ? projectTitle : routeDescriptor.title}
+				headerTitlePrefix={
+					projectWorkspace && routeProjectId ? (
+						<ProjectSwitcher
+							projectId={routeProjectId}
+							projects={projectsData?.projects ?? []}
+							loading={projectsLoading}
+						/>
+					) : null
+				}
 				showHeader={
 					!isEpisodeRoute &&
 					(!routeIsSettings || projectWorkspace) &&

@@ -71,6 +71,8 @@ func TestHTTPErrorFromBodyClassifiesParametersAndServerErrors(t *testing.T) {
 		retryable bool
 	}{
 		{"invalid parameter", http.StatusBadRequest, `{"code":"invalid_parameter"}`, FailureInvalidParameter, false},
+		{"unsupported parameter", http.StatusBadRequest, `{"error":{"code":"unsupported_parameter","message":"unsupported parameter: image_urls"}}`, FailureInvalidParameter, false},
+		{"unknown field", http.StatusUnprocessableEntity, `{"detail":"unknown field aspect_ratio"}`, FailureInvalidParameter, false},
 		{"rate limited", http.StatusTooManyRequests, "slow down", FailureRateLimited, true},
 		{"auth", http.StatusUnauthorized, "bad key", FailureAuthentication, false},
 		{"server error", http.StatusInternalServerError, "boom", FailureProviderError, true},

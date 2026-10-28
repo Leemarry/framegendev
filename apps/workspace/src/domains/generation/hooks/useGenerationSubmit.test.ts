@@ -318,6 +318,91 @@ const renderSubmitHook = (
 	};
 };
 
+describe("typed generation references", () => {
+	it("sends unverified video references once instead of dropping them", async () => {
+		vi.mocked(sendGenerationMessage).mockResolvedValue(generationResponse());
+		const { result } = renderSubmitHook({
+			selectedRoute: {
+				...videoRoute,
+				provider: "custom-relay",
+				referenceCapability: "unknown",
+			},
+			selectedFamily: videoFamily,
+			selectedVersion: videoVersion,
+		});
+		await act(async () => {
+			await result.current.submitGeneration({
+				referenceMedia: [
+					{ kind: "image", role: "firstFrame", referenceName: "人物", url: "/person.png" },
+				],
+			});
+		});
+		expect(sendGenerationMessage).toHaveBeenCalledTimes(1);
+		expect(vi.mocked(sendGenerationMessage).mock.lastCall?.[0]).toMatchObject({
+			referenceMedia: expect.arrayContaining([
+				{ kind: "image", role: "firstFrame", referenceName: "人物", url: "/person.png" },
+			]),
+		});
+	});
+	it("preserves image references on the streaming text request", async () => {
+		vi.mocked(streamGenerationText).mockResolvedValue(generationResponse());
+		const { result } = renderSubmitHook({
+			selectedRoute: { ...textRoute, supportsReferenceUrls: true },
+			selectedFamily: textFamily,
+			selectedVersion: textVersion,
+		});
+		await act(async () => {
+			await result.current.submitGeneration();
+		});
+		expect(vi.mocked(streamGenerationText).mock.lastCall?.[0]).toMatchObject({
+			referenceUrls: ["https://example.test/reference.png"],
+			referenceAssetIds: ["asset-1"],
+			referenceMedia: [
+				{ kind: "image", role: "reference", url: "https://example.test/reference.png" },
+				{ kind: "image", role: "reference", url: "/media/reference.png", mimeType: "image/png" },
+			],
+		});
+	});
+	it("retains typed video/audio roles alongside legacy reference fields", async () => {
+		vi.mocked(sendGenerationMessage).mockResolvedValue({
+			id: "typed-result",
+			role: "assistant",
+			status: "completed",
+			message: "",
+			assets: [],
+			usage: {
+				inputTokens: 0,
+				outputTokens: 0,
+				totalTokens: 0,
+				reasoningTokens: 0,
+				cachedTokens: 0,
+			},
+		});
+		const { result } = renderSubmitHook({
+			selectedRoute: videoRoute,
+			selectedFamily: videoFamily,
+			selectedVersion: videoVersion,
+		});
+		await act(async () => {
+			await result.current.submitGeneration({
+				referenceUrls: ["/clip.mp4", "/voice.mp3"],
+				referenceAssetIds: [],
+				referenceMedia: [
+					{ kind: "video", role: "reference", url: "/clip.mp4" },
+					{ kind: "audio", role: "reference", url: "/voice.mp3" },
+				],
+			});
+		});
+		expect(vi.mocked(sendGenerationMessage).mock.lastCall?.[0]).toMatchObject({
+			referenceUrls: ["/clip.mp4", "/voice.mp3"],
+			referenceMedia: [
+				{ kind: "video", role: "reference", url: "/clip.mp4" },
+				{ kind: "audio", role: "reference", url: "/voice.mp3" },
+			],
+		});
+	});
+});
+
 describe("useGenerationSubmit", () => {
 	afterEach(() => {
 		vi.clearAllMocks();
@@ -387,7 +472,8 @@ describe("useGenerationSubmit", () => {
 				versionId: imageVersion.id,
 			}),
 		);
-		expect(result.current.prompt).toBe("");
+		// 媒体生成保留提示词，避免提交后输入区和 @ 引用一起消失。
+		expect(result.current.prompt).toBe("draw a cat");
 		expect(result.current.error).toBeNull();
 		expect(result.current.activeEntryId).toBe(response.id);
 		expect(result.current.messages).toEqual([
@@ -756,6 +842,7 @@ describe("useGenerationSubmit", () => {
 			}),
 		);
 		expect(rememberSelectedModel).toHaveBeenCalledTimes(1);
+		expect(result.current.prompt).toBe("make a clip");
 	});
 
 	it("turns failed requests into error messages and failure callbacks", async () => {
@@ -803,6 +890,40 @@ describe("useGenerationSubmit", () => {
 		expect(mutateMediaAssets).not.toHaveBeenCalled();
 	});
 
+	it("preserves server error messages from plain ApiError objects", async () => {
+		const serverMessage =
+			"@ doc-file/section-character has text but no selected reference image; generate/select its image before submitting media";
+		vi.mocked(sendGenerationMessage).mockRejectedValue({
+			code: 400,
+			message: serverMessage,
+		});
+		const onSubmitFailure = vi.fn();
+		const { result } = renderSubmitHook({
+			onSubmitFailure,
+			prompt: "draw failure",
+		});
+
+		await act(async () => {
+			await result.current.submitGeneration();
+		});
+
+		expect(result.current.error).toBe(serverMessage);
+		expect(result.current.messages).toEqual([
+			expect.objectContaining({
+				role: "user",
+				content: "draw failure",
+			}),
+			expect.objectContaining({
+				role: "assistant",
+				status: "error",
+				content: serverMessage,
+			}),
+		]);
+		expect(onSubmitFailure).toHaveBeenCalledWith(
+			expect.objectContaining({ kind: "image", message: serverMessage }),
+		);
+	});
+
 	it("keeps the task id when a streamed text request fails after start", async () => {
 		vi.mocked(streamGenerationText).mockImplementation(async (_request, handlers) => {
 			handlers?.onStart?.({
@@ -829,7 +950,11 @@ describe("useGenerationSubmit", () => {
 			rememberSelectedModel,
 			prompt: "write text",
 			selectedFamily: textFamily,
-			selectedRoute: textRoute,
+			selectedRoute: {
+				...textRoute,
+				supportsReferenceUrls: true,
+				referenceCapability: "supported",
+			},
 			selectedVersion: textVersion,
 		});
 

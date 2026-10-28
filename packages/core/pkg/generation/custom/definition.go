@@ -25,7 +25,11 @@ const (
 	// poll a task id until the relay reports a finished asset. They share one
 	// implementation and differ only in what the finished asset is.
 	Videos = "openai-video"
-	Audios = "openai-audio"
+	// OpenAIVideos preserves the distinct OpenAI Videos body contract. The
+	// legacy openai-video adapter keeps its existing relay JSON behavior.
+	OpenAIVideos = "openai-videos"
+	Audios       = "openai-audio"
+	ScriptedHTTP = "scripted-http-v1"
 	// ComfyUI drives a local instance with a workflow the user exported in API
 	// format. It is not an OpenAI shape at all: the workflow JSON is the request,
 	// and /prompt + /history are the transport.
@@ -34,11 +38,11 @@ const (
 
 // ProtocolValues lists every wire protocol a definition may declare, in the
 // order the settings UI presents them.
-var ProtocolValues = []string{Chat, Responses, Anthropic, Images, Videos, Audios, ComfyUI}
+var ProtocolValues = []string{Chat, Responses, Anthropic, Images, Videos, OpenAIVideos, Audios, ScriptedHTTP, ComfyUI}
 
 // IsAsyncMediaProtocol reports whether the protocol submits a provider task and polls it.
 func IsAsyncMediaProtocol(protocol string) bool {
-	return protocol == Videos || protocol == Audios
+	return protocol == Videos || protocol == OpenAIVideos || protocol == Audios || protocol == ScriptedHTTP
 }
 
 // IsAsyncProtocol reports whether the protocol returns a task id that a later
@@ -50,7 +54,10 @@ func IsAsyncProtocol(protocol string) bool {
 // NeedsAPIKey reports whether the definition requires a stored credential. A local
 // ComfyUI instance authenticates nothing, so such a definition needs no key.
 func (d Definition) NeedsAPIKey() bool {
-	for _, m := range d.Models {
+	if d.Auth != nil && d.Auth.Type == "none" {
+		return false
+	}
+	for _, m := range d.Normalize().Models {
 		if m.Protocol != ComfyUI {
 			return true
 		}
@@ -74,15 +81,42 @@ var identifier = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,63}$`)
 
 // Definition is the versioned, credential-free import/export contract.
 type Definition struct {
-	SchemaVersion int    `json:"schemaVersion"`
-	ID            string `json:"id"`
-	Name          string `json:"name"`
-	BaseURL       string `json:"baseURL"`
-	Enabled       bool   `json:"enabled"`
+	SchemaVersion int `json:"schemaVersion"`
+	// LegacySchemaVersion preserves request behavior after a lossless v1 import.
+	LegacySchemaVersion int    `json:"legacySchemaVersion,omitempty"`
+	ID                  string `json:"id"`
+	Name                string `json:"name"`
+	BaseURL             string `json:"baseURL"`
+	Enabled             bool   `json:"enabled"`
 	// Mode defaults to ModeCustom so definitions written before it existed
 	// keep their original meaning.
-	Mode   string  `json:"mode,omitempty"`
-	Models []Model `json:"models"`
+	Mode           string                     `json:"mode,omitempty"`
+	Auth           *AuthConfig                `json:"auth,omitempty"`
+	ProtocolGroups map[string]ProtocolGroup   `json:"protocolGroups,omitempty"`
+	Models         []Model                    `json:"models"`
+	Extra          map[string]json.RawMessage `json:"-"`
+}
+
+// AuthConfig describes how a provider credential is sent. It never contains
+// the credential value itself.
+type AuthConfig struct {
+	Type   string `json:"type,omitempty"`
+	Header string `json:"header,omitempty"`
+	Prefix string `json:"prefix,omitempty"`
+}
+
+// ProtocolGroup supplies a default adapter and declarative wire overrides.
+type ProtocolGroup struct {
+	Adapter         string        `json:"adapter"`
+	Script          *ScriptConfig `json:"script,omitempty"`
+	RequestOverride *Wire         `json:"requestOverride,omitempty"`
+	ResultOverride  *Wire         `json:"resultOverride,omitempty"`
+}
+
+// ScriptConfig holds a deterministic protocol converter without credentials.
+type ScriptConfig struct {
+	Version int    `json:"version"`
+	Source  string `json:"source"`
 }
 
 // ConnectionMode normalises an empty mode to ModeCustom.
@@ -93,12 +127,61 @@ func (d Definition) ConnectionMode() string {
 	return d.Mode
 }
 
+// Normalize returns a compatibility view of both schema versions. New
+// capability fields are projected onto the legacy fields consumed by the
+// existing generation runtime, while the original declarations remain intact.
+func (d Definition) Normalize() Definition {
+	result := d
+	result.Models = make([]Model, len(d.Models))
+	for i, original := range d.Models {
+		result.Models[i] = d.normalizeModel(original)
+	}
+	return result
+}
+
+func protocolForKind(kind generation.Kind) string {
+	switch kind {
+	case generation.KindImage:
+		return Images
+	case generation.KindVideo:
+		return Videos
+	case generation.KindAudio:
+		return Audios
+	default:
+		return Chat
+	}
+}
+
+func containsString(values []string, want string) bool {
+	for _, value := range values {
+		if strings.EqualFold(strings.TrimSpace(value), want) {
+			return true
+		}
+	}
+	return false
+}
+
+func firstNonEmptySlice(primary, fallback []string) []string {
+	if len(primary) > 0 {
+		return append([]string(nil), primary...)
+	}
+	return fallback
+}
+
 // Model declares a remote model and explicitly selected capabilities.
 type Model struct {
 	ID                 string          `json:"id"`
+	RouteID            string          `json:"routeId,omitempty"`
 	Name               string          `json:"name"`
 	Kind               generation.Kind `json:"kind"`
 	Protocol           string          `json:"protocol"`
+	ProtocolGroup      string          `json:"protocolGroup,omitempty"`
+	ProtocolOverride   string          `json:"protocolOverride,omitempty"`
+	Script             *ScriptConfig   `json:"script,omitempty"`
+	Capabilities       *Capabilities   `json:"capabilities,omitempty"`
+	RequestOverride    *Wire           `json:"requestOverride,omitempty"`
+	ResultOverride     *Wire           `json:"resultOverride,omitempty"`
+	Metadata           map[string]any  `json:"metadata,omitempty"`
 	Streaming          bool            `json:"streaming"`
 	Tools              bool            `json:"tools"`
 	Vision             bool            `json:"vision"`
@@ -136,7 +219,50 @@ type Model struct {
 	Pixels Pixels `json:"pixels,omitempty"`
 	// Wire 是这条模型的「方言表」：只描述字段名和取值映射，不含任何厂商分支。
 	// 新增一家中转 = 填一段 Wire，不改代码。
-	Wire *Wire `json:"wire,omitempty"`
+	Wire  *Wire                      `json:"wire,omitempty"`
+	Extra map[string]json.RawMessage `json:"-"`
+}
+
+// Capabilities records declared input/output modalities and operations while
+// preserving the legacy flat fields on Model.
+type Capabilities struct {
+	Input      []string          `json:"input,omitempty"`
+	Output     []generation.Kind `json:"output,omitempty"`
+	Operations []string          `json:"operations,omitempty"`
+	Params     CapabilityParams  `json:"params,omitempty"`
+	Unknown    bool              `json:"unknown,omitempty"`
+}
+
+// CapabilityParams contains modality-specific generation options.
+type CapabilityParams struct {
+	Durations          []string         `json:"durations,omitempty"`
+	DurationRange      *DurationRange   `json:"durationRange,omitempty"`
+	Ratios             []string         `json:"ratios,omitempty"`
+	Resolutions        []string         `json:"resolutions,omitempty"`
+	Qualities          []string         `json:"qualities,omitempty"`
+	Sizes              []string         `json:"sizes,omitempty"`
+	RequiredParams     []string         `json:"requiredParams,omitempty"`
+	Audio              *AudioCapability `json:"audio,omitempty"`
+	MaxReferenceImages *int             `json:"maxReferenceImages,omitempty"`
+	MaxReferenceVideos *int             `json:"maxReferenceVideos,omitempty"`
+	MaxReferenceAudios *int             `json:"maxReferenceAudios,omitempty"`
+	ReferenceRoles     []string         `json:"referenceRoles,omitempty"`
+}
+
+// DurationRange declares a continuous, provider-confirmed duration range.
+// A model with both Durations and DurationRange uses Durations as discrete
+// options; DurationRange is only used when no discrete values are declared.
+type DurationRange struct {
+	Min  float64 `json:"min"`
+	Max  float64 `json:"max"`
+	Step float64 `json:"step,omitempty"`
+}
+
+// AudioCapability declares whether a model has a real upstream audio switch.
+// Default is the documented upstream default, not a platform-invented value.
+type AudioCapability struct {
+	Supported bool  `json:"supported"`
+	Default   *bool `json:"default,omitempty"`
 }
 
 // Wire describes how a canonical generation request is spelled on the wire.
@@ -151,14 +277,44 @@ type Model struct {
 // 所以抽象只做一件事：把「我们的字段」映射成「对方的字段」。
 // 所有字段留空即使用协议默认值，零值 Wire 等价于改动前的行为。
 type Wire struct {
+	SubmitPath  string   `json:"submitPath,omitempty"`
+	PollPath    string   `json:"pollPath,omitempty"`
+	ContentPath string   `json:"contentPath,omitempty"`
+	TaskIDPaths []string `json:"taskIDPaths,omitempty"`
 	// 请求体字段名。留空用协议默认（model / prompt / duration / aspect_ratio / resolution）。
-	ModelField      string `json:"modelField,omitempty"`
-	PromptField     string `json:"promptField,omitempty"`
-	DurationField   string `json:"durationField,omitempty"`
-	RatioField      string `json:"ratioField,omitempty"`
-	ResolutionField string `json:"resolutionField,omitempty"`
-	QualityField    string `json:"qualityField,omitempty"`
-	ReferenceField  string `json:"referenceField,omitempty"`
+	ModelField       string `json:"modelField,omitempty"`
+	PromptField      string `json:"promptField,omitempty"`
+	DurationField    string `json:"durationField,omitempty"`
+	DurationAsString *bool  `json:"durationAsString,omitempty"`
+	SizeField        string `json:"sizeField,omitempty"`
+	ReferenceShape   string `json:"referenceShape,omitempty"`
+	RatioField       string `json:"ratioField,omitempty"`
+	ResolutionField  string `json:"resolutionField,omitempty"`
+	QualityField     string `json:"qualityField,omitempty"`
+	// AudioField maps our canonical generateAudio boolean to the provider's
+	// field, which may be a boolean or an enum such as Kling's native/off.
+	AudioField     string `json:"audioField,omitempty"`
+	AudioOnValue   any    `json:"audioOnValue,omitempty"`
+	AudioOffValue  any    `json:"audioOffValue,omitempty"`
+	ReferenceField string `json:"referenceField,omitempty"`
+	// ImageWithRolesField 指向「带角色的图片数组」字段（如 image_with_roles / contents）。
+	// 设了它，普通参考图就按顺序序列化成 {role, url} 对象，而不是一串裸 URL：
+	// 中转靠 role 区分「哪张图是哪个角色 / 哪个镜头」。
+	ImageWithRolesField   string           `json:"imageWithRolesField,omitempty"`
+	ReferenceRoleSource   string           `json:"referenceRoleSource,omitempty"`
+	ReferenceRoleTemplate string           `json:"referenceRoleTemplate,omitempty"`
+	RequestTemplate       *RequestTemplate `json:"requestTemplate,omitempty"`
+	// RoleKey / URLKey 是上面对象里的键名，留空用 role / url。
+	RoleKey string `json:"roleKey,omitempty"`
+	URLKey  string `json:"urlKey,omitempty"`
+	// Typed reference fields let one async adapter express image/video/audio
+	// inputs and first/last frame roles without a vendor branch.
+	ImagesField             string            `json:"imagesField,omitempty"`
+	VideosField             string            `json:"videosField,omitempty"`
+	AudiosField             string            `json:"audiosField,omitempty"`
+	FirstFrameField         string            `json:"firstFrameField,omitempty"`
+	LastFrameField          string            `json:"lastFrameField,omitempty"`
+	PromptReferenceTemplate map[string]string `json:"promptReferenceTemplate,omitempty"`
 	// ModeField 为空表示对方没有模式概念（如 lingdong，靠有没有参考图区分）。
 	ModeField string `json:"modeField,omitempty"`
 	// ModeValues 把我们的生成模式映射成对方取值，例如
@@ -172,6 +328,30 @@ type Wire struct {
 	StatusValues map[string]string `json:"statusValues,omitempty"`
 	// 结果地址的键路径，支持点号下钻，例如 "data.video_url"。
 	ResultPaths []string `json:"resultPaths,omitempty"`
+	// Base64Paths and MIMEPaths support relays that return bytes in JSON rather
+	// than a public URL.
+	Base64Paths []string `json:"base64Paths,omitempty"`
+	MIMEPaths   []string `json:"mimePaths,omitempty"`
+}
+
+// RequestTemplate describes a safe, data-only array request shape such as a
+// provider's contents/content list.
+type RequestTemplate struct {
+	ContentField string                `json:"contentField"`
+	Items        []RequestTemplateItem `json:"items"`
+}
+
+// RequestTemplateItem maps one prompt or typed reference to an array object.
+type RequestTemplateItem struct {
+	Source      string `json:"source"`
+	Kind        string `json:"kind,omitempty"`
+	Type        string `json:"type"`
+	TextField   string `json:"textField,omitempty"`
+	URLField    string `json:"urlField,omitempty"`
+	Base64Field string `json:"base64Field,omitempty"`
+	MIMEField   string `json:"mimeField,omitempty"`
+	RoleField   string `json:"roleField,omitempty"`
+	Role        string `json:"role,omitempty"`
 }
 
 // wire returns the declared dialect, or an empty one when the model keeps the
@@ -230,10 +410,29 @@ func (p Pixels) Pixel(resolution, ratio string) ([2]int, bool) {
 	return [2]int{}, false
 }
 
+// TemplateDefinition provides one homogeneous model example for each modality.
+// Capabilities are examples, not claims about any particular vendor.
+func TemplateDefinition() Definition {
+	return Definition{
+		SchemaVersion: 2, ID: "my-provider", Name: "我的供应商", BaseURL: "https://example.com/v1", Enabled: true,
+		Auth: &AuthConfig{Type: "bearer"}, ProtocolGroups: DefaultProtocolGroups(),
+		Models: []Model{
+			{ID: "text-model", Name: "文本模型", ProtocolGroup: "text", Capabilities: &Capabilities{Input: []string{"text", "image"}, Output: []generation.Kind{generation.KindText}, Operations: []string{"generate"}}},
+			{ID: "image-model", Name: "图片模型", ProtocolGroup: "image", Capabilities: &Capabilities{Input: []string{"text", "image"}, Output: []generation.Kind{generation.KindImage}, Operations: []string{"generate", "edit", "reference"}}},
+			{ID: "video-model", Name: "视频模型", ProtocolGroup: "video", Capabilities: &Capabilities{Input: []string{"text", "image", "video", "audio"}, Output: []generation.Kind{generation.KindVideo}, Operations: []string{"generate", "reference", "firstFrame", "lastFrame"}}, RequestOverride: &Wire{}, ResultOverride: &Wire{}},
+			{ID: "audio-model", Name: "音频模型", ProtocolGroup: "audio", Capabilities: &Capabilities{Input: []string{"text", "audio"}, Output: []generation.Kind{generation.KindAudio}, Operations: []string{"generate", "reference"}}, RequestOverride: &Wire{}, ResultOverride: &Wire{}},
+		},
+	}.Normalize()
+}
+
 // Validate validates without making requests or executing source code.
 func (d Definition) Validate() error {
+	if err := d.validateDeclaration(); err != nil {
+		return err
+	}
+	d = d.Normalize()
 	fail := func(message string) error { return fmt.Errorf("%w: %s", ErrInvalid, message) }
-	if d.SchemaVersion != 1 {
+	if d.SchemaVersion != 1 && d.SchemaVersion != 2 {
 		return fail("不支持的配置文件版本")
 	}
 	if !identifier.MatchString(d.ID) {
@@ -252,6 +451,13 @@ func (d Definition) Validate() error {
 	}
 	if len(d.Models) == 0 || len(d.Models) > 200 {
 		return fail("需要 1 至 200 个模型")
+	}
+	if d.Auth != nil {
+		switch d.Auth.Type {
+		case "", "bearer", "header", "none":
+		default:
+			return fail("不支持的认证类型")
+		}
 	}
 	seen := map[string]bool{}
 	for _, m := range d.Models {
@@ -272,6 +478,9 @@ func (d Definition) Validate() error {
 		if m.ContextWindow < 0 || m.MaxOutputTokens < 0 || (m.ContextWindow > 0 && m.MaxOutputTokens > m.ContextWindow) {
 			return fail("模型 token 上限无效")
 		}
+		if m.Kind == "unknown" && d.SchemaVersion == 2 {
+			continue
+		}
 		switch m.Protocol {
 		case Chat, Responses, Anthropic:
 			if m.Kind != generation.KindText || m.Generation || m.Editing {
@@ -281,7 +490,7 @@ func (d Definition) Validate() error {
 			if m.Kind != generation.KindImage || (!m.Generation && !m.Editing) || m.Streaming || m.Tools || m.Vision {
 				return fail("图片协议与模型能力不匹配")
 			}
-			if m.MaxReferenceImages < 0 || m.MaxReferenceImages > 16 || (m.Editing && m.MaxReferenceImages == 0) {
+			if m.MaxReferenceImages < 0 || m.MaxReferenceImages > 30 || (m.Editing && m.MaxReferenceImages == 0 && m.Capabilities == nil) {
 				return fail("图片编辑需声明 1 至 16 张参考图")
 			}
 			for _, format := range m.OutputFormats {
@@ -289,9 +498,13 @@ func (d Definition) Validate() error {
 					return fail("不支持的图片输出格式")
 				}
 			}
-		case Videos, Audios:
+		case Videos, OpenAIVideos, Audios:
 			if message := asyncMediaProblem(m); message != "" {
 				return fail(message)
+			}
+		case ScriptedHTTP:
+			if m.Kind == generation.Kind("unknown") || m.Kind == "" {
+				return fail("scripted-http-v1 模型需声明输出模态")
 			}
 		case ComfyUI:
 			if message := comfyUIProblem(m); message != "" {
@@ -320,9 +533,13 @@ func asyncMediaProblem(m Model) string {
 	if m.MaxReferenceImages < 0 || m.MaxReferenceImages > 30 {
 		return "参考素材数量需在 0 至 30 之间"
 	}
+	// 带角色的图片数组必须有角色词表：没有词表就只能编号，等于瞎猜角色名。
+	if w := m.wire(); w.ImageWithRolesField != "" && len(capabilityParams(m).ReferenceRoles) == 0 {
+		return "imageWithRolesField 需要同时声明 referenceRoles"
+	}
 	// Only the video family has a reference contract we can honour (image_urls).
 	// Accepting the field for audio would send image references to an audio relay.
-	if m.Protocol == Audios && m.MaxReferenceImages > 0 {
+	if m.Protocol == Audios && m.MaxReferenceImages > 0 && m.Capabilities == nil {
 		return "音频协议暂不支持参考素材"
 	}
 	for _, path := range []string{m.SubmitPath, m.PollPath, m.ContentPath} {
@@ -344,7 +561,7 @@ func asyncMediaProblem(m Model) string {
 	}
 	// Audio relays have no common layout, so an audio model states its own endpoints
 	// instead of inheriting a video default that probably does not exist there.
-	if m.Protocol == Audios && (m.SubmitPath == "" || m.PollPath == "") {
+	if m.Protocol == Audios && m.Capabilities == nil && (m.SubmitPath == "" || m.PollPath == "") {
 		return "音频接口没有统一布局，请填写提交与查询路径"
 	}
 	return ""
@@ -417,24 +634,53 @@ func KeyName(id string) string { return "custom-provider:" + id + ":api-key" }
 
 // RouteID remains stable across display name, endpoint and credential changes.
 func (d Definition) RouteID(m Model) string {
+	if validRouteID(m.RouteID, d.ProviderID()) {
+		return m.RouteID
+	}
+	m = d.NormalizeModel(m)
 	h := sha256.Sum256([]byte(m.Protocol + "\x00" + m.ID))
 	return d.ProviderID() + "-" + hex.EncodeToString(h[:12])
 }
 
 // Route builds the existing generation contract for one custom model.
 func (d Definition) Route(m Model) generation.ModelRoute {
+	m = d.NormalizeModel(m)
 	id := d.RouteID(m)
-	supportsReferenceURLs := m.Editing || m.Vision
-	if m.Kind == generation.KindVideo || m.Kind == generation.KindAudio || m.Protocol == ComfyUI {
-		supportsReferenceURLs = m.MaxReferenceImages > 0
+	referenceCapability := m.referenceCapability()
+	supportsReferenceURLs := referenceCapability != "unsupported"
+	referenceKinds := []generation.Kind{}
+	if caps := m.Capabilities; caps != nil {
+		for _, input := range caps.Input {
+			kind := generation.Kind(input)
+			if kind == generation.KindImage || kind == generation.KindVideo || kind == generation.KindAudio {
+				referenceKinds = append(referenceKinds, kind)
+			}
+		}
 	}
 	authKeys := []string{KeyName(d.ID)}
-	if m.Protocol == ComfyUI {
+	if m.Protocol == ComfyUI || d.Auth != nil && d.Auth.Type == "none" {
 		// A local ComfyUI instance authenticates nothing, so the route must not
 		// stay unavailable just because no credential was ever stored.
 		authKeys = nil
 	}
-	return generation.ModelRoute{ID: id, FamilyID: id, VersionID: id, LegacyModelID: id, Label: m.Name, Kind: m.Kind, Provider: d.ProviderID(), Model: m.ID, Adapter: m.Protocol, Async: IsAsyncProtocol(m.Protocol), Status: generation.RouteStatusAvailable, SupportsReferenceURLs: supportsReferenceURLs, MaxReferenceURLs: m.MaxReferenceImages, AuthKeys: authKeys, Params: routeParams(m), Combos: modelParamCombos(m)}
+	maxImages, maxVideos, maxAudios := 0, 0, 0
+	if caps := m.Capabilities; caps != nil {
+		if caps.Params.MaxReferenceImages != nil {
+			maxImages = *caps.Params.MaxReferenceImages
+		}
+		if caps.Params.MaxReferenceVideos != nil {
+			maxVideos = *caps.Params.MaxReferenceVideos
+		}
+		if caps.Params.MaxReferenceAudios != nil {
+			maxAudios = *caps.Params.MaxReferenceAudios
+		}
+	}
+	return generation.ModelRoute{ID: id, FamilyID: id, VersionID: id, LegacyModelID: id, Label: m.Name, Kind: m.Kind, Provider: d.ProviderID(), Model: m.ID, Adapter: m.Protocol, Async: IsAsyncProtocol(m.Protocol) && m.Kind != generation.KindText, Status: generation.RouteStatusAvailable, SupportsReferenceURLs: supportsReferenceURLs, ReferenceCapability: referenceCapability, ReferenceKinds: referenceKinds, MaxReferenceURLs: m.MaxReferenceImages, MaxReferenceImages: maxImages, MaxReferenceVideos: maxVideos, MaxReferenceAudios: maxAudios, AuthKeys: authKeys, Params: routeParams(m), Combos: modelParamCombos(m)}
+}
+
+// NormalizeModel applies protocol-group and capability defaults to one model.
+func (d Definition) NormalizeModel(model Model) Model {
+	return d.normalizeModel(model)
 }
 
 // paramSource is one declared capability list and the route param it feeds.
@@ -444,26 +690,44 @@ type paramSource struct {
 	values []string
 }
 
+// capabilityParams returns the declared v2 param block, or a zero value when the
+// model still uses only the legacy flat capability fields.
+func capabilityParams(m Model) CapabilityParams {
+	if m.Capabilities == nil {
+		return CapabilityParams{}
+	}
+	return m.Capabilities.Params
+}
+
+// requiredParam reports whether the upstream API rejects a request without this
+// parameter. A required param is never silently defaulted or dropped.
+func requiredParam(m Model, name string) bool {
+	return containsString(capabilityParams(m).RequiredParams, name)
+}
+
 // routeParams turns declared capabilities into the picker's select params.
 // A model with no declared values simply exposes no param, which keeps the
 // request honest instead of guessing a value the relay never confirmed.
 func routeParams(m Model) []generation.ParamSpec {
 	resolutions, ratios := modelPixelOptions(m)
+	caps := capabilityParams(m)
 	var sources []paramSource
 	switch m.Kind {
 	case generation.KindImage:
 		sources = []paramSource{
 			{"size", "尺寸", m.Sizes},
+			{"aspectRatio", "画面比例", m.Ratios},
+			{"resolution", "分辨率", m.Resolutions},
 			{"quality", "质量", m.Qualities},
 			{"outputFormat", "输出格式", m.OutputFormats},
 		}
 	case generation.KindAudio:
 		sources = []paramSource{
 			{"duration", "时长", m.Durations},
+			{"quality", "音质", m.Qualities},
 		}
 	case generation.KindVideo:
 		sources = []paramSource{
-			{"duration", "时长", m.Durations},
 			{"aspectRatio", "画面比例", ratios},
 			{"resolution", "分辨率", resolutions},
 			// 画质档位（标准 / FAST / MINI 之类）。中转的档位直接决定单价，
@@ -471,9 +735,30 @@ func routeParams(m Model) []generation.ParamSpec {
 			{"quality", "画质", m.Qualities},
 			{"videoMode", "生成模式", m.VideoModes},
 		}
+		if len(m.Durations) > 0 {
+			sources = append([]paramSource{{"duration", "时长", m.Durations}}, sources...)
+		}
 	}
 	params := []generation.ParamSpec{}
 	for _, source := range sources {
+		if source.name == "size" && len(source.values) == 0 && len(m.Resolutions) > 0 {
+			continue
+		}
+		// Only a model that explicitly says it is unknown may fall back to
+		// generic suggestions. A model with a declared capability list must
+		// not gain invented options merely because one list is empty.
+		unknown := len(source.values) == 0 && m.Capabilities != nil && m.Capabilities.Unknown && m.Protocol != ComfyUI
+		// 视频的比例和清晰度是平台默认项：模型没声明也要有，
+		// 否则用户连画幅和清晰度都选不了。
+		if !unknown && len(source.values) == 0 && m.Kind == generation.KindVideo && (source.name == "resolution" || source.name == "aspectRatio") && m.Protocol != ComfyUI {
+			unknown = true
+		}
+		if unknown {
+			source.values = suggestedParamValues(m.Kind, source.name)
+			if source.name == "resolution" && m.Kind == generation.KindImage {
+				source.values = nil
+			}
+		}
 		if len(source.values) == 0 {
 			continue
 		}
@@ -485,7 +770,67 @@ func routeParams(m Model) []generation.ParamSpec {
 			}
 			options = append(options, generation.ParamOption{Label: label, Value: value})
 		}
-		params = append(params, generation.ParamSpec{Name: source.name, Label: source.label, Type: "select", Options: options, Default: source.values[0]})
+		spec := generation.ParamSpec{
+			Name:        source.name,
+			Label:       source.label,
+			Type:        "select",
+			Options:     options,
+			AllowCustom: unknown,
+			Required:    requiredParam(m, source.name),
+		}
+		if !unknown {
+			spec.Default = source.values[0]
+		} else {
+			spec.Help = "上游未声明可选值，以下为通用选项，支持情况以上游返回为准"
+		}
+		params = append(params, spec)
+	}
+	if m.Kind == generation.KindVideo && len(m.Durations) == 0 && caps.DurationRange != nil {
+		minimum, maximum := caps.DurationRange.Min, caps.DurationRange.Max
+		step := caps.DurationRange.Step
+		if step <= 0 {
+			step = 1
+		}
+		spec := generation.ParamSpec{
+			Name:     "duration",
+			Label:    "时长",
+			Type:     "number",
+			Required: requiredParam(m, "duration"),
+			Min:      &minimum,
+			Max:      &maximum,
+			Step:     &step,
+			Default:  minimum,
+		}
+		params = append([]generation.ParamSpec{spec}, params...)
+	}
+	// 视频时长：上游没声明就是平台默认区间，用户自己拖；不编具体秒数。
+	if m.Kind == generation.KindVideo && len(m.Durations) == 0 && caps.DurationRange == nil && m.Protocol != ComfyUI {
+		minimum, maximum := platformVideoDurationMin, platformVideoDurationMax
+		step, seed := platformVideoDurationStep, platformVideoDurationSeed
+		spec := generation.ParamSpec{
+			Name:     "duration",
+			Label:    "时长",
+			Type:     "number",
+			Required: requiredParam(m, "duration"),
+			Min:      &minimum,
+			Max:      &maximum,
+			Step:     &step,
+			Default:  seed,
+			Help:     "平台默认区间 3–30 秒；该模型声明了时长时以声明为准",
+		}
+		params = append([]generation.ParamSpec{spec}, params...)
+	}
+	if m.Kind == generation.KindVideo && caps.Audio != nil && caps.Audio.Supported {
+		spec := generation.ParamSpec{
+			Name:     "generateAudio",
+			Label:    "生成音频",
+			Type:     "boolean",
+			Required: requiredParam(m, "generateAudio"),
+		}
+		if caps.Audio.Default != nil {
+			spec.Default = *caps.Audio.Default
+		}
+		params = append(params, spec)
 	}
 	if m.Protocol == ComfyUI {
 		for _, param := range comfyRawParams() {

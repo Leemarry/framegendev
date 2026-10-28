@@ -5,10 +5,11 @@ import { immer } from "zustand/middleware/immer";
 interface UIPreferencesState {
 	generationHistoryPanelWidth: number;
 	generationInputPanelHeight: number;
+	generationInputPanelHeightCustomized: boolean;
 	generationInspectorWidth: number;
 	workspaceSidebarWidth: number;
 	setGenerationHistoryPanelWidth: (width: number) => void;
-	setGenerationInputPanelHeight: (height: number) => void;
+	setGenerationInputPanelHeight: (height: number, customized?: boolean) => void;
 	setGenerationInspectorWidth: (width: number) => void;
 	setWorkspaceSidebarWidth: (width: number) => void;
 }
@@ -18,6 +19,7 @@ const uiPreferencesStoreKey = "ui-preferences.v1";
 const defaultUIPreferences = {
 	generationHistoryPanelWidth: 380,
 	generationInputPanelHeight: 300,
+	generationInputPanelHeightCustomized: false,
 	generationInspectorWidth: 448,
 	workspaceSidebarWidth: 260,
 } as const;
@@ -33,9 +35,10 @@ export const useUIPreferencesStore = create<UIPreferencesState>()(
 				set((state) => {
 					state.generationHistoryPanelWidth = width;
 				}),
-			setGenerationInputPanelHeight: (height) =>
+			setGenerationInputPanelHeight: (height, customized = true) =>
 				set((state) => {
 					state.generationInputPanelHeight = height;
+					state.generationInputPanelHeightCustomized = customized;
 				}),
 			setGenerationInspectorWidth: (width) =>
 				set((state) => {
@@ -53,6 +56,7 @@ export const useUIPreferencesStore = create<UIPreferencesState>()(
 			partialize: (state) => ({
 				generationHistoryPanelWidth: state.generationHistoryPanelWidth,
 				generationInputPanelHeight: state.generationInputPanelHeight,
+				generationInputPanelHeightCustomized: state.generationInputPanelHeightCustomized,
 				generationInspectorWidth: state.generationInspectorWidth,
 				workspaceSidebarWidth: state.workspaceSidebarWidth,
 			}),
@@ -64,6 +68,7 @@ export const useUIPreferencesStore = create<UIPreferencesState>()(
 									UIPreferencesState,
 									| "generationHistoryPanelWidth"
 									| "generationInputPanelHeight"
+									| "generationInputPanelHeightCustomized"
 									| "generationInspectorWidth"
 									| "workspaceSidebarWidth"
 								>
@@ -79,6 +84,10 @@ export const useUIPreferencesStore = create<UIPreferencesState>()(
 						state.generationInputPanelHeight,
 						defaultUIPreferences.generationInputPanelHeight,
 					),
+					generationInputPanelHeightCustomized:
+						typeof state.generationInputPanelHeightCustomized === "boolean"
+							? state.generationInputPanelHeightCustomized
+							: defaultUIPreferences.generationInputPanelHeightCustomized,
 					generationInspectorWidth: finiteNumberOrDefault(
 						state.generationInspectorWidth,
 						defaultUIPreferences.generationInspectorWidth,

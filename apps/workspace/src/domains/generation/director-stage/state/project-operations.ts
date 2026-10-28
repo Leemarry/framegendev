@@ -408,6 +408,65 @@ export const addCamera = (
 	};
 };
 
+/** 复制一个场景对象，供导演台的 Ctrl/Cmd+C、V 使用。 */
+export const duplicateObject = (project: DirectorProject, objectId: string): DirectorProject => {
+	const source = project.objects.find((object) => object.id === objectId);
+	if (!source) return project;
+	const position: Vec3 = [
+		source.transform.position[0] + placementStep,
+		source.transform.position[1],
+		source.transform.position[2],
+	];
+	const name = `${source.name} 副本`;
+
+	if (source.kind === "camera") {
+		const sourceCamera = project.cameras.find((camera) => camera.id === source.linkedCameraId);
+		if (!sourceCamera) return project;
+		const cameraId = nextObjectId(
+			project.cameras.map((camera) => camera.id),
+			"cam_",
+			project.cameras.length + 1,
+		);
+		const cameraObjectId = nextObjectId(
+			project.objects.map((object) => object.id),
+			"cam_object_",
+			project.objects.filter((object) => object.kind === "camera").length + 1,
+		);
+		const camera: DirectorCamera = {
+			...sourceCamera,
+			id: cameraId,
+			name,
+			transform: { ...sourceCamera.transform, position },
+		};
+		const cameraObject: DirectorCameraObject = {
+			...source,
+			id: cameraObjectId,
+			name,
+			linkedCameraId: cameraId,
+			transform: { ...source.transform, position },
+		};
+		return {
+			...project,
+			cameras: [...project.cameras, camera],
+			objects: [...project.objects, cameraObject],
+			activeCameraId: cameraId,
+		};
+	}
+
+	const prefix = source.kind === "character" ? "char_copy_" : "obj_copy_";
+	const clone: DirectorObject = {
+		...source,
+		id: nextObjectId(
+			project.objects.map((object) => object.id),
+			prefix,
+			project.objects.filter((object) => object.kind === source.kind).length + 1,
+		),
+		name,
+		transform: { ...source.transform, position },
+	};
+	return { ...project, objects: [...project.objects, clone] };
+};
+
 /** 改机位；FOV 按限位夹紧，位置与名称同步到场景替身。 */
 export const updateCamera = (
 	project: DirectorProject,

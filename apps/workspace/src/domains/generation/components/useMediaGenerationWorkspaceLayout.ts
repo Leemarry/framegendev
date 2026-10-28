@@ -1,13 +1,14 @@
 import type React from "react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { clampNumber } from "@/domains/generation/components/mediaGenerationHelpers";
 import { useUIPreferencesStore } from "@/shared/stores/ui-preferences";
 
 const inputPanelDefaultHeight = 300;
-const inputPanelMinHeight = 220;
-const resultPanelMinHeight = 220;
+const inputPanelDefaultRatio = 0.68;
+export const inputPanelMinHeight = 220;
+const resultPanelMinHeight = 120;
 
-export const resizeHandleHeight = 1;
+export const resizeHandleHeight = 10;
 export const historyResizeHandleWidth = 1;
 export const resizeKeyboardStep = 24;
 export const historyPanelWidth = {
@@ -19,10 +20,8 @@ export const historyPanelWidth = {
 } as const;
 
 export const useMediaGenerationWorkspaceLayout = ({
-	rightPaneRef,
 	workspaceRef,
 }: {
-	rightPaneRef: React.RefObject<HTMLDivElement | null>;
 	workspaceRef: React.RefObject<HTMLFormElement | null>;
 }) => {
 	const setStoredHistoryWidth = useUIPreferencesStore(
@@ -32,12 +31,19 @@ export const useMediaGenerationWorkspaceLayout = ({
 		(state) => state.setGenerationInputPanelHeight,
 	);
 	const [inputPanelHeight, setInputPanelHeight] = useState(() => readInputPanelHeightPreference());
+	const [inputPanelHeightCustomized, setInputPanelHeightCustomized] = useState(
+		() => useUIPreferencesStore.getState().generationInputPanelHeightCustomized,
+	);
+	const inputPanelHeightCustomizedRef = useRef(inputPanelHeightCustomized);
+	inputPanelHeightCustomizedRef.current = inputPanelHeightCustomized;
 	const [historyWidth, setHistoryWidth] = useState(() => readHistoryPanelWidthPreference());
+	const [promptExpanded, setPromptExpanded] = useState(false);
+	const [workspaceHeight, setWorkspaceHeight] = useState(0);
 
 	const clampInputPanelHeight = useCallback(
 		(height: number, paneHeight?: number) => {
 			const measuredPaneHeight =
-				paneHeight ?? rightPaneRef.current?.getBoundingClientRect().height ?? 0;
+				paneHeight ?? workspaceRef.current?.getBoundingClientRect().height ?? 0;
 			if (measuredPaneHeight <= 0) return Math.max(inputPanelMinHeight, height);
 
 			const maxHeight = Math.max(
@@ -46,8 +52,14 @@ export const useMediaGenerationWorkspaceLayout = ({
 			);
 			return Math.min(Math.max(height, inputPanelMinHeight), maxHeight);
 		},
-		[rightPaneRef],
+		[workspaceRef],
 	);
+
+	const inputPanelMaxHeight = Math.max(
+		inputPanelMinHeight,
+		workspaceHeight - resultPanelMinHeight - resizeHandleHeight,
+	);
+	const togglePromptExpanded = useCallback(() => setPromptExpanded((value) => !value), []);
 
 	const clampHistoryWidth = useCallback(
 		(width: number, containerWidth?: number) => {
@@ -72,8 +84,8 @@ export const useMediaGenerationWorkspaceLayout = ({
 	}, [historyWidth, setStoredHistoryWidth]);
 
 	useEffect(() => {
-		setStoredInputPanelHeight(inputPanelHeight);
-	}, [inputPanelHeight, setStoredInputPanelHeight]);
+		setStoredInputPanelHeight(inputPanelHeight, inputPanelHeightCustomized);
+	}, [inputPanelHeight, inputPanelHeightCustomized, setStoredInputPanelHeight]);
 
 	useEffect(() => {
 		const clampToContainer = () => {
@@ -94,6 +106,32 @@ export const useMediaGenerationWorkspaceLayout = ({
 		window.addEventListener("resize", clampToContainer);
 		return () => window.removeEventListener("resize", clampToContainer);
 	}, [clampInputPanelHeight]);
+
+	useEffect(() => {
+		const element = workspaceRef.current;
+		if (!element) return;
+
+		const updateWorkspaceHeight = () => {
+			const measuredHeight = element.getBoundingClientRect().height;
+			setWorkspaceHeight(measuredHeight);
+			if (!inputPanelHeightCustomizedRef.current && measuredHeight > 0) {
+				setInputPanelHeight(
+					clampInputPanelHeight(measuredHeight * inputPanelDefaultRatio, measuredHeight),
+				);
+			}
+		};
+		updateWorkspaceHeight();
+		window.addEventListener("resize", updateWorkspaceHeight);
+
+		const observer =
+			typeof ResizeObserver === "undefined" ? null : new ResizeObserver(updateWorkspaceHeight);
+		observer?.observe(element);
+
+		return () => {
+			window.removeEventListener("resize", updateWorkspaceHeight);
+			observer?.disconnect();
+		};
+	}, [clampInputPanelHeight, workspaceRef]);
 
 	const startHistoryResize = useCallback(
 		(event: React.PointerEvent<HTMLDivElement>) => {
@@ -130,13 +168,14 @@ export const useMediaGenerationWorkspaceLayout = ({
 
 	const startInputPanelResize = useCallback(
 		(event: React.PointerEvent<HTMLDivElement>) => {
-			const pane = rightPaneRef.current;
-			if (!pane) return;
+			const workspace = workspaceRef.current;
+			if (!workspace) return;
 
 			event.preventDefault();
+			setInputPanelHeightCustomized(true);
 			const startY = event.clientY;
 			const startHeight = inputPanelHeight;
-			const paneHeight = pane.getBoundingClientRect().height;
+			const paneHeight = workspace.getBoundingClientRect().height;
 			const previousCursor = document.body.style.cursor;
 			const previousUserSelect = document.body.style.userSelect;
 
@@ -160,7 +199,7 @@ export const useMediaGenerationWorkspaceLayout = ({
 			window.addEventListener("pointerup", stopResize);
 			window.addEventListener("pointercancel", stopResize);
 		},
-		[clampInputPanelHeight, inputPanelHeight, rightPaneRef],
+		[clampInputPanelHeight, inputPanelHeight, workspaceRef],
 	);
 
 	const nudgeHistoryWidth = useCallback(
@@ -172,6 +211,7 @@ export const useMediaGenerationWorkspaceLayout = ({
 
 	const nudgeInputPanelHeight = useCallback(
 		(delta: number) => {
+			setInputPanelHeightCustomized(true);
 			setInputPanelHeight((height) => clampInputPanelHeight(height + delta));
 		},
 		[clampInputPanelHeight],
@@ -180,10 +220,13 @@ export const useMediaGenerationWorkspaceLayout = ({
 	return {
 		historyWidth,
 		inputPanelHeight,
+		inputPanelMaxHeight,
 		nudgeHistoryWidth,
 		nudgeInputPanelHeight,
+		promptExpanded,
 		startHistoryResize,
 		startInputPanelResize,
+		togglePromptExpanded,
 	};
 };
 
@@ -194,8 +237,12 @@ const readHistoryPanelWidthPreference = () =>
 		historyPanelWidth.max,
 	);
 
-const readInputPanelHeightPreference = () =>
-	Math.max(
-		useUIPreferencesStore.getState().generationInputPanelHeight || inputPanelDefaultHeight,
+const readInputPanelHeightPreference = () => {
+	const preferences = useUIPreferencesStore.getState();
+	if (!preferences.generationInputPanelHeightCustomized) return inputPanelDefaultHeight;
+
+	return Math.max(
+		preferences.generationInputPanelHeight || inputPanelDefaultHeight,
 		inputPanelMinHeight,
 	);
+};

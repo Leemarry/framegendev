@@ -550,6 +550,22 @@ func (runtime *AgentRuntime) runAgent(
 		"timeout_ms", runtime.config.RunTimeout.Milliseconds(),
 		"has_acp_session", acpSessionState.SessionID != "",
 	)
+	// The browser normally sends the active document and a selection of related
+	// documents. Automation callers often send only the active storyboard. The
+	// prompt builder can only emit real mention:// links when the complete
+	// project resource set is present, so hydrate that context immediately
+	// before invoking the runner. Explicit request documents win over the
+	// workspace snapshot because they may contain unsaved edits.
+	var hydrateErr error
+	payload, hydrateErr = runtime.hydrateWorkspaceDocumentContext(payload)
+	if hydrateErr != nil {
+		message := fmt.Sprintf("读取项目文档上下文失败：%v", hydrateErr)
+		_ = finishRun("failed", message)
+		slog.Error("agent workspace document context hydration failed", "session_id", payload.SessionID, "run_id", runID, "project_id", payload.ProjectID, "error", hydrateErr)
+		publish(AgentEvent{Type: "agent.run.failed", Message: message})
+		return
+	}
+
 	result, err := runtime.runner.Run(ctx, AgentRunRequest{
 		SessionID:             payload.SessionID,
 		RunID:                 runID,
@@ -631,6 +647,53 @@ func (runtime *AgentRuntime) runAgent(
 			ACPSessionID: result.ACPSessionID,
 		})
 	}
+}
+
+// hydrateWorkspaceDocumentContext merges the authoritative workspace snapshot
+// into a request before prompt construction. A request-provided document with
+// the same ID is retained verbatim so unsaved editor changes are never
+// replaced by an older on-disk version.
+func (runtime *AgentRuntime) hydrateWorkspaceDocumentContext(payload AgentMessageRequest) (AgentMessageRequest, error) {
+	if runtime == nil || runtime.workspace == nil || strings.TrimSpace(payload.ProjectID) == "" {
+		return payload, nil
+	}
+
+	state, err := runtime.workspace.ListWorkspaceDocuments(payload.ProjectID)
+	if err != nil {
+		return payload, fmt.Errorf("项目文档列表不可用: %w", err)
+	}
+
+	workspaceDocuments := AgentDocumentContextsFromWorkspaceDocuments(state.Documents)
+	merged := make([]AgentDocumentContext, 0, len(workspaceDocuments)+len(payload.Documents))
+	seen := make(map[string]struct{}, len(workspaceDocuments)+len(payload.Documents))
+	requestDocuments := payload.Documents
+	if payload.Document != nil {
+		requestDocuments = append([]AgentDocumentContext{*payload.Document}, requestDocuments...)
+	}
+	for _, document := range requestDocuments {
+		id := strings.TrimSpace(document.ID)
+		if id == "" {
+			continue
+		}
+		if _, exists := seen[id]; exists {
+			continue
+		}
+		seen[id] = struct{}{}
+		merged = append(merged, document)
+	}
+	for _, document := range workspaceDocuments {
+		id := strings.TrimSpace(document.ID)
+		if id == "" {
+			continue
+		}
+		if _, exists := seen[id]; exists {
+			continue
+		}
+		seen[id] = struct{}{}
+		merged = append(merged, document)
+	}
+	payload.Documents = merged
+	return payload, nil
 }
 
 func (runtime *AgentRuntime) applyDocumentProposal(

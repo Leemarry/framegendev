@@ -35,6 +35,8 @@ import type { WorkflowNode } from "../../lib/workflow-schema-v4";
 export interface WorkflowDirectorStageProps {
 	node: WorkflowNode;
 	projectId: string;
+	/** 从工作流节点外的快速助手带进来的首句描述。 */
+	assistantPrompt?: string;
 	/** 写回节点配置；与画布其他配置编辑走同一条更新路径。 */
 	onConfigChange: (config: WorkflowNode["data"]["config"]) => void;
 	onClose: () => void;
@@ -51,6 +53,7 @@ export interface WorkflowDirectorStageProps {
 export const WorkflowDirectorStage = ({
 	node,
 	projectId,
+	assistantPrompt,
 	onConfigChange,
 	onClose,
 	onAssets,
@@ -197,6 +200,7 @@ export const WorkflowDirectorStage = ({
 						panoramas={panoramas}
 						onRemovePanorama={onRemovePanorama}
 						project={project}
+						assistantPrompt={assistantPrompt}
 						onChange={persist}
 						onExit={busy ? undefined : onClose}
 						onCapture={(shots) => {

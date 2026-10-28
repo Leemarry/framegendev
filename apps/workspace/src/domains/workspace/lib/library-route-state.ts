@@ -15,12 +15,14 @@ import type {
  * `q`, `tag`, `sort`, `resource`, `source`, `usage`, `minRating`, `favorite`,
  * `includeDescendants` and `folder`. `source` and `sort` keep our own value space
  * because the official ones (upload/browser/…, created-desc) do not map onto our
- * media/selected and updatedDesc filters without losing information.
+ * media/selected and updatedDesc filters without losing information. `hideText`
+ * is our own default-on switch that keeps text files out of the visual library.
  */
 export interface LibraryRouteFilters {
 	browseScope: "directory" | "all";
 	favorite: AssetLibraryFavoriteFilter;
 	folderId: string;
+	hideText: boolean;
 	includeSubfolders: boolean;
 	kind: AssetLibraryKindFilter;
 	provenance: AssetLibraryProvenanceFilter;
@@ -38,6 +40,7 @@ export const defaultLibraryRouteFilters: LibraryRouteFilters = {
 	browseScope: "directory",
 	favorite: "all",
 	folderId: "",
+	hideText: true,
 	includeSubfolders: false,
 	kind: "all",
 	provenance: "all",
@@ -106,15 +109,23 @@ const readRating = (params: URLSearchParams): AssetLibraryRatingFilter => {
 	return String(minRating) as AssetLibraryRatingFilter;
 };
 
+/**
+ * normalizeLibraryRouteFilters keeps the text type and the default-on text
+ * switch mutually exclusive: choosing "文本" reveals text even in old links.
+ */
+export const normalizeLibraryRouteFilters = (filters: LibraryRouteFilters): LibraryRouteFilters =>
+	filters.kind === "text" && filters.hideText ? { ...filters, hideText: false } : filters;
+
 /** readLibraryRouteFilters parses the asset library filters out of a query string. */
 export const readLibraryRouteFilters = (search: string): LibraryRouteFilters => {
 	const params = new URLSearchParams(search);
 
-	return {
+	return normalizeLibraryRouteFilters({
 		browseScope: params.get("view") === "assets" ? "all" : "directory",
 		favorite: params.get("favorite") === "favorite" ? "favorite" : "all",
 		// `folderId` is the legacy name and stays readable until old links age out.
 		folderId: params.get("folder") ?? params.get("folderId") ?? "",
+		hideText: params.get("hideText") !== "false",
 		includeSubfolders: params.get("includeDescendants") === "true",
 		kind: pick(kindValues, params.get("kind"), "all"),
 		provenance: pick(provenanceValues, params.get("provenance"), "all"),
@@ -126,7 +137,7 @@ export const readLibraryRouteFilters = (search: string): LibraryRouteFilters => 
 		status: params.get("status") === "trashed" ? "trashed" : "ready",
 		tag: params.get("tag") ?? "",
 		usage: pick(usageValues, params.get("usage"), "all"),
-	};
+	});
 };
 
 /** patchLibraryRouteSearch applies a filter patch and returns the new query string. */
@@ -135,12 +146,16 @@ export const patchLibraryRouteSearch = (
 	patch: Partial<LibraryRouteFilters>,
 ): string => {
 	const params = new URLSearchParams(currentSearch);
-	const next = { ...readLibraryRouteFilters(currentSearch), ...patch };
+	const next = normalizeLibraryRouteFilters({
+		...readLibraryRouteFilters(currentSearch),
+		...patch,
+	});
 
 	writeParam(params, "view", next.browseScope === "all" ? "assets" : "");
 	writeParam(params, "favorite", next.favorite === "favorite" ? "favorite" : "");
 	params.delete("folderId");
 	writeParam(params, "folder", next.folderId);
+	writeParam(params, "hideText", next.hideText ? "" : "false");
 	writeParam(params, "includeDescendants", next.includeSubfolders ? "true" : "");
 	writeParam(params, "kind", next.kind === "all" ? "" : next.kind);
 	writeParam(params, "provenance", next.provenance === "all" ? "" : next.provenance);

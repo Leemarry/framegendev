@@ -150,6 +150,9 @@ interface StageObjectView {
 	color?: string;
 	/** 机位替身的朝向标识，便于在视口里认出镜头方向。 */
 	cameraProxy?: THREE.Object3D;
+	/** 机位替身的醒目外扩取景线；仅编辑视口显示，出图时统一隐藏。 */
+	cameraHelper?: THREE.CameraHelper;
+	cameraHelperCamera?: THREE.PerspectiveCamera;
 	/** 用户的可见状态，与临时隐藏编辑辅助模型分开。 */
 	visible?: boolean;
 	/** 名称标签（Sprite）。 */
@@ -456,30 +459,73 @@ export const createDirectorStage = (onInvalidate?: () => void): DirectorStage =>
 		view.root.visible = object.visible;
 	};
 
-	/** 机位替身：机身 + 镜头锥，便于在视口里看到机位在哪。 */
-	const syncCameraProxy = (view: StageObjectView) => {
-		if (view.cameraProxy) return;
+	/** 机位替身视觉参数：让相机在深色场景里醒目，同时避免取景线占满整个视口。 */
+	const syncCameraProxy = (view: StageObjectView, data?: DirectorCamera) => {
+		if (view.cameraProxy) {
+			if (data && view.cameraHelperCamera) {
+				view.cameraHelperCamera.fov = clampToRange(
+					data.fov,
+					sceneLimits.cameraFov,
+					defaultCamera.fov,
+				);
+				view.cameraHelperCamera.aspect = 16 / 9;
+				view.cameraHelperCamera.far = 1.8;
+				view.cameraHelperCamera.updateProjectionMatrix();
+				view.cameraHelper?.update();
+			}
+			return;
+		}
 		const body = new THREE.Mesh(
 			new THREE.BoxGeometry(0.28, 0.2, 0.4),
-			new THREE.MeshStandardMaterial({ color: 0x2b3444, roughness: 0.6 }),
+			new THREE.MeshStandardMaterial({
+				color: 0xf59e0b,
+				emissive: 0x5b2b00,
+				emissiveIntensity: 0.35,
+				roughness: 0.45,
+				metalness: 0.1,
+			}),
 		);
+		body.name = "camera-body";
 		const lens = new THREE.Mesh(
 			new THREE.ConeGeometry(0.12, 0.24, 12),
 			new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.5 }),
 		);
+		lens.name = "camera-lens";
 		lens.rotation.x = Math.PI / 2;
 		lens.position.z = -0.3;
 		body.castShadow = true;
 		const proxy = new THREE.Group();
 		proxy.add(body, lens);
+		// CameraHelper 自带 near/far 平面和四条射线，正是导演台里用户需要的
+		// “相机朝哪里拍、能拍多宽”的空间提示。用亮青色与橙色机身区分角色模型。
+		const helperCamera = new THREE.PerspectiveCamera(
+			data ? clampToRange(data.fov, sceneLimits.cameraFov, defaultCamera.fov) : defaultCamera.fov,
+			16 / 9,
+			0.12,
+			1.8,
+		);
+		helperCamera.updateProjectionMatrix();
+		const helper = new THREE.CameraHelper(helperCamera);
+		const cyan = new THREE.Color(0x38bdf8);
+		helper.setColors(cyan, cyan, cyan, cyan, cyan);
+		const helperMaterial = helper.material as THREE.LineBasicMaterial;
+		helperMaterial.depthTest = false;
+		helperMaterial.transparent = true;
+		helperMaterial.opacity = 0.78;
+		helper.renderOrder = 3;
+		proxy.add(helper);
 		view.root.add(proxy);
 		view.cameraProxy = proxy;
+		view.cameraHelper = helper;
+		view.cameraHelperCamera = helperCamera;
 		disposables.push({
 			dispose: () => {
 				body.geometry.dispose();
 				(body.material as THREE.Material).dispose();
 				lens.geometry.dispose();
 				(lens.material as THREE.Material).dispose();
+				helper.geometry.dispose();
+				helperMaterial.dispose();
 			},
 		});
 	};
@@ -570,7 +616,10 @@ export const createDirectorStage = (onInvalidate?: () => void): DirectorStage =>
 			} else if (object.kind === "prop") {
 				syncProp(view, object);
 			} else {
-				syncCameraProxy(view);
+				syncCameraProxy(
+					view,
+					project.cameras.find((camera) => camera.id === object.linkedCameraId),
+				);
 				view.root.visible = object.visible;
 			}
 			applyTransform(view.root, object);

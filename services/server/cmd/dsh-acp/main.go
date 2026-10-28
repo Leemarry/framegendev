@@ -11,6 +11,7 @@ package main
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"strings"
@@ -24,6 +25,7 @@ const (
 	cliEnv     = "MEDIAGO_DSH_CLI"
 	profileEnv = "MEDIAGO_DSH_PROFILE"
 	homeEnv    = "MEDIAGO_DSH_HOME"
+	debugEnv   = "MEDIAGO_DSH_DEBUG"
 )
 
 func main() {
@@ -31,7 +33,7 @@ func main() {
 		Command: dshCommand(),
 		Profile: strings.TrimSpace(os.Getenv(profileEnv)),
 		Home:    strings.TrimSpace(os.Getenv(homeEnv)),
-		Stderr:  os.Stderr,
+		Stderr:  diagnosticWriter(),
 	}
 	if runner.Command == "" {
 		fmt.Fprintf(os.Stderr, "dsh-acp: %s is empty and no dsh launcher was found on PATH\n", cliEnv)
@@ -42,6 +44,16 @@ func main() {
 	connection := acp.NewAgentSideConnection(agent, os.Stdout, os.Stdin)
 	agent.SetAgentConnection(connection)
 	<-connection.Done()
+}
+
+// diagnosticWriter keeps routine runs quiet. The product renders anything the
+// adapter writes to stderr as a red「运行日志」card at the top of the reply, so
+// adapter diagnostics are opt-in via MEDIAGO_DSH_DEBUG instead of always on.
+func diagnosticWriter() io.Writer {
+	if strings.TrimSpace(os.Getenv(debugEnv)) != "" {
+		return os.Stderr
+	}
+	return io.Discard
 }
 
 // dshCommand resolves the DSH launcher, preferring the configured path over PATH.

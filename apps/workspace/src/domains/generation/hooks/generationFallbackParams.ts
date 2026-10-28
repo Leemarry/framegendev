@@ -913,18 +913,8 @@ function pippitSeedanceParamSet(allow1080p: boolean): GenerationParam[] {
 			{ label: "3:4", value: "3:4" },
 			{ label: "9:16", value: "9:16" },
 		]),
-		selectParam(
-			"resolution",
-			"分辨率",
-			"720p",
-			allow1080p
-				? [
-						{ label: "720p", value: "720p" },
-						{ label: "1080p", value: "1080p" },
-					]
-				: [{ label: "720p", value: "720p" }],
-		),
-		selectParam("duration", "时长", "5", jimengSeedanceDurationOptions()),
+		selectParam("resolution", "分辨率", "720p", videoResolutionOptions(allow1080p)),
+		videoDurationParam("4"),
 	];
 }
 
@@ -963,7 +953,7 @@ function libTVSeedanceParamSet(allowHighRes: boolean): GenerationParam[] {
 						{ label: "720p", value: "720p" },
 					],
 		),
-		selectParam("duration", "时长", "5", jimengSeedanceDurationOptions()),
+		videoDurationParam(),
 		boolParam("generateAudio", "生成音频", true),
 	];
 }
@@ -978,18 +968,8 @@ function jimengSeedanceParamSet(allow1080p: boolean): GenerationParam[] {
 			{ label: "9:16", value: "9:16" },
 			{ label: "21:9", value: "21:9" },
 		]),
-		selectParam(
-			"resolution",
-			"分辨率",
-			"720p",
-			allow1080p
-				? [
-						{ label: "720p", value: "720p" },
-						{ label: "1080p", value: "1080p" },
-					]
-				: [{ label: "720p", value: "720p" }],
-		),
-		selectParam("duration", "时长", "5", jimengSeedanceDurationOptions()),
+		selectParam("resolution", "分辨率", "720p", videoResolutionOptions(allow1080p)),
+		videoDurationParam(),
 	];
 }
 
@@ -1008,7 +988,7 @@ function seedanceParams(): GenerationParam[] {
 			{ label: "480p", value: "480p" },
 			{ label: "720p", value: "720p" },
 		]),
-		selectParam("duration", "时长", "4", seedanceDurationOptions()),
+		videoDurationParam("4"),
 		boolParam("generateAudio", "生成音频", false),
 		optionalNumberParam("seed", "种子", -1, 2147483647),
 		boolParam("watermark", "水印", false),
@@ -1017,21 +997,37 @@ function seedanceParams(): GenerationParam[] {
 	];
 }
 
-function jimengSeedanceDurationOptions() {
-	return Array.from({ length: 12 }, (_, index) => {
-		const seconds = String(index + 4);
-		return { label: `${seconds} 秒`, value: seconds };
+/**
+ * 视频时长：平台默认区间 3–30 秒，滑块直接落在这个区间上。
+ * 接入供应商后，由该模型在 provider.json 里声明的时长覆盖这里。
+ */
+function videoDurationParam(defaultValue = "5"): GenerationParam {
+	return withParamGroup({
+		name: "duration",
+		label: "时长",
+		type: "number",
+		default: defaultValue,
+		min: 3,
+		max: 30,
+		help: "平台默认区间 3–30 秒；该模型声明了时长时以声明为准。",
 	});
 }
 
-function seedanceDurationOptions() {
-	return [
-		{ label: "自动", value: "-1" },
-		...Array.from({ length: 12 }, (_, index) => {
-			const seconds = String(index + 4);
-			return { label: `${seconds} 秒`, value: seconds };
-		}),
-	];
+/** 视频清晰度：常规档 480p/720p，支持高分辨率的模型再加 1080p。 */
+function videoResolutionOptions(allow1080p: boolean) {
+	return allow1080p
+		? [
+				{ label: "720p", value: "720p" },
+				{ label: "1080p", value: "1080p" },
+			]
+		: [{ label: "720p", value: "720p" }];
+}
+
+function openRouterDurationOptions() {
+	return Array.from({ length: 13 }, (_, index) => {
+		const seconds = String(index + 3);
+		return { label: `${seconds} 秒`, value: seconds };
+	});
 }
 
 export function openRouterVideoParams(): GenerationParam[] {
@@ -1053,13 +1049,6 @@ export function openRouterVideoParams(): GenerationParam[] {
 		textParam("negativePrompt", "负向提示词", ""),
 		boolParam("generateAudio", "生成音频", false),
 	];
-}
-
-function openRouterDurationOptions() {
-	return Array.from({ length: 13 }, (_, index) => {
-		const seconds = String(index + 3);
-		return { label: `${seconds} 秒`, value: seconds };
-	});
 }
 
 export function textParams(): GenerationParam[] {

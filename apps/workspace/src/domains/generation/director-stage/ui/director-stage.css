@@ -56,7 +56,7 @@
    ============================================================ */
 .ds-top-bar {
 	display: grid;
-	grid-template-columns: var(--ds-left-width) minmax(0, 1fr) var(--ds-right-width);
+	grid-template-columns: var(--ds-left-width) minmax(0, 1fr) minmax(0, 330px);
 	align-items: center;
 	min-height: 70px;
 	padding: 0 20px;
@@ -85,7 +85,14 @@
 
 .ds-top-bar-actions {
 	justify-content: flex-end;
-	gap: 10px;
+	gap: 6px;
+	overflow: hidden;
+}
+
+.ds-selected-object {
+	flex: 1 1 84px;
+	max-width: 124px;
+	text-align: right;
 }
 
 /* 视图切换 —— `.mode-toggle`：212×44，按钮 100×36 */
@@ -134,6 +141,7 @@
 	place-items: center;
 	width: 36px;
 	height: 36px;
+	flex: 0 0 auto;
 	border: 1px solid color-mix(in srgb, var(--ds-border) 42%, transparent);
 	border-radius: 10px;
 	color: var(--ds-text-muted);
@@ -150,6 +158,101 @@
 	color: var(--ds-text);
 }
 
+/* 收起/退出/AI 都保留文字，避免只看见两个难以理解的符号。 */
+.ds-top-bar-button-wide {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 6px;
+	width: auto;
+	min-width: 72px;
+	flex: 0 0 auto;
+	padding: 0 10px;
+	font-size: 12px;
+	font-weight: 600;
+	white-space: nowrap;
+}
+
+.ds-top-bar-button-wide svg {
+	flex: 0 0 auto;
+}
+
+.ds-top-bar-button-exit {
+	min-width: 68px;
+	color: var(--destructive);
+}
+
+.ds-top-bar-button-exit:hover {
+	border-color: color-mix(in srgb, var(--destructive) 58%, transparent);
+	background: color-mix(in srgb, var(--destructive) 10%, transparent);
+	color: var(--destructive);
+}
+
+/* 工作流里的导演台空状态保留紧凑节点本体，AI 输入区由下方独立面板承载。 */
+.director-node-empty {
+	padding: 10px 8px 8px;
+}
+
+.director-node-assistant-panel {
+	pointer-events: auto;
+}
+
+/* 顶栏右侧动作在窄窗口里也保持一行；已选对象可以被压缩，按钮不能被压缩。 */
+@media (max-width: 980px) {
+	.ds-top-bar {
+		grid-template-columns: minmax(140px, auto) minmax(160px, 1fr) minmax(0, auto);
+		padding-inline: 12px;
+	}
+
+	.ds-top-bar-actions {
+		gap: 5px;
+	}
+
+	.ds-selected-object {
+		max-width: 76px;
+		font-size: 11px;
+	}
+
+	.ds-top-bar-button-wide {
+		min-width: 66px;
+		padding-inline: 8px;
+	}
+
+	.ds-top-bar-button-exit {
+		min-width: 68px;
+	}
+}
+
+@media (max-width: 760px) {
+	.ds-top-bar {
+		grid-template-columns: minmax(0, 1fr) minmax(0, auto);
+		min-height: 58px;
+	}
+
+	.ds-top-bar-left {
+		display: none;
+	}
+
+	.ds-top-bar-center {
+		justify-content: flex-start;
+	}
+
+	.ds-mode-toggle {
+		width: 188px;
+		height: 40px;
+	}
+
+	.ds-mode-toggle button {
+		width: 88px;
+		height: 32px;
+		font-size: 12px;
+	}
+
+	.ds-selected-object {
+		display: none;
+	}
+}
+
 /* ============================================================
    视口区与会话根 —— `.director-shell-fullbleed`
    ============================================================ */
@@ -158,6 +261,281 @@
 	min-height: 0;
 	overflow: hidden;
 	background: var(--ds-field);
+}
+
+/* ============================================================
+   AI 场景助手 —— 贴着视口工作，不覆盖左右属性栏
+   ============================================================ */
+.ds-assistant {
+	position: absolute;
+	right: calc(var(--ds-right-width) + 16px);
+	bottom: calc(var(--ds-toolbar-bottom) + var(--ds-toolbar-height) + 16px);
+	z-index: 42;
+	display: flex;
+	flex-direction: column;
+	width: min(360px, calc(100% - 32px));
+	max-height: min(560px, calc(100% - 32px));
+	overflow: hidden;
+	border: 1px solid color-mix(in srgb, var(--ds-accent) 34%, var(--ds-border));
+	border-radius: 16px;
+	background: color-mix(in srgb, var(--ds-panel) 96%, transparent);
+	box-shadow: var(--ds-shadow-panel);
+	backdrop-filter: blur(20px);
+}
+
+.is-sidebars-collapsed .ds-assistant {
+	right: 16px;
+}
+
+.ds-assistant-header {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	padding: 12px 12px 10px;
+	border-bottom: 1px solid color-mix(in srgb, var(--ds-border) 68%, transparent);
+}
+
+.ds-assistant-title {
+	display: flex;
+	align-items: center;
+	gap: 9px;
+}
+
+.ds-assistant-title > div {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+}
+
+.ds-assistant-title strong {
+	font-size: 13px;
+	font-weight: 650;
+}
+
+.ds-assistant-title span:last-child,
+.ds-assistant-footnote {
+	font-size: 11px;
+	color: var(--ds-text-muted);
+}
+
+.ds-assistant-icon {
+	display: grid;
+	place-items: center;
+	width: 28px;
+	height: 28px;
+	border-radius: 9px;
+	color: var(--ds-accent);
+	background: color-mix(in srgb, var(--ds-accent) 13%, transparent);
+}
+
+.ds-assistant-close {
+	display: grid;
+	place-items: center;
+	width: 28px;
+	height: 28px;
+	border: 1px solid transparent;
+	border-radius: 8px;
+	color: var(--ds-text-muted);
+}
+
+.ds-assistant-close:hover {
+	border-color: var(--ds-border);
+	background: var(--ds-field);
+	color: var(--ds-text);
+}
+
+.ds-assistant-messages {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	padding: 12px;
+	overflow: auto;
+}
+
+.ds-assistant-message {
+	display: flex;
+	align-items: flex-start;
+	gap: 6px;
+	max-width: 92%;
+	padding: 8px 10px;
+	border-radius: 10px;
+	font-size: 12px;
+	line-height: 1.5;
+}
+
+.ds-assistant-message.is-assistant {
+	color: var(--ds-text);
+	background: color-mix(in srgb, var(--ds-field) 84%, transparent);
+}
+
+.ds-assistant-message.is-user {
+	align-self: flex-end;
+	color: var(--ds-text);
+	background: color-mix(in srgb, var(--ds-accent) 14%, transparent);
+}
+
+.ds-assistant-starters {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	padding: 0 12px 10px;
+}
+
+.ds-assistant-starters button {
+	padding: 5px 8px;
+	border: 1px solid color-mix(in srgb, var(--ds-border) 72%, transparent);
+	border-radius: 999px;
+	font-size: 11px;
+	color: var(--ds-text-muted);
+	background: transparent;
+}
+
+.ds-assistant-starters button:hover {
+	border-color: color-mix(in srgb, var(--ds-accent) 54%, var(--ds-border));
+	color: var(--ds-accent);
+}
+
+.ds-assistant-composer {
+	display: flex;
+	align-items: flex-end;
+	gap: 8px;
+	margin: 0 12px;
+	padding: 8px;
+	border: 1px solid var(--ds-border);
+	border-radius: 12px;
+	background: var(--ds-field);
+}
+
+.ds-assistant-composer textarea {
+	min-height: 46px;
+	max-height: 120px;
+	flex: 1;
+	resize: vertical;
+	border: 0;
+	outline: 0;
+	font: inherit;
+	font-size: 12px;
+	line-height: 1.5;
+	color: var(--ds-text);
+	background: transparent;
+}
+
+.ds-assistant-composer textarea::placeholder {
+	color: var(--ds-text-dim);
+}
+
+.ds-assistant-composer > button {
+	display: grid;
+	place-items: center;
+	width: 30px;
+	height: 30px;
+	flex: 0 0 auto;
+	border-radius: 9px;
+	color: var(--primary-foreground);
+	background: var(--ds-accent);
+}
+
+.ds-assistant-composer > button:disabled {
+	cursor: not-allowed;
+	opacity: 0.42;
+}
+
+.ds-assistant-footnote {
+	margin: 7px 12px 11px;
+	line-height: 1.4;
+}
+
+/* 使用说明与 AI 助手同层，帮助第一次打开导演台的人从“看不懂”进入操作。 */
+.ds-guide {
+	position: absolute;
+	top: 16px;
+	right: calc(var(--ds-right-width) + 16px);
+	z-index: 43;
+	width: min(390px, calc(100% - 32px));
+	padding: 14px 16px 13px;
+	border: 1px solid color-mix(in srgb, var(--ds-accent) 28%, var(--ds-border));
+	border-radius: 14px;
+	color: var(--ds-text);
+	background: color-mix(in srgb, var(--ds-panel) 96%, transparent);
+	box-shadow: var(--ds-shadow-panel);
+	backdrop-filter: blur(20px);
+}
+
+.is-sidebars-collapsed .ds-guide {
+	right: 16px;
+}
+
+.ds-guide header {
+	display: flex;
+	align-items: flex-start;
+	justify-content: space-between;
+	gap: 12px;
+	margin-bottom: 10px;
+}
+
+.ds-guide header > div {
+	display: flex;
+	flex-direction: column;
+	gap: 3px;
+}
+
+.ds-guide header strong {
+	font-size: 14px;
+	font-weight: 650;
+}
+
+.ds-guide header span,
+.ds-guide p,
+.ds-guide li span {
+	font-size: 11px;
+	line-height: 1.55;
+	color: var(--ds-text-muted);
+}
+
+.ds-guide header button {
+	display: grid;
+	place-items: center;
+	width: 26px;
+	height: 26px;
+	border: 1px solid transparent;
+	border-radius: 8px;
+	color: var(--ds-text-muted);
+}
+
+.ds-guide header button:hover {
+	border-color: var(--ds-border);
+	background: var(--ds-field);
+	color: var(--ds-text);
+}
+
+.ds-guide ol {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+	counter-reset: guide;
+}
+
+.ds-guide li {
+	display: grid;
+	grid-template-columns: 54px minmax(0, 1fr);
+	gap: 8px;
+	align-items: start;
+	counter-increment: guide;
+}
+
+.ds-guide li b {
+	font-size: 11px;
+	font-weight: 650;
+	color: var(--ds-accent);
+}
+
+.ds-guide p {
+	margin: 11px 0 0;
+	padding-top: 10px;
+	border-top: 1px solid color-mix(in srgb, var(--ds-border) 68%, transparent);
 }
 
 /* ============================================================

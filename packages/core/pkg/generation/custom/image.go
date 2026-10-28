@@ -33,6 +33,24 @@ func (p *ImageProvider) Get(context.Context, string) (generation.Response, error
 
 // Generate performs one generation/edit without automatically retrying paid work.
 func (p *ImageProvider) Generate(ctx context.Context, request generation.Request) (generation.Response, error) {
+	clone := *p
+	clone.Model = p.Definition.NormalizeModel(p.Model)
+	if clone.Model.Kind == "" {
+		clone.Model.Kind = generation.KindImage
+	}
+	p = &clone
+	refs, err := generation.NormalizeReferences(request)
+	if err != nil {
+		return generation.Response{}, err
+	}
+	request.ReferenceURLs = nil
+	for _, ref := range refs {
+		if ref.Kind != generation.KindImage {
+			return generation.Response{}, fmt.Errorf("图片接口仅支持图片参考素材")
+		}
+		request.ReferenceURLs = append(request.ReferenceURLs, ref.URL)
+	}
+
 	if strings.TrimSpace(request.Prompt) == "" {
 		return generation.Response{}, generation.ErrMissingPrompt
 	}
@@ -40,7 +58,7 @@ func (p *ImageProvider) Generate(ctx context.Context, request generation.Request
 		return generation.Response{}, fmt.Errorf("请求模型与配置不一致")
 	}
 	editing := len(request.ReferenceURLs) > 0
-	if editing && (!p.Model.Editing || len(request.ReferenceURLs) > p.Model.MaxReferenceImages) {
+	if editing && (!p.Model.Editing || !p.Model.allowsReferences() || p.Model.MaxReferenceImages > 0 && len(request.ReferenceURLs) > p.Model.MaxReferenceImages) {
 		return generation.Response{}, fmt.Errorf("模型不支持该数量的参考图编辑")
 	}
 	if !editing && !p.Model.Generation {
@@ -50,13 +68,13 @@ func (p *ImageProvider) Generate(ctx context.Context, request generation.Request
 	for _, spec := range []struct {
 		key, wire string
 		allowed   []string
-	}{{"size", "size", p.Model.Sizes}, {"quality", "quality", p.Model.Qualities}, {"outputFormat", "output_format", p.Model.OutputFormats}} {
+	}{{"size", "size", p.Model.Sizes}, {"quality", "quality", p.Model.Qualities}, {"outputFormat", "output_format", p.Model.OutputFormats}, {"aspectRatio", "aspect_ratio", p.Model.Ratios}, {"resolution", "resolution", p.Model.Resolutions}} {
 		value, _ := request.Params[spec.key].(string)
 		if value == "" && len(spec.allowed) > 0 {
 			value = spec.allowed[0]
 		}
 		if value != "" {
-			valid := false
+			valid := len(spec.allowed) == 0 && p.Model.Capabilities != nil
 			for _, allowed := range spec.allowed {
 				if value == allowed {
 					valid = true
@@ -68,11 +86,19 @@ func (p *ImageProvider) Generate(ctx context.Context, request generation.Request
 			payload[spec.wire] = value
 		}
 	}
+	format, _ := payload["output_format"].(string)
+	if format == "" {
+		format = "png"
+	}
+	payload, err = mapRequestFields(payload, p.Model.wire(), "prompt")
+	if err != nil {
+		return generation.Response{}, err
+	}
 	var body bytes.Buffer
 	contentType := "application/json"
-	path := "/images/generations"
+	path := fieldOr(p.Model.SubmitPath, "/images/generations")
 	if editing {
-		path = "/images/edits"
+		path = fieldOr(p.Model.SubmitPath, "/images/edits")
 		writer := multipart.NewWriter(&body)
 		for key, value := range payload {
 			if err := writer.WriteField(key, fmt.Sprint(value)); err != nil {
@@ -80,7 +106,7 @@ func (p *ImageProvider) Generate(ctx context.Context, request generation.Request
 			}
 		}
 		for index, reference := range request.ReferenceURLs {
-			if err := p.writeImage(ctx, writer, "image[]", fmt.Sprintf("reference-%d", index), reference); err != nil {
+			if err := p.writeImage(ctx, writer, fieldOr(p.Model.wire().ReferenceField, "image[]"), fmt.Sprintf("reference-%d", index), reference); err != nil {
 				return generation.Response{}, err
 			}
 		}
@@ -101,42 +127,24 @@ func (p *ImageProvider) Generate(ctx context.Context, request generation.Request
 			return generation.Response{}, err
 		}
 	}
-	resp, err := Request(ctx, p.Client, p.Definition.BaseURL, path, Images, p.APIKey, contentType, &body)
+	resp, err := Request(ctx, p.Client, p.Definition.BaseURL, path, Images, p.APIKey, contentType, &body, p.Definition.Auth)
 	if err != nil {
 		return generation.Response{}, err
 	}
 	defer resp.Body.Close()
-	var result struct {
-		Data []struct {
-			URL    string `json:"url"`
-			Base64 string `json:"b64_json"`
-		} `json:"data"`
-		Error json.RawMessage `json:"error"`
-	}
+	var result map[string]any
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 100<<20)).Decode(&result); err != nil {
 		return generation.Response{}, fmt.Errorf("图片接口返回了无效 JSON")
 	}
-	if len(result.Error) > 0 && string(result.Error) != "null" {
-		return generation.Response{}, fmt.Errorf("图片接口错误: %s", SafeError(string(result.Error), p.APIKey))
+	if result["error"] != nil {
+		return generation.Response{}, fmt.Errorf("图片接口错误: %s", SafeError(fmt.Sprint(result["error"]), p.APIKey))
 	}
-	assets := []generation.Asset{}
-	format, _ := payload["output_format"].(string)
-	if format == "" {
-		format = "png"
+	if result["mime_type"] == nil {
+		result["mime_type"] = "image/" + format
 	}
-	for _, item := range result.Data {
-		if item.URL != "" {
-			if err := validateAssetURL(item.URL); err != nil {
-				return generation.Response{}, err
-			}
-			assets = append(assets, generation.Asset{Kind: generation.KindImage, URL: item.URL})
-		} else if item.Base64 != "" {
-			data, err := base64.StdEncoding.DecodeString(item.Base64)
-			if err != nil || len(data) == 0 {
-				return generation.Response{}, fmt.Errorf("图片 Base64 无效")
-			}
-			assets = append(assets, generation.Asset{Kind: generation.KindImage, Base64: item.Base64, MIMEType: "image/" + format})
-		}
+	assets, err := (&AsyncMediaProvider{Model: p.Model}).decodeAssets(result)
+	if err != nil {
+		return generation.Response{}, err
 	}
 	if len(assets) == 0 {
 		return generation.Response{}, fmt.Errorf("图片接口未返回有效素材")

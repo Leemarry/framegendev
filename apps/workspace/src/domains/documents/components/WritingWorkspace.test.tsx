@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { WritingWorkspace } from "./WritingWorkspace";
@@ -24,6 +24,10 @@ vi.mock("./WritingEditor", () => ({
 	prewarmWritingEditorDocument: vi.fn(),
 }));
 vi.mock("./CommentsGutter", () => ({ CommentsGutter: () => <div>Comments</div> }));
+vi.mock("./DocumentResourcePanel", () => ({
+	DocumentResourcePanel: ({ open }: { open: boolean }) =>
+		open ? <aside aria-label="图片资源预览">Resources</aside> : null,
+}));
 vi.mock("@/domains/episode/components/EpisodeTimelineView", () => ({
 	EpisodeTimelineView: ({ documentId }: { documentId: string }) => <div>Timeline:{documentId}</div>,
 }));
@@ -108,6 +112,27 @@ it("reopens and closes resources without remounting the editor or changing the d
 	expect(screen.getByRole("status")).toHaveTextContent("other=keep");
 	expect(screen.getByRole("status")).not.toHaveTextContent("resourcePanel");
 	expect(useDocumentsStore.getState().documents[0]).toEqual(document);
+});
+
+it("switches the right rail from the image panel to comments instead of stacking both", () => {
+	useDocumentsStore.setState({
+		documents: [{ ...document, category: "character" }],
+		showComments: false,
+	});
+	show("?projectId=p&documentId=doc&resourcePanel=open&other=keep");
+	expect(screen.getByRole("complementary", { name: "图片资源预览" })).toBeVisible();
+	act(() => {
+		useDocumentsStore.getState().openPendingComment({
+			documentId: "doc",
+			selection: "正文",
+			x: 0,
+			y: 0,
+		});
+	});
+	expect(screen.queryByRole("complementary", { name: "图片资源预览" })).toBeNull();
+	expect(screen.getByText("Comments")).toBeVisible();
+	expect(screen.getByRole("status")).not.toHaveTextContent("resourcePanel");
+	expect(screen.getByRole("status")).toHaveTextContent("other=keep");
 });
 
 it("reopens a saved timeline URL and ignores timeline for non-storyboard or stale project context", () => {

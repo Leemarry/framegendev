@@ -6,6 +6,7 @@ import {
 	uniqueResolvedMention,
 } from "@/domains/documents/lib/mention-generation-references";
 import { parseMentionsFromMarkdown } from "@/domains/documents/lib/mention-resolver";
+import { resolveSectionGenerationReferences } from "@/domains/documents/lib/section-generation-references";
 import type { MarkdownDocument } from "@/domains/documents/stores";
 import type {
 	GenerationBatchRequest,
@@ -145,7 +146,9 @@ const generationBatchRequestForSection = ({
 	capabilityId,
 	documentContext: {
 		documentId,
-		documentVersion: referenceContext.documentVersions?.[documentId],
+		documentVersion:
+			referenceContext.documentVersions?.[documentId] ??
+			referenceContext.allDocuments.find((document) => document.id === documentId)?.version,
 		projectId,
 		sectionId: section.blockId,
 	},
@@ -180,10 +183,6 @@ const batchGenerationReferences = (
 	kind: "image" | "video",
 	context: SectionBatchGenerationReferenceContext,
 ): Pick<GenerationMessageRequest, "referenceAssetIds" | "referenceBindings" | "referenceUrls"> => {
-	if (!settings.route.supportsReferenceUrls) {
-		return { referenceAssetIds: [], referenceBindings: [], referenceUrls: [] };
-	}
-
 	const mentionReferences = batchMentionReferenceInputs(section, prompt, kind, context);
 	return {
 		referenceAssetIds: uniqueStrings([
@@ -205,18 +204,21 @@ const batchMentionReferenceInputs = (
 	const mentions = parseMentionsFromMarkdown(mentionMarkdown)
 		.map((reference) =>
 			resolveMentionPayloadWithSelectedAssets(
-				context.sectionReferenceImages ?? [],
 				reference,
 				context.allDocuments,
 				context.allAssets,
 				context.selectedGenerationAssets,
+				context.sectionReferenceImages ?? [],
 			),
 		)
 		.filter(uniqueResolvedMention);
 
-	return buildMentionReferenceInputs(mentions, {
-		includeSelectedAudios: kind === "video",
-	});
+	return buildMentionReferenceInputs(
+		[...resolveSectionGenerationReferences(section, kind, context).mentions, ...mentions],
+		{
+			includeSelectedAudios: kind === "video",
+		},
+	);
 };
 
 const generationBatchNotificationTarget = (

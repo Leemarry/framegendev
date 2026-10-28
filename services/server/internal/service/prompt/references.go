@@ -55,15 +55,15 @@ func BuildACPUserPrompt(request AgentRunRequest) string {
 }
 
 func buildReferenceIndexItems(request AgentRunRequest) []referenceIndexItem {
+	return buildReferenceIndexItemsWithLimit(request, maxReferenceIndexItems)
+}
+
+func buildReferenceIndexItemsWithLimit(request AgentRunRequest, limit int) []referenceIndexItem {
 	items := make([]referenceIndexItem, 0)
 	seen := map[string]bool{}
-	activeDocumentID := ""
-	if request.Document != nil {
-		activeDocumentID = strings.TrimSpace(request.Document.ID)
-	}
 
 	add := func(item referenceIndexItem) {
-		if len(items) >= maxReferenceIndexItems {
+		if limit > 0 && len(items) >= limit {
 			return
 		}
 		item.Title = strings.TrimSpace(item.Title)
@@ -106,9 +106,6 @@ func buildReferenceIndexItems(request AgentRunRequest) []referenceIndexItem {
 	}
 
 	addDocument := func(document AgentDocumentContext) {
-		if activeDocumentID != "" && strings.TrimSpace(document.ID) == activeDocumentID {
-			return
-		}
 		category := strings.TrimSpace(document.Category)
 		if !isReferenceResourceCategory(category) {
 			return
@@ -136,6 +133,9 @@ func buildReferenceIndexItems(request AgentRunRequest) []referenceIndexItem {
 		}
 	}
 
+	if request.Document != nil {
+		addDocument(*request.Document)
+	}
 	for _, document := range request.Documents {
 		addDocument(document)
 	}
@@ -144,15 +144,18 @@ func buildReferenceIndexItems(request AgentRunRequest) []referenceIndexItem {
 }
 
 func shouldAttachReferenceIndex(request AgentRunRequest) bool {
-	if request.Document != nil && strings.TrimSpace(request.Document.Category) == "storyboard" {
-		return true
+	if request.Document != nil {
+		switch strings.TrimSpace(request.Document.Category) {
+		case "screenplay", "storyboard", "character", "scene", "prop":
+			return true
+		}
 	}
 
 	prompt := strings.ToLower(strings.TrimSpace(request.Prompt))
 	if prompt == "" {
 		return false
 	}
-	for _, keyword := range []string{"分镜", "镜头脚本", "镜头提示词", "视频脚本", "storyboard"} {
+	for _, keyword := range []string{"剧本", "分镜", "镜头脚本", "镜头提示词", "视频脚本", "screenplay", "storyboard"} {
 		if strings.Contains(prompt, keyword) {
 			return true
 		}
@@ -203,6 +206,15 @@ func renderReferenceIndexPrompt(items []referenceIndexItem) string {
 		builder.WriteString("\n")
 	}
 	return strings.TrimRight(builder.String(), "\n")
+}
+
+// BuildReferenceIndexPrompt returns live links, including text-only catalog sections.
+func BuildReferenceIndexPrompt(documents []AgentDocumentContext) string {
+	items := buildReferenceIndexItemsWithLimit(AgentRunRequest{Documents: documents}, 0)
+	if len(items) == 0 {
+		return "当前项目尚无可引用资源；先保存角色、场景、道具文本，再重新加载本技能刷新索引。"
+	}
+	return renderReferenceIndexPrompt(items)
 }
 
 type referenceSection struct {

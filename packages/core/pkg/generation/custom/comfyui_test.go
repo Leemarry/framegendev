@@ -334,7 +334,7 @@ func TestComfyUIBindsOptionalFrameInputs(t *testing.T) {
 }
 
 func TestComfyUIGenerateRejections(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte(`{"prompt_id":"","node_errors":{"23":{"errors":[{"message":"invalid prompt"}]}}}`))
 	}))
 	defer server.Close()

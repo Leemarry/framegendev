@@ -132,6 +132,20 @@ var invalidParameterMarkers = []string{
 	"invalid_parameter",
 	"invalid_request",
 	"badrequest",
+	// 不少中转把“字段名不对/不认识这个参数”报成 400，而不是 invalid_parameter。
+	// 不认这些词，v2 的“先默认形状、被明确拒绝后再用配置重试”就不会触发。
+	"unsupported_parameter",
+	"unsupported parameter",
+	"unsupported field",
+	"unknown_parameter",
+	"unknown parameter",
+	"unknown field",
+	"unrecognized parameter",
+	"unrecognized field",
+	"unrecognized argument",
+	"unrecognized key",
+	"extra fields not permitted",
+	"不支持参数",
 }
 
 func classifyHTTPFailure(statusCode int, body string) (string, FailureReason, string, bool) {

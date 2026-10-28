@@ -28,6 +28,7 @@ import (
 	servicesettings "github.com/mediago-dev/mediago-drama/services/server/internal/service/settings"
 	serviceshared "github.com/mediago-dev/mediago-drama/services/server/internal/service/shared"
 	serviceskill "github.com/mediago-dev/mediago-drama/services/server/internal/service/skill"
+	serviceupscale "github.com/mediago-dev/mediago-drama/services/server/internal/service/upscale"
 	serviceworkflow "github.com/mediago-dev/mediago-drama/services/server/internal/service/workflow"
 	serviceworkspaceevent "github.com/mediago-dev/mediago-drama/services/server/internal/service/workspaceevent"
 )
@@ -59,6 +60,7 @@ type apiHandler struct {
 	workflowRuns      *serviceworkflow.RunService
 	jianyingDraft     *servicejianyingdraft.Service
 	mediaAssets       *servicemedia.MediaAssets
+	upscale           *serviceupscale.Service
 	previewStreamer   *servicemedia.FFmpegPreviewStreamer
 	projectAssets     *serviceprojectasset.ProjectAssets
 	promptPack        *servicepromptpack.Service

@@ -20,10 +20,11 @@ import (
 // It serves both async protocols: the wire shape is identical, only the asset the
 // task produces differs, and that comes from Model.Kind.
 type AsyncMediaProvider struct {
-	Definition Definition
-	Model      Model
-	APIKey     string
-	Client     *http.Client
+	Definition    Definition
+	Model         Model
+	APIKey        string
+	Client        *http.Client
+	scriptCommand []string
 }
 
 // Name returns the custom provider identity.
@@ -59,7 +60,7 @@ var (
 
 // Generate submits one task and reports it as submitted, or completes straight
 // away when the relay already returned an asset.
-func (p *AsyncMediaProvider) Generate(ctx context.Context, request generation.Request) (generation.Response, error) {
+func (p *AsyncMediaProvider) submit(ctx context.Context, request generation.Request) (generation.Response, error) {
 	if strings.TrimSpace(request.Prompt) == "" {
 		return generation.Response{}, generation.ErrMissingPrompt
 	}
@@ -78,25 +79,36 @@ func (p *AsyncMediaProvider) Generate(ctx context.Context, request generation.Re
 	if path == "" {
 		return generation.Response{}, fmt.Errorf("未配置%s提交路径", p.noun())
 	}
-	resp, err := Request(ctx, p.Client, p.Definition.BaseURL, path, p.Model.Protocol, p.APIKey, "application/json", bytes.NewReader(body))
+	resp, err := Request(ctx, p.Client, p.Definition.BaseURL, path, p.Model.Protocol, p.APIKey, "application/json", bytes.NewReader(body), p.Definition.Auth)
 	if err != nil {
 		return generation.Response{}, err
 	}
 	defer resp.Body.Close()
-	var result map[string]any
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 8<<20)).Decode(&result); err != nil {
+	result, err := decodeMediaPayload(resp.Body)
+	if err != nil {
 		return generation.Response{}, fmt.Errorf("%s接口返回了无效 JSON", p.noun())
 	}
-	if message := taskFailure(result); message != "" {
-		return generation.Response{}, fmt.Errorf("%s接口错误: %s", p.noun(), SafeError(message, p.APIKey))
-	}
 	status := p.normalizeStatus(result)
-	if asset := p.assetURL(result); asset != "" && status == "completed" {
-		return generation.Response{Model: p.Model.ID, Status: "completed", Assets: []generation.Asset{{Kind: p.Model.Kind, URL: asset}}}, nil
+	if status == "failed" || result["error"] != nil {
+		return generation.Response{}, fmt.Errorf("%s接口错误: %s", p.noun(), SafeError(taskFailure(result), p.APIKey))
 	}
-	taskID := adapterutil.FirstNonEmpty(lookupStrings(result, taskIDKeys)...)
+	assets, err := p.decodeAssets(result)
+	if err != nil {
+		return generation.Response{}, err
+	}
+	if len(assets) > 0 && (status == "completed" || p.rawStatus(result) == "") {
+		return generation.Response{Model: p.Model.ID, Status: "completed", Assets: assets}, nil
+	}
+	taskID := p.taskID(result)
 	if taskID == "" {
 		return generation.Response{}, fmt.Errorf("%s接口未返回任务 ID", p.noun())
+	}
+	if status == "completed" {
+		assets, err = p.download(ctx, taskID)
+		if err != nil {
+			return generation.Response{}, err
+		}
+		return generation.Response{ID: adapterutil.JoinTaskID(taskPrefix(request), taskID), Model: p.Model.ID, Status: status, Assets: assets}, nil
 	}
 	// Normalization yields exactly these four values, so anything else is an
 	// upstream string we do not understand: report it as accepted-but-unstarted
@@ -116,7 +128,18 @@ func (p *AsyncMediaProvider) Generate(ctx context.Context, request generation.Re
 // Get performs one status query. A background poller drives the repetition, so
 // this never blocks on the relay.
 func (p *AsyncMediaProvider) Get(ctx context.Context, id string) (generation.Response, error) {
-	_, taskID := adapterutil.SplitTaskID(strings.TrimSpace(id))
+	p = p.normalized()
+	if p.Model.Protocol == ScriptedHTTP {
+		return p.scriptedGet(ctx, id)
+	}
+	prefix, storedID := adapterutil.SplitTaskID(strings.TrimSpace(id))
+	taskID, useDefault, err := decodeMediaTaskID(storedID)
+	if err != nil {
+		return generation.Response{}, err
+	}
+	if useDefault {
+		p = p.defaultView()
+	}
 	if taskID == "" {
 		return generation.Response{}, fmt.Errorf("任务 ID 无效")
 	}
@@ -124,117 +147,187 @@ func (p *AsyncMediaProvider) Get(ctx context.Context, id string) (generation.Res
 	if path == "" {
 		return generation.Response{}, fmt.Errorf("未配置%s查询路径", p.noun())
 	}
-	resp, err := Request(ctx, p.Client, p.Definition.BaseURL, path, p.Model.Protocol, p.APIKey, "", nil)
+	resp, err := Request(ctx, p.Client, p.Definition.BaseURL, path, p.Model.Protocol, p.APIKey, "", nil, p.Definition.Auth)
 	if err != nil {
 		return generation.Response{}, err
 	}
 	defer resp.Body.Close()
-	var result map[string]any
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 8<<20)).Decode(&result); err != nil {
+	result, err := decodeMediaPayload(resp.Body)
+	if err != nil {
 		return generation.Response{}, fmt.Errorf("任务状态返回了无效 JSON")
 	}
 	status := p.normalizeStatus(result)
 	if status == "failed" {
 		message := adapterutil.FirstNonEmpty(taskFailure(result), p.noun()+"生成失败")
-		return generation.Response{}, fmt.Errorf("%s", SafeError(message, p.APIKey))
+		return generation.Response{
+			ID: adapterutil.JoinTaskID(prefix, storedID), Status: "failed", Model: p.Model.ID,
+			Metadata: map[string]any{"error": SafeError(message, p.APIKey)},
+		}, nil
+	}
+	assets, decodeErr := p.decodeAssets(result)
+	if decodeErr != nil {
+		return generation.Response{}, decodeErr
+	}
+	if p.rawStatus(result) == "" && len(assets) > 0 {
+		status = "completed"
 	}
 	response := generation.Response{
-		ID:     adapterutil.JoinTaskID("", taskID),
+		ID:     adapterutil.JoinTaskID(prefix, storedID),
 		Status: status,
 		Model:  p.Model.ID,
 	}
 	if status != "completed" {
 		return response, nil
 	}
-	if asset := p.assetURL(result); asset != "" {
-		response.Assets = []generation.Asset{{Kind: p.Model.Kind, URL: asset}}
-		return response, nil
+	if len(assets) == 0 {
+		assets, err = p.download(ctx, taskID)
 	}
-	// Relays that keep the bytes behind an authenticated endpoint return no URL
-	// at all; fetch them here so the asset does not need a public link.
-	if p.Model.ContentPath == "" {
-		return generation.Response{}, fmt.Errorf("任务已完成但未返回可访问的%s地址，请配置下载路径", p.noun())
-	}
-	asset, err := p.download(ctx, taskID)
 	if err != nil {
 		return generation.Response{}, err
 	}
-	response.Assets = []generation.Asset{asset}
+	response.Assets = assets
 	return response, nil
 }
 
-func (p *AsyncMediaProvider) download(ctx context.Context, taskID string) (generation.Asset, error) {
+func (p *AsyncMediaProvider) download(ctx context.Context, taskID string) ([]generation.Asset, error) {
 	path := p.endpoint(p.Model.ContentPath, defaultVideoContentPath, taskID)
-	resp, err := Request(ctx, p.Client, p.Definition.BaseURL, path, p.Model.Protocol, p.APIKey, "", nil)
+	if path == "" {
+		return nil, fmt.Errorf("未配置%s下载路径", p.noun())
+	}
+	resp, err := Request(ctx, p.Client, p.Definition.BaseURL, path, p.Model.Protocol, p.APIKey, "", nil, p.Definition.Auth)
 	if err != nil {
-		return generation.Asset{}, fmt.Errorf("下载%s失败: %w", p.noun(), err)
+		return nil, fmt.Errorf("下载%s失败: %w", p.noun(), err)
 	}
 	defer resp.Body.Close()
-	data, err := io.ReadAll(io.LimitReader(resp.Body, mediaContentLimit))
+	data, err := io.ReadAll(io.LimitReader(resp.Body, mediaContentLimit+1))
 	if err != nil {
-		return generation.Asset{}, fmt.Errorf("读取%s失败: %w", p.noun(), err)
+		return nil, fmt.Errorf("读取%s失败", p.noun())
 	}
-	if len(data) == 0 {
-		return generation.Asset{}, fmt.Errorf("%s内容为空", p.noun())
+	if len(data) == 0 || len(data) > mediaContentLimit {
+		return nil, fmt.Errorf("媒体内容为空或超过下载上限")
 	}
-	return generation.Asset{Kind: p.Model.Kind, Base64: base64.StdEncoding.EncodeToString(data), MIMEType: p.mimeType(resp.Header.Get("Content-Type"))}, nil
+	contentType := strings.ToLower(strings.TrimSpace(strings.Split(resp.Header.Get("Content-Type"), ";")[0]))
+	trimmed := bytes.TrimSpace(data)
+	if strings.Contains(contentType, "json") || len(trimmed) > 0 && (trimmed[0] == '{' || trimmed[0] == '[' || trimmed[0] == '"') {
+		var payload any
+		if json.Unmarshal(data, &payload) != nil {
+			return nil, fmt.Errorf("下载接口返回无效 JSON")
+		}
+		assets, err := p.decodeAssets(payload)
+		if err != nil {
+			return nil, err
+		}
+		if len(assets) == 0 {
+			return nil, fmt.Errorf("下载接口未返回有效的 URL 或 Base64 内容")
+		}
+		return assets, nil
+	}
+	if contentType == "" || contentType == "application/octet-stream" || contentType == "text/plain" {
+		contentType = http.DetectContentType(data)
+	}
+	if !strings.HasPrefix(contentType, string(p.Model.Kind)+"/") && contentType != "application/octet-stream" {
+		return nil, fmt.Errorf("下载接口返回非%s媒体内容", p.noun())
+	}
+	return []generation.Asset{{Kind: p.Model.Kind, Base64: base64.StdEncoding.EncodeToString(data), MIMEType: p.mimeType(contentType)}}, nil
 }
 
 func (p *AsyncMediaProvider) payload(request generation.Request) (map[string]any, error) {
+	p = p.normalized()
 	var err error
 	request, err = prepareModelRequest(p.Definition, p.Model, request)
 	if err != nil {
 		return nil, err
 	}
+	if p.Model.Protocol == OpenAIVideos {
+		return p.openAIVideosPayload(request)
+	}
 	wire := p.Model.wire()
-	payload := map[string]any{
-		fieldOr(wire.ModelField, "model"):   p.Model.ID,
-		fieldOr(wire.PromptField, "prompt"): request.Prompt,
-	}
-	if duration := adapterutil.ParamString(request.Params, "duration"); duration != "" {
-		if value, err := strconv.Atoi(duration); err == nil && value > 0 {
-			payload[fieldOr(wire.DurationField, "duration")] = value
-		}
-	}
-	if ratio := adapterutil.ParamString(request.Params, "aspectRatio"); ratio != "" {
-		payload[fieldOr(wire.RatioField, "aspect_ratio")] = ratio
-	}
-	if resolution := adapterutil.ParamString(request.Params, "resolution"); resolution != "" {
-		payload[fieldOr(wire.ResolutionField, "resolution")] = resolution
-	}
-	// 画质档位（标准/FAST/MINI 之类）各家叫法不同，字段名由方言决定。
-	if quality := adapterutil.ParamString(request.Params, "quality"); quality != "" {
-		payload[fieldOr(wire.QualityField, "quality")] = quality
-	}
-	// 模式：只有对方有这个概念时才发，并把我们的取值翻成它的取值。
-	if mode := adapterutil.ParamString(request.Params, "videoMode"); mode != "" && wire.ModeField != "" {
-		payload[wire.ModeField] = fieldOr(wire.ModeValues[mode], mode)
-	}
-	// 每家固定要带、与我们无关的字段（例如 KOKO 的 count=1）。
+	payload := map[string]any{}
 	for key, value := range wire.Extra {
-		payload[key] = value
-	}
-	if negative := adapterutil.ParamString(request.Params, "negativePrompt"); negative != "" {
-		payload["negative_prompt"] = negative
-	}
-	if value, ok := adapterutil.ParamBoolValueOnly(request.Params, "generateAudio"); ok {
-		payload["generate_audio"] = value
-	}
-	if value, ok := adapterutil.ParamBoolValueOnly(request.Params, "watermark"); ok {
-		payload["watermark"] = value
-	}
-	if seed := adapterutil.ParamIntPointer(request.Params, "seed"); seed != nil && *seed >= 0 {
-		payload["seed"] = *seed
-	}
-	references := adapterutil.CompactStrings(request.ReferenceURLs)
-	if len(references) > 0 {
-		if p.Model.MaxReferenceImages <= 0 {
-			return nil, fmt.Errorf("模型未声明参考素材能力")
+		if err := setField(payload, key, value); err != nil {
+			return nil, err
 		}
-		if len(references) > p.Model.MaxReferenceImages {
-			return nil, fmt.Errorf("模型最多 %d 个参考素材", p.Model.MaxReferenceImages)
+	}
+	fields := []struct {
+		path  string
+		value any
+	}{
+		{fieldOr(wire.ModelField, "model"), p.Model.ID},
+	}
+	if wire.RequestTemplate == nil {
+		fields = append(fields, struct {
+			path  string
+			value any
+		}{fieldOr(wire.PromptField, "prompt"), request.Prompt})
+	}
+	for _, param := range []struct{ name, field string }{
+		{"duration", fieldOr(wire.DurationField, "duration")}, {"aspectRatio", fieldOr(wire.RatioField, "aspect_ratio")},
+		{"resolution", fieldOr(wire.ResolutionField, "resolution")}, {"quality", fieldOr(wire.QualityField, "quality")},
+		{"negativePrompt", "negative_prompt"}, {"watermark", "watermark"}, {"seed", "seed"},
+	} {
+		if wire.SizeField != "" && (param.name == "aspectRatio" || param.name == "resolution") {
+			continue
 		}
-		payload[fieldOr(wire.ReferenceField, "image_urls")] = references
+		if value, ok := request.Params[param.name]; ok && value != nil && value != "" {
+			if param.name == "duration" {
+				if number, e := strconv.ParseFloat(fmt.Sprint(value), 64); e == nil && number > 0 {
+					value = number
+				} else {
+					return nil, fmt.Errorf("时长必须是正数")
+				}
+				if wire.DurationAsString != nil && *wire.DurationAsString {
+					value = fmt.Sprint(value)
+				}
+			}
+			fields = append(fields, struct {
+				path  string
+				value any
+			}{param.field, value})
+		}
+	}
+	if mode := adapterutil.ParamString(request.Params, "videoMode"); mode != "" && wire.ModeField != "" {
+		fields = append(fields, struct {
+			path  string
+			value any
+		}{wire.ModeField, fieldOr(wire.ModeValues[mode], mode)})
+	}
+	if value, ok := request.Params["generateAudio"]; ok && value != nil {
+		enabled, valid := adapterutil.BoolValue(value)
+		if !valid {
+			return nil, fmt.Errorf("音频开关必须是布尔值")
+		}
+		// Legacy v1 models declare no audio dialect at all; they keep the
+		// historical generate_audio boolean so existing workflows do not break.
+		fields = append(fields, struct {
+			path  string
+			value any
+		}{fieldOr(wire.AudioField, "generate_audio"), audioWireValue(wire, enabled)})
+	}
+	for _, item := range fields {
+		if err := setField(payload, item.path, item.value); err != nil {
+			return nil, err
+		}
+	}
+	if wire.SizeField != "" {
+		size := adapterutil.ParamString(request.Params, "size")
+		if size == "" {
+			if pixel, ok := p.Model.Pixels.Pixel(adapterutil.ParamString(request.Params, "resolution"), adapterutil.ParamString(request.Params, "aspectRatio")); ok {
+				size = fmt.Sprintf("%dx%d", pixel[0], pixel[1])
+			}
+		}
+		if size == "" {
+			return nil, fmt.Errorf("尺寸映射需要请求 size 或模型 pixels 声明")
+		}
+		if err := setField(payload, wire.SizeField, size); err != nil {
+			return nil, err
+		}
+	}
+	if wire.RequestTemplate != nil {
+		if err := applyRequestTemplate(payload, request, wire.RequestTemplate, p.Model); err != nil {
+			return nil, err
+		}
+	} else if err := p.mapReferences(payload, request, wire); err != nil {
+		return nil, err
 	}
 	return payload, nil
 }
@@ -254,7 +347,10 @@ func (p *AsyncMediaProvider) endpoint(configured, fallback, id string) string {
 	if path == "" {
 		// Only the video family has a conventional layout to fall back on.
 		if p.Model.Kind != generation.KindVideo {
-			return ""
+			if p.Model.Capabilities == nil {
+				return ""
+			}
+			fallback = strings.Replace(fallback, "/videos", "/audios", 1)
 		}
 		path = fallback
 	}
@@ -273,6 +369,9 @@ func (p *AsyncMediaProvider) mimeType(header string) string {
 	}
 	mimeType = strings.TrimSpace(mimeType)
 	prefix, fallback := "video/", "video/mp4"
+	if p.Model.Kind == generation.KindImage {
+		prefix, fallback = "image/", "image/png"
+	}
 	if p.Model.Kind == generation.KindAudio {
 		prefix, fallback = "audio/", "audio/mpeg"
 	}
@@ -294,22 +393,18 @@ func taskPrefix(request generation.Request) string {
 func lookupStrings(payload map[string]any, keys []string) []string {
 	values := make([]string, 0, len(keys)*2)
 	for _, key := range keys {
-		if value, ok := adapterutil.StringValue(payload[key]); ok {
+		if value, ok := adapterutil.StringValue(pathValue(payload, key)); ok {
 			values = append(values, strings.TrimSpace(value))
 		}
 	}
 	if data, ok := payload["data"].(map[string]any); ok {
 		for _, key := range keys {
-			if value, ok := adapterutil.StringValue(data[key]); ok {
+			if value, ok := adapterutil.StringValue(pathValue(data, key)); ok {
 				values = append(values, strings.TrimSpace(value))
 			}
 		}
 	}
 	return values
-}
-
-func taskStatus(payload map[string]any) string {
-	return adapterutil.FirstNonEmpty(lookupStrings(payload, taskStatusKeys)...)
 }
 
 // fieldOr 返回方言声明的字段名，留空时用协议默认名。
@@ -320,6 +415,22 @@ func fieldOr(configured, fallback string) string {
 	return fallback
 }
 
+// audioWireValue maps the canonical on/off switch onto the upstream dialect.
+// Kling takes an enum (native / off) rather than a boolean, so the mapping is
+// configuration instead of an adapter branch.
+func audioWireValue(wire Wire, enabled bool) any {
+	if enabled {
+		if wire.AudioOnValue != nil {
+			return wire.AudioOnValue
+		}
+		return true
+	}
+	if wire.AudioOffValue != nil {
+		return wire.AudioOffValue
+	}
+	return false
+}
+
 // normalizeStatus 先按模型声明的方言归一，再回落到内置词表。
 //
 // 方言存在的理由：各家中转的状态词不一样（KOKO 有 submitting/queued，
@@ -327,27 +438,27 @@ func fieldOr(configured, fallback string) string {
 // 内置词表覆盖了常见写法，剩下的由 wire.statusValues 补。
 func (p *AsyncMediaProvider) normalizeStatus(payload map[string]any) string {
 	wire := p.Model.wire()
+	raw := p.rawStatus(payload)
+	if mapped, ok := wire.StatusValues[raw]; ok {
+		return mapped
+	}
+	status := adapterutil.NormalizeVideoStatus(raw)
+	switch status {
+	case "completed", "failed", "running", "submitted":
+		return status
+	default:
+		return "submitted"
+	}
+}
+
+func (p *AsyncMediaProvider) rawStatus(payload map[string]any) string {
+	wire := p.Model.wire()
 	keys := taskStatusKeys
 	if len(wire.StatusKeys) > 0 {
 		// 方言声明的键优先，内置键兜底，避免对方换字段名时整条链路失联。
 		keys = append(append([]string{}, wire.StatusKeys...), taskStatusKeys...)
 	}
-	raw := strings.ToLower(strings.TrimSpace(adapterutil.FirstNonEmpty(lookupStrings(payload, keys)...)))
-	if mapped, ok := wire.StatusValues[raw]; ok {
-		return mapped
-	}
-	return adapterutil.NormalizeVideoStatus(raw)
-}
-
-// assetURL 先按方言声明的路径找结果地址，再回落到内置路径表。
-func (p *AsyncMediaProvider) assetURL(payload map[string]any) string {
-	for _, path := range p.Model.wire().ResultPaths {
-		value := digPath(payload, path)
-		if strings.HasPrefix(value, "https://") || strings.HasPrefix(value, "http://") {
-			return value
-		}
-	}
-	return firstAssetURL(payload)
+	return strings.ToLower(strings.TrimSpace(adapterutil.FirstNonEmpty(lookupStrings(payload, keys)...)))
 }
 
 func taskFailure(payload map[string]any) string {
@@ -365,15 +476,6 @@ func taskFailure(payload map[string]any) string {
 	}
 	if data, ok := payload["data"].(map[string]any); ok {
 		return taskFailure(data)
-	}
-	return ""
-}
-
-func firstAssetURL(payload map[string]any) string {
-	for _, path := range assetURLPaths {
-		if value := digPath(payload, path); value != "" && (strings.HasPrefix(value, "https://") || strings.HasPrefix(value, "http://")) {
-			return value
-		}
 	}
 	return ""
 }

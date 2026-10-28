@@ -35,6 +35,7 @@ import {
 } from "@/domains/agent/stores";
 import { setPersistedAgentSessionId } from "@/domains/agent/stores/persistence";
 import { useAttentionTakeover } from "@/domains/agent/lib/useAttentionTakeover";
+import { useAgentSessionNavigation } from "@/domains/agent/lib/useAgentSessionNavigation";
 import { useProjectStore } from "@/domains/projects/stores";
 import {
 	agentProjectPath,
@@ -48,6 +49,9 @@ import { cn } from "@/shared/lib/utils";
 // header, so it is polled only while a run is actually in flight; an idle panel
 // must not hit the API every few seconds for a badge that cannot change.
 const agentSessionsPollIntervalMs = 3000;
+
+// 本地刚发起、服务端还没回话的运行还没有会话 ID；用它占位，且不允许点进清单。
+const pendingSessionKey = "pending";
 
 export const AgentPanel: React.FC<{
 	width?: number;
@@ -69,6 +73,7 @@ export const AgentPanel: React.FC<{
 	const isRunning = useAgentStore(selectAgentIsRunning);
 	const dramiPose = useDramiPose();
 	const { count: attentionCount, openAttention } = useAttentionTakeover();
+	const { openSession } = useAgentSessionNavigation();
 	const activeConversation = useAgentStore(selectAgentActiveConversation);
 	const isChatHydrating = useAgentStore((state) => state.isChatHydrating);
 	const activeSessionId = useAgentStore(selectAgentSessionId);
@@ -98,9 +103,10 @@ export const AgentPanel: React.FC<{
 	);
 	if (!readOnly && !isChatHydrating) {
 		if (isRunning) {
-			const key = activeSessionId || "pending";
+			const key = activeSessionId || pendingSessionKey;
 			runningTasks.set(key, {
 				sessionId: key,
+				projectId: projectId ?? undefined,
 				running: true,
 				title:
 					runningTasks.get(key)?.title ||
@@ -116,6 +122,7 @@ export const AgentPanel: React.FC<{
 	const toast = useToast();
 	const { mutate } = useSWRConfig();
 	const [isHistoryOpen, setIsHistoryOpen] = useState(false);
+	const [isRunningTasksOpen, setIsRunningTasksOpen] = useState(false);
 	const [isCreatingSession, setIsCreatingSession] = useState(false);
 	const historyMenuRef = useRef<HTMLDivElement>(null);
 	currentRouteProjectIdRef.current = routeProjectId;
@@ -198,6 +205,20 @@ export const AgentPanel: React.FC<{
 			document.removeEventListener("keydown", handleKeyDown);
 		};
 	}, [isHistoryOpen]);
+
+	// 执行中清单的每一行都要能进到那条会话：同项目就地切会话（保留当前画布路径），
+	// 跨项目（全局 Agent 页）走统一导航并记住来处。
+	const openRunningTask = (task: AgentSessionSummary) => {
+		setIsRunningTasksOpen(false);
+		if (!task.sessionId || task.sessionId === pendingSessionKey) return;
+		onExpandedChange?.(true);
+		const taskProjectId = task.projectId ?? projectId;
+		if (isCurrentAgentProject(taskProjectId)) {
+			syncAgentSessionUrl(task.sessionId, { cleanAgentRoute: true, replace: false });
+			return;
+		}
+		openSession({ projectId: taskProjectId, sessionId: task.sessionId });
+	};
 
 	const handleCreateSession = async () => {
 		if (readOnly || isRunning || isCreatingSession) return;
@@ -283,7 +304,7 @@ export const AgentPanel: React.FC<{
 								</>
 							)}
 							{runningTaskCount > 0 ? (
-								<Popover>
+								<Popover open={isRunningTasksOpen} onOpenChange={setIsRunningTasksOpen}>
 									<PopoverTrigger asChild>
 										<button
 											type="button"
@@ -303,19 +324,36 @@ export const AgentPanel: React.FC<{
 										<p className="px-2 py-1 text-xs font-medium text-muted-foreground">
 											运行中的会话
 										</p>
-										{Array.from(runningTasks.values()).map((task) => (
-											<div
-												key={task.sessionId}
-												className="flex items-center gap-4 rounded-md bg-ide-list-active px-3 py-2"
-											>
-												<span className="min-w-0 flex-1 truncate">
-													{task.title || task.lastMessage || "Agent 任务"}
-												</span>
-												<span className="shrink-0 text-warning-foreground">
-													{task.lastStatus === "waiting" ? "等待中" : "运行中"}
-												</span>
-											</div>
-										))}
+										{Array.from(runningTasks.values()).map((task) => {
+											const title = task.title || task.lastMessage || "Agent 任务";
+											const enterable =
+												Boolean(task.sessionId) && task.sessionId !== pendingSessionKey;
+											const status = task.lastStatus === "waiting" ? "等待中" : "运行中";
+											if (!enterable) {
+												return (
+													<div
+														key={task.sessionId}
+														className="flex items-center gap-4 rounded-md bg-ide-list-active px-3 py-2"
+													>
+														<span className="min-w-0 flex-1 truncate">{title}</span>
+														<span className="shrink-0 text-warning-foreground">{status}</span>
+													</div>
+												);
+											}
+											return (
+												<button
+													key={task.sessionId}
+													type="button"
+													onClick={() => openRunningTask(task)}
+													className="flex w-full items-center gap-4 rounded-md bg-ide-list-active px-3 py-2 text-left transition-colors hover:bg-ide-list-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+													aria-label={`进入会话：${title}`}
+													title={`进入会话：${title}`}
+												>
+													<span className="min-w-0 flex-1 truncate">{title}</span>
+													<span className="shrink-0 text-warning-foreground">{status}</span>
+												</button>
+											);
+										})}
 									</PopoverContent>
 								</Popover>
 							) : null}

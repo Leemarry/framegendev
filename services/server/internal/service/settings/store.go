@@ -145,6 +145,7 @@ type Settings struct {
 	activeProviderLogins     map[string]activeProviderLogin
 	providerLoginFailures    map[string]string
 	codexAccount             *CodexAccountManager
+	customProviderTaskUsage  CustomProviderTaskUsageChecker
 }
 
 // NewSettings creates a settings service.
@@ -183,6 +184,12 @@ func (service *Settings) SetPippitCLIPaths(binPath string, binDir string) {
 // SetCodexCLIPath configures the bundled Codex executable used for account operations.
 func (service *Settings) SetCodexCLIPath(binPath string) {
 	service.codexAccount = NewCodexAccountManager(strings.TrimSpace(binPath))
+}
+
+// SetCustomProviderTaskUsageChecker wires the active-task lookup used to protect
+// custom providers from deletion while their credentials are still needed.
+func (service *Settings) SetCustomProviderTaskUsageChecker(checker CustomProviderTaskUsageChecker) {
+	service.customProviderTaskUsage = checker
 }
 
 const jianyingDraftRootSettingKey = "jianyingdraft.drafts_root"

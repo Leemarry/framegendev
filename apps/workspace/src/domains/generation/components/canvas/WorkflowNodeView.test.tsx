@@ -152,7 +152,17 @@ describe("WorkflowNodeView floating toolbar", () => {
 	 */
 	const expectedToolbar: Record<string, string[]> = {
 		textNode: ["编辑文本"],
-		imageNode: ["全景取景", "全景图", "局部重绘", "打光", "多角度", "宫格切分", "裁剪", "标记"],
+		imageNode: [
+			"全景取景",
+			"全景图",
+			"局部重绘",
+			"打光",
+			"多角度",
+			"宫格切分",
+			"裁剪",
+			"超分",
+			"标记",
+		],
 		imageGeneration: [
 			"全景取景",
 			"全景图",
@@ -162,10 +172,11 @@ describe("WorkflowNodeView floating toolbar", () => {
 			"宫格切分",
 			"历史记录",
 			"裁剪",
+			"超分",
 			"标记",
 		],
-		videoNode: ["提取音轨", "分离音视频", "截取片段", "截取视频帧"],
-		videoGeneration: ["提取音轨", "分离音视频", "截取片段", "历史记录", "截取视频帧"],
+		videoNode: ["提取音轨", "分离音视频", "截取片段", "超分", "截取视频帧"],
+		videoGeneration: ["提取音轨", "分离音视频", "截取片段", "历史记录", "超分", "截取视频帧"],
 		audioNode: ["剪辑音频", "保持音高变速"],
 		audioGeneration: ["剪辑音频", "保持音高变速"],
 		director3D: ["打开导演台"],

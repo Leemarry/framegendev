@@ -307,7 +307,7 @@ func (service *GenerationTaskService) ListPending(limit int) ([]GenerationTaskRe
 	service.mu.RLock()
 	defer service.mu.RUnlock()
 
-	videoModels, err := service.repo.ListPendingGenerationTasks("video", []string{"submitting", "submitted", "running", "pending", "processing", "queued", "timeout"}, limit*2)
+	videoModels, err := service.repo.ListPendingGenerationTasks("video", activeGenerationTaskPollingStatuses, limit*2)
 	if err != nil {
 		return nil, err
 	}
@@ -349,6 +349,23 @@ func (service *GenerationTaskService) ListPending(limit int) ([]GenerationTaskRe
 		filtered = append(filtered, task)
 	}
 	return filtered, nil
+}
+
+// CountActiveByProvider counts generation tasks that still depend on a provider's
+// live configuration or credential.
+func (service *GenerationTaskService) CountActiveByProvider(providerID string) (int, error) {
+	if service.initErr != nil {
+		return 0, service.initErr
+	}
+
+	service.mu.RLock()
+	defer service.mu.RUnlock()
+
+	count, err := service.repo.CountGenerationTasksByProviderAndStatuses(providerID, activeGenerationTaskPollingStatuses)
+	if err != nil {
+		return 0, err
+	}
+	return int(count), nil
 }
 
 // ListVideoTasksByStatusesAndRoutes returns video tasks matching any status and route.
@@ -942,6 +959,10 @@ func (service *GenerationTaskService) upsertTask(task GenerationTaskRecord, requ
 	if err != nil {
 		return false, err
 	}
+	referenceMediaJSON, err := json.Marshal(task.ReferenceMedia)
+	if err != nil {
+		return false, err
+	}
 
 	startedTransition := false
 	completedTransition := false
@@ -984,41 +1005,44 @@ func (service *GenerationTaskService) upsertTask(task GenerationTaskRecord, requ
 		return false, err
 	}
 	if err := service.repo.UpsertGenerationTask(generationTaskModel{
-		ID:              task.ID,
-		BatchID:         strings.TrimSpace(task.BatchID),
-		BatchItemID:     strings.TrimSpace(task.BatchItemID),
-		BatchIndex:      task.BatchIndex,
-		ProviderTaskID:  task.ProviderTaskID,
-		ConversationID:  domain.StringPtr(task.ConversationID),
-		ProjectID:       domain.StringPtr(GenerationProjectIDForRequest(task.ProjectID, "")),
-		DocumentID:      domain.StringPtr(task.DocumentID),
-		SectionID:       domain.StringPtr(task.SectionID),
-		CapabilityID:    domain.StringPtr(task.CapabilityID),
-		ResourceType:    domain.StringPtr(task.ResourceType),
-		Kind:            task.Kind,
-		RouteID:         task.RouteID,
-		FamilyID:        task.FamilyID,
-		VersionID:       task.VersionID,
-		Provider:        task.Provider,
-		ModelID:         task.ModelID,
-		Model:           task.Model,
-		Prompt:          task.Prompt,
-		SourceRefsJSON:  string(sourceRefsJSON),
-		ParamsJSON:      string(paramsJSON),
-		Status:          strings.ToLower(strings.TrimSpace(task.Status)),
-		Message:         task.Message,
-		Text:            task.Text,
-		InputTokens:     task.Usage.InputTokens,
-		OutputTokens:    task.Usage.OutputTokens,
-		TotalTokens:     task.Usage.TotalTokens,
-		ReasoningTokens: task.Usage.ReasoningTokens,
-		CachedTokens:    task.Usage.CachedTokens,
-		Error:           task.Error,
-		ErrorCode:       task.ErrorCode,
-		ErrorType:       task.ErrorType,
-		Retryable:       task.Retryable,
-		CreatedAt:       domain.TimeFromString(task.CreatedAt),
-		UpdatedAt:       domain.TimeFromString(task.UpdatedAt),
+		ID:                         task.ID,
+		BatchID:                    strings.TrimSpace(task.BatchID),
+		BatchItemID:                strings.TrimSpace(task.BatchItemID),
+		BatchIndex:                 task.BatchIndex,
+		ProviderTaskID:             task.ProviderTaskID,
+		ProviderConfigVersion:      task.ProviderConfigVersion,
+		ProviderConfigSnapshotJSON: task.ProviderConfigSnapshotJSON,
+		ConversationID:             domain.StringPtr(task.ConversationID),
+		ProjectID:                  domain.StringPtr(GenerationProjectIDForRequest(task.ProjectID, "")),
+		DocumentID:                 domain.StringPtr(task.DocumentID),
+		SectionID:                  domain.StringPtr(task.SectionID),
+		CapabilityID:               domain.StringPtr(task.CapabilityID),
+		ResourceType:               domain.StringPtr(task.ResourceType),
+		Kind:                       task.Kind,
+		RouteID:                    task.RouteID,
+		FamilyID:                   task.FamilyID,
+		VersionID:                  task.VersionID,
+		Provider:                   task.Provider,
+		ModelID:                    task.ModelID,
+		Model:                      task.Model,
+		Prompt:                     task.Prompt,
+		SourceRefsJSON:             string(sourceRefsJSON),
+		ReferenceMediaJSON:         string(referenceMediaJSON),
+		ParamsJSON:                 string(paramsJSON),
+		Status:                     strings.ToLower(strings.TrimSpace(task.Status)),
+		Message:                    task.Message,
+		Text:                       task.Text,
+		InputTokens:                task.Usage.InputTokens,
+		OutputTokens:               task.Usage.OutputTokens,
+		TotalTokens:                task.Usage.TotalTokens,
+		ReasoningTokens:            task.Usage.ReasoningTokens,
+		CachedTokens:               task.Usage.CachedTokens,
+		Error:                      task.Error,
+		ErrorCode:                  task.ErrorCode,
+		ErrorType:                  task.ErrorType,
+		Retryable:                  task.Retryable,
+		CreatedAt:                  domain.TimeFromString(task.CreatedAt),
+		UpdatedAt:                  domain.TimeFromString(task.UpdatedAt),
 	}); err != nil {
 		return false, err
 	}
@@ -1480,34 +1504,36 @@ func generationTaskRecordsFromModels(models []generationTaskModel, paths ...Gene
 
 func generationTaskRecordFromModel(model generationTaskModel, paths ...GenerationTaskPaths) (GenerationTaskRecord, error) {
 	task := GenerationTaskRecord{
-		ID:             model.ID,
-		BatchID:        model.BatchID,
-		BatchItemID:    model.BatchItemID,
-		BatchIndex:     model.BatchIndex,
-		ProviderTaskID: model.ProviderTaskID,
-		ConversationID: domain.StringValue(model.ConversationID),
-		ProjectID:      domain.StringValue(model.ProjectID),
-		DocumentID:     domain.StringValue(model.DocumentID),
-		SectionID:      domain.StringValue(model.SectionID),
-		CapabilityID:   domain.StringValue(model.CapabilityID),
-		ResourceType:   domain.StringValue(model.ResourceType),
-		Kind:           model.Kind,
-		RouteID:        model.RouteID,
-		FamilyID:       model.FamilyID,
-		VersionID:      model.VersionID,
-		Provider:       model.Provider,
-		ModelID:        model.ModelID,
-		Model:          model.Model,
-		Prompt:         model.Prompt,
-		Status:         model.Status,
-		Message:        model.Message,
-		Text:           model.Text,
-		Error:          model.Error,
-		ErrorCode:      model.ErrorCode,
-		ErrorType:      model.ErrorType,
-		Retryable:      model.Retryable,
-		CreatedAt:      domain.StringFromTime(model.CreatedAt),
-		UpdatedAt:      domain.StringFromTime(model.UpdatedAt),
+		ID:                         model.ID,
+		BatchID:                    model.BatchID,
+		BatchItemID:                model.BatchItemID,
+		BatchIndex:                 model.BatchIndex,
+		ProviderTaskID:             model.ProviderTaskID,
+		ProviderConfigVersion:      model.ProviderConfigVersion,
+		ProviderConfigSnapshotJSON: model.ProviderConfigSnapshotJSON,
+		ConversationID:             domain.StringValue(model.ConversationID),
+		ProjectID:                  domain.StringValue(model.ProjectID),
+		DocumentID:                 domain.StringValue(model.DocumentID),
+		SectionID:                  domain.StringValue(model.SectionID),
+		CapabilityID:               domain.StringValue(model.CapabilityID),
+		ResourceType:               domain.StringValue(model.ResourceType),
+		Kind:                       model.Kind,
+		RouteID:                    model.RouteID,
+		FamilyID:                   model.FamilyID,
+		VersionID:                  model.VersionID,
+		Provider:                   model.Provider,
+		ModelID:                    model.ModelID,
+		Model:                      model.Model,
+		Prompt:                     model.Prompt,
+		Status:                     model.Status,
+		Message:                    model.Message,
+		Text:                       model.Text,
+		Error:                      model.Error,
+		ErrorCode:                  model.ErrorCode,
+		ErrorType:                  model.ErrorType,
+		Retryable:                  model.Retryable,
+		CreatedAt:                  domain.StringFromTime(model.CreatedAt),
+		UpdatedAt:                  domain.StringFromTime(model.UpdatedAt),
 		Usage: GenerationUsage{
 			InputTokens:     model.InputTokens,
 			OutputTokens:    model.OutputTokens,
@@ -1521,6 +1547,9 @@ func generationTaskRecordFromModel(model generationTaskModel, paths ...Generatio
 		return GenerationTaskRecord{}, err
 	}
 	if err := decodeGenerationTaskJSON(model.SourceRefsJSON, &task.SourceRefs); err != nil {
+		return GenerationTaskRecord{}, err
+	}
+	if err := decodeGenerationTaskJSON(model.ReferenceMediaJSON, &task.ReferenceMedia); err != nil {
 		return GenerationTaskRecord{}, err
 	}
 	task.ReferenceURLs, task.ReferenceAssetIDs = generationTaskReferencesFromModels(model.References)
@@ -1901,17 +1930,27 @@ func generationAssetDownloadPath(asset domain.AssetModel, pathOptions ...Generat
 	paths := serviceshared.WorkspacePathsFor(options.WorkspaceRoot)
 	projectID := domain.CleanProjectID(domain.StringValue(asset.ProjectID))
 	if projectID != "" {
-		projectDir := strings.TrimSpace(asset.Project.ProjectDir)
-		if projectDir == "" && strings.TrimSpace(asset.Project.RelativeDir) != "" {
-			projectDir = filepath.Join(
-				paths.Root,
-				filepath.FromSlash(asset.Project.RelativeDir),
-			)
+		if asset.Project == nil {
+			// The project row can be gone while task assets still reference it. Only
+			// workspace-relative paths have a safe fallback; project-relative paths
+			// cannot be resolved without the deleted project directory.
+			if !strings.HasPrefix(relPath, "library/") &&
+				!strings.HasPrefix(relPath, ".mediago-drama/") {
+				return ""
+			}
+		} else {
+			projectDir := strings.TrimSpace(asset.Project.ProjectDir)
+			if projectDir == "" && strings.TrimSpace(asset.Project.RelativeDir) != "" {
+				projectDir = filepath.Join(
+					paths.Root,
+					filepath.FromSlash(asset.Project.RelativeDir),
+				)
+			}
+			if projectDir == "" {
+				return ""
+			}
+			return filepath.Join(serviceshared.ResolveWorkspaceDir(projectDir), filepath.FromSlash(relPath))
 		}
-		if projectDir == "" {
-			return ""
-		}
-		return filepath.Join(serviceshared.ResolveWorkspaceDir(projectDir), filepath.FromSlash(relPath))
 	}
 
 	if strings.HasPrefix(relPath, ".mediago-drama/") {

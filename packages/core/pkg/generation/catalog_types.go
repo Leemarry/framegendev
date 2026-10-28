@@ -72,7 +72,12 @@ type ModelRoute struct {
 	DocURL                string            `json:"docUrl"`
 	Async                 bool              `json:"async"`
 	SupportsReferenceURLs bool              `json:"supportsReferenceUrls"`
+	ReferenceCapability   string            `json:"referenceCapability,omitempty"`
+	ReferenceKinds        []Kind            `json:"referenceKinds,omitempty"`
 	MaxReferenceURLs      int               `json:"maxReferenceUrls,omitempty"`
+	MaxReferenceImages    int               `json:"maxReferenceImages,omitempty"`
+	MaxReferenceVideos    int               `json:"maxReferenceVideos,omitempty"`
+	MaxReferenceAudios    int               `json:"maxReferenceAudios,omitempty"`
 	Status                RouteStatus       `json:"status"`
 	StatusReason          string            `json:"statusReason,omitempty"`
 	AuthKeys              []string          `json:"-"`
@@ -101,17 +106,20 @@ type ModelSpec struct {
 
 // ParamSpec is a UI-friendly schema for model parameters.
 type ParamSpec struct {
-	Name     string        `json:"name"`
-	Label    string        `json:"label"`
-	Type     string        `json:"type"`
-	Group    string        `json:"group,omitempty"`
-	Menu     string        `json:"menu,omitempty"`
-	Default  any           `json:"default,omitempty"`
-	Options  []ParamOption `json:"options,omitempty"`
-	Required bool          `json:"required,omitempty"`
-	Min      *float64      `json:"min,omitempty"`
-	Max      *float64      `json:"max,omitempty"`
-	Help     string        `json:"help,omitempty"`
+	Name    string        `json:"name"`
+	Label   string        `json:"label"`
+	Type    string        `json:"type"`
+	Group   string        `json:"group,omitempty"`
+	Menu    string        `json:"menu,omitempty"`
+	Default any           `json:"default,omitempty"`
+	Options []ParamOption `json:"options,omitempty"`
+	// AllowCustom marks suggestions, not an upstream-declared restriction.
+	AllowCustom bool     `json:"allowCustom,omitempty"`
+	Required    bool     `json:"required,omitempty"`
+	Min         *float64 `json:"min,omitempty"`
+	Max         *float64 `json:"max,omitempty"`
+	Step        *float64 `json:"step,omitempty"`
+	Help        string   `json:"help,omitempty"`
 }
 
 type RouteParamGroup struct {

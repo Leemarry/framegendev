@@ -1,4 +1,13 @@
 /* Additive controls and results only: existing editor, shell and theme remain authoritative. */
+
+/**
+ * 文档右侧边栏统一宽度。生成结果栏（出图结果）的宽度是标准，
+ * 评论栏通过 `.document-comments-rail` 引用同一个变量，改一处两边一起变。
+ */
+:root {
+	--document-rail-width: 356px;
+}
+
 .document-batch-actions {
 	display: flex;
 	align-items: center;
@@ -49,13 +58,22 @@
 }
 .document-resource-panel {
 	flex-shrink: 0;
-	align-self: flex-start;
-	width: 356px;
+	align-self: stretch;
+	width: var(--document-rail-width);
 	min-width: 0;
-	max-height: 100dvh;
-	padding: 16px;
+	height: 100%;
+	min-height: 0;
+	max-height: 100%;
+	padding: 0;
 	overflow-y: auto;
 	border-left: 1px solid var(--border);
+	background: var(--ide-sidebar);
+}
+.document-resource-top {
+	position: sticky;
+	top: 0;
+	z-index: 30;
+	padding: 16px 16px 0;
 	background: var(--ide-sidebar);
 }
 .document-resource-header {
@@ -114,6 +132,7 @@
 	flex-direction: column;
 	gap: 18px;
 	margin-top: 14px;
+	padding: 0 16px 16px;
 }
 .document-result-card {
 	position: relative;
@@ -414,10 +433,20 @@
 		animation: none;
 	}
 }
+/* 评论栏与生成结果栏同宽；窄屏仍是覆盖层，宽度不超过 90vw。 */
+.document-comments-rail {
+	width: min(var(--document-rail-width), 90vw);
+}
+@media (min-width: 768px) {
+	.document-comments-rail {
+		width: var(--document-rail-width);
+	}
+}
 @media (max-width: 767px) {
 	.document-resource-panel {
 		width: 100%;
-		max-height: 50vh;
+		height: 50%;
+		max-height: 50%;
 		border-left: 0;
 		border-top: 1px solid var(--border);
 	}

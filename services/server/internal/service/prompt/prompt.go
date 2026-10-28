@@ -33,6 +33,7 @@ type PromptBuildOptions struct {
 
 // SkillDescriptor is the lightweight Skill metadata loaded when an Agent starts.
 type SkillDescriptor struct {
+	Revision    string
 	Name        string
 	Description string
 }
@@ -100,6 +101,9 @@ func renderSkillIndex(skills []SkillDescriptor) string {
 		builder.WriteString(strings.ReplaceAll(name, "`", ""))
 		builder.WriteString("`：")
 		builder.WriteString(description)
+		if item.Revision != "" {
+			builder.WriteString(" [revision=" + item.Revision + "]")
+		}
 		builder.WriteByte('\n')
 	}
 	return strings.TrimSpace(builder.String())

@@ -96,3 +96,62 @@ func TestProjectTrashMoveFallsBackToCopyDelete(t *testing.T) {
 		t.Fatalf("copied doc = %q err=%v, want copy", got, err)
 	}
 }
+
+// A locked file inside the project makes the copy-then-delete fallback fail after
+// the copy already exists. The project must come back whole: os.RemoveAll would have
+// deleted files one by one until the lock aborted it, destroying user documents.
+func TestProjectTrashMoveRestoresSourceWhenFileCannotBeRemoved(t *testing.T) {
+	workspaceDir := t.TempDir()
+	projectDir := filepath.Join(workspaceDir, "Locked Project")
+	workDir := filepath.Join(projectDir, "work")
+	if err := os.MkdirAll(workDir, 0o755); err != nil {
+		t.Fatalf("creating project dir: %v", err)
+	}
+	docs := map[string]string{
+		"work/剧集.md":  "episode",
+		"work/立项书.md": "outline",
+	}
+	for name, body := range docs {
+		if err := os.WriteFile(filepath.Join(projectDir, name), []byte(body), 0o644); err != nil {
+			t.Fatalf("writing %s: %v", name, err)
+		}
+	}
+	lockedPath := filepath.Join(workDir, "立项书.md")
+
+	originalRename := renameDirectory
+	originalRemove := removeFile
+	renameDirectory = func(_, _ string) error {
+		return errors.New("cross-device link")
+	}
+	// Fail only the locked file, the way an open handle would.
+	removeFile = func(path string) error {
+		if path == lockedPath {
+			return errors.New("the process cannot access the file because it is being used by another process")
+		}
+		return os.Remove(path)
+	}
+	defer func() {
+		renameDirectory = originalRename
+		removeFile = originalRemove
+	}()
+
+	if _, err := moveProjectDirToTrash(workspaceDir, projectDir, "project-locked", "Locked Project", "2026-06-17T00:00:00Z"); !errors.Is(err, ErrProjectFilesInUse) {
+		t.Fatalf("moveProjectDirToTrash() error = %v, want ErrProjectFilesInUse", err)
+	}
+
+	// Every document must still be readable at its original path.
+	for name, body := range docs {
+		got, err := os.ReadFile(filepath.Join(projectDir, name))
+		if err != nil || string(got) != body {
+			t.Fatalf("%s = %q err=%v, want %q restored", name, got, err, body)
+		}
+	}
+	trashRoot := projectTrashRoot(workspaceDir)
+	entries, err := os.ReadDir(trashRoot)
+	if err != nil && !os.IsNotExist(err) {
+		t.Fatalf("reading trash root: %v", err)
+	}
+	if len(entries) != 0 {
+		t.Fatalf("trash root has %d entries, want none left behind", len(entries))
+	}
+}

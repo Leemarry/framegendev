@@ -1,4 +1,4 @@
-import { FileText, Loader2, RefreshCw } from "lucide-react";
+import { FileText, Loader2, Maximize2, Minimize2, RefreshCw } from "lucide-react";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { mutate as mutateSWR, useSWRConfig } from "swr";
@@ -19,6 +19,7 @@ import {
 	projectGenerationConversation,
 	updateSelectedGenerationAsset,
 } from "@/domains/generation/api/generation";
+import { generationHistoryAvailability } from "@/domains/generation/lib/generation-history-state";
 import { refreshSelectedGenerationAssetDependents } from "@/domains/generation/lib/refresh-selected-assets";
 import { uploadMediaAsset, type MediaAsset } from "@/domains/workspace/api/media";
 import { HistoryGenerationList } from "@/domains/generation/components/MediaGenerationHistory";
@@ -33,6 +34,11 @@ import {
 } from "@/domains/generation/components/imageGenerationSpec";
 import { displayGenerationLabelWithoutAlias } from "@/domains/generation/components/generationDisplayLabels";
 import { ImageGenerationSpecControl } from "@/domains/generation/components/ImageGenerationSpecControl";
+import { VideoGenerationSettings } from "@/domains/generation/components/video-settings/VideoGenerationSettings";
+import {
+	hasVideoSettingContent,
+	isVideoSettingParam,
+} from "@/domains/generation/components/video-settings/video-param-state";
 import {
 	GenerationBrandMark,
 	generationFamilyBrand,
@@ -40,7 +46,9 @@ import {
 } from "@/domains/generation/components/GenerationBrandMark";
 import {
 	generationComposerPromptInputClassName,
+	generationComposerPromptInputFillClassName,
 	generationComposerSelectClassName,
+	generationComposerToolbarButtonClassName,
 	generationComposerToolbarGhostButtonClassName,
 } from "@/domains/generation/components/GenerationComposerPanel";
 import { GenerationModelRoutePicker } from "@/domains/generation/components/GenerationModelRoutePicker";
@@ -60,12 +68,15 @@ import {
 	mergeReferencePreviewAssets,
 	resolveParamGroups,
 } from "@/domains/generation/components/mediaGenerationHelpers";
+import { referenceCapabilityOf } from "@/domains/generation/hooks/generationCatalog";
 import { GenerationResultGallery } from "@/domains/generation/components/MediaGenerationResultGallery";
 import { PromptEditor, type PromptEditorProps } from "@/domains/generation/components/PromptEditor";
 import { useMediaGenerationLifecycle } from "@/domains/generation/components/useMediaGenerationLifecycle";
 import {
 	historyPanelWidth,
 	historyResizeHandleWidth,
+	inputPanelMinHeight,
+	resizeHandleHeight,
 	resizeKeyboardStep,
 	useMediaGenerationWorkspaceLayout,
 } from "@/domains/generation/components/useMediaGenerationWorkspaceLayout";
@@ -199,6 +210,7 @@ export interface MediaGenerationWorkspaceProps {
 	selectedAssetTitle?: string | null;
 	submitLabel?: string;
 	uploadIdPrefix?: string;
+	validatePrompt?: (prompt: string) => string | null;
 	viewMode?: MediaGenerationWorkspaceViewMode;
 	onRemoveReferencePreview?: (asset: MediaAsset) => void;
 }
@@ -252,6 +264,7 @@ export const MediaGenerationWorkspace: React.FC<MediaGenerationWorkspaceProps> =
 	selectedAssetTitle,
 	submitLabel,
 	uploadIdPrefix = "generation-workspace",
+	validatePrompt,
 	viewMode,
 	assetTitle,
 }) => {
@@ -315,9 +328,17 @@ export const MediaGenerationWorkspace: React.FC<MediaGenerationWorkspaceProps> =
 			})),
 		[extraReferenceBindings],
 	);
-	const { historyWidth, nudgeHistoryWidth, startHistoryResize } = useMediaGenerationWorkspaceLayout(
-		{ rightPaneRef, workspaceRef },
-	);
+	const {
+		historyWidth,
+		inputPanelHeight,
+		inputPanelMaxHeight,
+		nudgeHistoryWidth,
+		nudgeInputPanelHeight,
+		promptExpanded,
+		startHistoryResize,
+		startInputPanelResize,
+		togglePromptExpanded,
+	} = useMediaGenerationWorkspaceLayout({ workspaceRef });
 	const generatedKindLabel = generationKindCopyOf(kind).kindLabel;
 	const resolvedSubmitLabel = submitLabel ?? generationKindCopyOf(kind).submitLabel;
 	const resolvedPromptPlaceholder = promptPlaceholder ?? promptPlaceholders[kind];
@@ -389,6 +410,25 @@ export const MediaGenerationWorkspace: React.FC<MediaGenerationWorkspaceProps> =
 		uploadIdPrefix,
 		useRawPrompt: true,
 	});
+	const rejectInvalidPrompt = useCallback(
+		(prompt: string) => {
+			const message = validatePrompt?.(prompt)?.trim();
+			if (!message) return false;
+
+			toast.warning("无法生成", { description: message });
+			return true;
+		},
+		[toast, validatePrompt],
+	);
+	const handleWorkspaceSubmit = useCallback(
+		async (event: React.FormEvent<HTMLFormElement>) => {
+			event.preventDefault();
+			if (rejectInvalidPrompt(ws.prompt)) return;
+
+			await ws.submit(event);
+		},
+		[rejectInvalidPrompt, ws.prompt, ws.submit],
+	);
 	const resolvedMediaAssetProjectId =
 		mediaAssetProjectId === undefined ? (projectId?.trim() ?? "") : (mediaAssetProjectId ?? "");
 	const defaultDownloadTitle = selectedAssetTitle?.trim() || assetTitle?.trim() || undefined;
@@ -559,6 +599,7 @@ export const MediaGenerationWorkspace: React.FC<MediaGenerationWorkspaceProps> =
 					return;
 				}
 				ws.setPrompt(referencePrompt);
+				if (rejectInvalidPrompt(referencePrompt)) return;
 				await ws.submitGeneration({ prompt: referencePrompt, sourceRefs });
 				return;
 			}
@@ -570,6 +611,7 @@ export const MediaGenerationWorkspace: React.FC<MediaGenerationWorkspaceProps> =
 				});
 				return;
 			}
+			if (rejectInvalidPrompt(ws.prompt)) return;
 			await ws.submitGeneration({
 				prompt: ws.prompt,
 				sourceRefs,
@@ -595,6 +637,7 @@ export const MediaGenerationWorkspace: React.FC<MediaGenerationWorkspaceProps> =
 			promptOptimizeConversationId,
 			promptOptimizeConversationScopeId,
 			promptOptimizeConversationTitle,
+			rejectInvalidPrompt,
 			resolvedMediaAssetProjectId,
 			selectedPromptOptimizeModel?.route,
 			taskType,
@@ -641,11 +684,11 @@ export const MediaGenerationWorkspace: React.FC<MediaGenerationWorkspaceProps> =
 		version: ws.selectedVersion,
 	});
 	const modelControls = ws.hasConfiguredRoutesForKind ? (
-		<div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+		<div className="flex min-w-0 flex-1 flex-nowrap items-center gap-2">
 			<Select value={ws.selectedFamily.id} onValueChange={ws.updateFamily}>
 				<SelectTrigger
 					aria-label="模型名称"
-					className={generationComposerSelectClassName("min-w-32 max-w-56 shrink-0")}
+					className={generationComposerSelectClassName("min-w-0 max-w-56 shrink")}
 				>
 					<GenerationBrandMark brand={selectedFamilyBrand} className="size-4 text-[0.5rem]" />
 					<span>{selectedFamilyLabel}</span>
@@ -671,33 +714,39 @@ export const MediaGenerationWorkspace: React.FC<MediaGenerationWorkspaceProps> =
 				</SelectContent>
 			</Select>
 			<GenerationModelRoutePicker
-				className="min-w-44 max-w-72 flex-1"
+				className="min-w-0 max-w-72 flex-1"
 				routes={ws.visibleFamilyRoutes}
 				selectedRoute={ws.selectedRoute}
 				selectedVersion={ws.selectedVersion}
 				versions={ws.visibleVersions}
 				onSelect={ws.updateModelRoute}
 			/>
-			<Button
-				type="button"
-				variant="ghost"
-				size="sm"
-				aria-label="打开模型文档"
-				className={generationComposerToolbarGhostButtonClassName("shrink-0")}
-				onClick={() => void openDocumentationUrl(ws.selectedRoute.docUrl)}
-			>
-				<FileText className="size-4 shrink-0 text-muted-foreground" />
-				<span>文档</span>
-			</Button>
+			{ws.selectedRoute.docUrl.trim() ? (
+				<Button
+					type="button"
+					variant="ghost"
+					size="sm"
+					aria-label="打开模型文档"
+					className={generationComposerToolbarGhostButtonClassName("shrink-0")}
+					onClick={() => void openDocumentationUrl(ws.selectedRoute.docUrl)}
+				>
+					<FileText className="size-4 shrink-0 text-muted-foreground" />
+					<span>文档</span>
+				</Button>
+			) : null}
 		</div>
 	) : null;
 	const generationEntries = ws.orderedGenerationEntries.filter((entry) => entry.kind === kind);
-	const readingHistory = ws.isLoadingHistory || ws.isRefreshingHistory;
-	const historyUnavailable = readingHistory || Boolean(ws.historyError);
+	const { isReading: readingHistory, isUnavailable: historyUnavailable } =
+		generationHistoryAvailability({
+			error: ws.historyError,
+			isLoading: ws.isLoadingHistory,
+			isValidating: ws.isRefreshingHistory,
+		});
 	const historyEntries = historyUnavailable ? [] : generationEntries;
 	const historyStatus = (
 		<div className="flex shrink-0 items-center justify-end gap-2 border-b border-border px-3 py-1">
-			{readingHistory ? (
+			{ws.isLoadingHistory ? (
 				<span role="status" className="flex items-center gap-2 text-xs text-muted-foreground">
 					<Loader2 className="size-3.5 animate-spin" />
 					正在加载生成历史
@@ -950,9 +999,11 @@ export const MediaGenerationWorkspace: React.FC<MediaGenerationWorkspaceProps> =
 					group.id !== "count" &&
 					group.id !== "other" &&
 					group.params.length === 1 &&
-					group.params[0]?.type === "select",
+					group.params[0]?.type === "select" &&
+					// 视频的比例/清晰度/时长/音频由共享面板统一渲染，别再画第二份。
+					!(kind === "video" && isVideoSettingParam(group.params[0]?.name ?? "")),
 			),
-		[routeParamGroups],
+		[kind, routeParamGroups],
 	);
 	const renderedPrimaryParamNames = useMemo(() => {
 		const names = new Set(imageSpecControlledParamNames);
@@ -975,7 +1026,7 @@ export const MediaGenerationWorkspace: React.FC<MediaGenerationWorkspaceProps> =
 					),
 				],
 				imageSpec,
-			),
+			).filter((param) => !isVideoSettingParam(param.name)),
 		[imageSpec, otherParamGroup, renderedPrimaryParamNames, routeParamGroups],
 	);
 	const primaryParamControls = useMemo(
@@ -1019,6 +1070,29 @@ export const MediaGenerationWorkspace: React.FC<MediaGenerationWorkspaceProps> =
 				/>
 			) : null,
 		[otherParamGroup?.label, secondaryRouteParams, ws.selectedParams, ws.updateParam],
+	);
+	// 视频的这几项（比例/清晰度/时长/音频）统一交给共享面板，避免和「参数」行式控件重复。
+	const applyVideoParams = useCallback(
+		(patch: Record<string, unknown>) => {
+			for (const [name, value] of Object.entries(patch)) ws.updateParam(name, value);
+		},
+		[ws.updateParam],
+	);
+	const videoRouteParams = useMemo(
+		() => routeParamGroups.flatMap((group) => group.params),
+		[routeParamGroups],
+	);
+	const videoSettingsControl = useMemo(
+		() =>
+			kind === "video" && hasVideoSettingContent(videoRouteParams) ? (
+				<VideoGenerationSettings
+					params={videoRouteParams}
+					values={ws.selectedParams}
+					disabled={ws.isSubmitting}
+					onChange={applyVideoParams}
+				/>
+			) : null,
+		[applyVideoParams, kind, videoRouteParams, ws.isSubmitting, ws.selectedParams],
 	);
 	const previewReferenceAssets = useMemo(
 		() => mergeReferencePreviewAssets(ws.selectedReferenceAssets, resolvedReferencePreviewAssets),
@@ -1625,7 +1699,9 @@ export const MediaGenerationWorkspace: React.FC<MediaGenerationWorkspaceProps> =
 		[onViewModeChange, showTabbedHistory, ws.setPrompt],
 	);
 	const promptSlashItems = ws.promptInsertItems;
-	const promptEditorClassName = generationComposerPromptInputClassName;
+	const promptEditorClassName = showTabbedHistory
+		? generationComposerPromptInputFillClassName
+		: generationComposerPromptInputClassName;
 
 	const promptEditor = renderPromptEditor ? (
 		renderPromptEditor({
@@ -1655,7 +1731,7 @@ export const MediaGenerationWorkspace: React.FC<MediaGenerationWorkspaceProps> =
 			aria-label="编辑"
 			className={cn(
 				showTabbedHistory
-					? "min-h-0 min-w-0 border-t border-border bg-card"
+					? "h-full min-h-0 min-w-0 bg-card"
 					: "grid h-full min-h-0 min-w-0 bg-card",
 			)}
 			style={
@@ -1689,11 +1765,14 @@ export const MediaGenerationWorkspace: React.FC<MediaGenerationWorkspaceProps> =
 				canCopyPrompt={Boolean(ws.fullPrompt.trim())}
 				canSubmit={ws.canSubmit}
 				error={ws.error}
+				fillHeight={showTabbedHistory}
 				generationCountControl={generationCountControl}
 				imageSpecControl={
-					imageSpec ? (
+					// 视频的大小/比例/清晰度统一由「生成设置」共享面板渲染，
+					// 这里再画一份就是底部工具栏重复（16:9 + 768p + 摘要三份）。
+					imageSpec && kind !== "video" ? (
 						<ImageGenerationSpecControl
-							label={kind === "video" ? "视频大小" : "图片大小"}
+							label="图片大小"
 							showSizePreview={kind === "image"}
 							spec={imageSpec}
 							onChange={ws.updateParam}
@@ -1704,7 +1783,35 @@ export const MediaGenerationWorkspace: React.FC<MediaGenerationWorkspaceProps> =
 				modelControls={modelControls}
 				modelSummary={modelSummary}
 				previewReferenceAssets={previewReferenceAssets}
+				referenceDisabledMessage={
+					referenceCapabilityOf(ws.selectedRoute) === "unknown"
+						? "参考能力未验证；提交时会传入所选素材，上游可能拒绝。"
+						: undefined
+				}
+				referenceWarning={
+					referenceCapabilityOf(ws.selectedRoute) === "unknown"
+						? "参考能力未验证；会尝试一次并展示上游结果。"
+						: undefined
+				}
 				primaryParamControls={primaryParamControls}
+				promptActions={
+					showTabbedHistory ? (
+						<Button
+							type="button"
+							variant="outline"
+							size="sm"
+							aria-label={promptExpanded ? "还原提示词区域" : "放大提示词区域"}
+							title={promptExpanded ? "还原提示词区域" : "放大提示词区域"}
+							aria-pressed={promptExpanded}
+							className={generationComposerToolbarButtonClassName(
+								"w-[var(--generation-control-height)] px-0",
+							)}
+							onClick={togglePromptExpanded}
+						>
+							{promptExpanded ? <Minimize2 /> : <Maximize2 />}
+						</Button>
+					) : null
+				}
 				promptOptimizeControl={
 					<PromptOptimizeControl
 						canOptimize={canOptimizePrompt}
@@ -1726,6 +1833,7 @@ export const MediaGenerationWorkspace: React.FC<MediaGenerationWorkspaceProps> =
 				referenceBadges={resolvedReferenceBadges}
 				requiresReference={false}
 				secondaryParamControls={secondaryParamControls}
+				videoSettingsControl={videoSettingsControl}
 				showReferencePreviewStrip={showReferencePreviewStrip}
 				submitLabel={resolvedSubmitLabel}
 				submitTone={kind === "video" ? "video" : "image"}
@@ -1739,10 +1847,10 @@ export const MediaGenerationWorkspace: React.FC<MediaGenerationWorkspaceProps> =
 	return (
 		<form
 			ref={workspaceRef}
-			onSubmit={ws.submit}
+			onSubmit={handleWorkspaceSubmit}
 			className={cn(
 				showTabbedHistory
-					? "relative grid h-full min-h-0 grid-rows-[minmax(0,1fr)_auto] bg-card text-card-foreground"
+					? "relative grid h-full min-h-0 bg-card text-card-foreground"
 					: showSidebarHistory
 						? "relative grid h-full min-h-0 grid-rows-[minmax(13rem,34%)_minmax(0,1fr)] bg-card text-card-foreground lg:grid-cols-[var(--generation-history-width)_var(--generation-history-resize-width)_minmax(0,1fr)] lg:grid-rows-none"
 						: "relative grid h-full min-h-0 bg-card text-card-foreground",
@@ -1752,44 +1860,85 @@ export const MediaGenerationWorkspace: React.FC<MediaGenerationWorkspaceProps> =
 				{
 					"--generation-history-resize-width": `${historyResizeHandleWidth}px`,
 					"--generation-history-width": `${historyWidth}px`,
+					"--generation-input-panel-height": `${inputPanelHeight}px`,
+					...(showTabbedHistory
+						? {
+								gridTemplateRows: promptExpanded
+									? "minmax(0, 1fr)"
+									: `minmax(0, 1fr) ${resizeHandleHeight}px var(--generation-input-panel-height)`,
+							}
+						: {}),
 				} as React.CSSProperties
 			}
 		>
 			{showTabbedHistory ? (
 				<>
-					<section aria-label="历史记录" className="flex h-full min-h-0 min-w-0 flex-col bg-card">
-						{(!showMaterialLibraryImportCard || historyUnavailable) && historyStatus}
-						{!historyUnavailable && (
-							<HistoryGenerationList
-								activeEntryId={highlightedHistoryEntryId}
-								deletedAssetPlaceholderCounts={ws.deletedAssetPlaceholderCounts}
-								deletingEntryIds={ws.deletingEntryIds}
-								defaultSourceLabel={defaultHistorySourceLabel}
-								entries={historyEntries}
-								kind={kind}
-								deletingAssetKeys={ws.deletingAssetKeys}
-								selectedAssetKeys={effectiveSelectedAssetKeys}
-								onDeleteEntry={deleteEntry}
-								onDeleteAsset={deleteEntryAsset}
-								onDeletePlaceholder={deleteEntryAssetPlaceholder}
-								onCopyPrompt={resultActions.copyPrompt}
-								onOpenMaterialLibrary={
-									showMaterialLibraryImportCard && onMaterialLibraryImportOpenChange
-										? () => onMaterialLibraryImportOpenChange(true)
-										: undefined
-								}
-								onEditAsset={openImageEditor}
-								onSaveAsset={resultActions.saveAsset}
-								onSelectEntry={selectHistoryEntry}
-								onToggleAsset={generatedAssetToggleHandler}
-								onUseAssetAsReference={useAssetAsReference}
-								onUsePrompt={useHistoryPrompt}
-								savedAssetKeys={resultActions.savedKeys}
-								savingAssetKeys={resultActions.savingKeys}
-								variant="list"
-							/>
-						)}
-					</section>
+					{!promptExpanded && (
+						<>
+							<section
+								aria-label="历史记录"
+								className="flex h-full min-h-0 min-w-0 flex-col bg-card"
+							>
+								{(!showMaterialLibraryImportCard || historyUnavailable) && historyStatus}
+								{!historyUnavailable && (
+									<HistoryGenerationList
+										activeEntryId={highlightedHistoryEntryId}
+										deletedAssetPlaceholderCounts={ws.deletedAssetPlaceholderCounts}
+										deletingEntryIds={ws.deletingEntryIds}
+										defaultSourceLabel={defaultHistorySourceLabel}
+										entries={historyEntries}
+										kind={kind}
+										deletingAssetKeys={ws.deletingAssetKeys}
+										selectedAssetKeys={effectiveSelectedAssetKeys}
+										onDeleteEntry={deleteEntry}
+										onDeleteAsset={deleteEntryAsset}
+										onDeletePlaceholder={deleteEntryAssetPlaceholder}
+										onCopyPrompt={resultActions.copyPrompt}
+										onOpenMaterialLibrary={
+											showMaterialLibraryImportCard && onMaterialLibraryImportOpenChange
+												? () => onMaterialLibraryImportOpenChange(true)
+												: undefined
+										}
+										onEditAsset={openImageEditor}
+										onSaveAsset={resultActions.saveAsset}
+										onSelectEntry={selectHistoryEntry}
+										onToggleAsset={generatedAssetToggleHandler}
+										onUseAssetAsReference={useAssetAsReference}
+										onUsePrompt={useHistoryPrompt}
+										savedAssetKeys={resultActions.savedKeys}
+										savingAssetKeys={resultActions.savingKeys}
+										variant="list"
+									/>
+								)}
+							</section>
+							<div
+								role="separator"
+								aria-label="调整提示词区域高度"
+								aria-orientation="horizontal"
+								aria-valuemax={Math.round(inputPanelMaxHeight)}
+								aria-valuemin={inputPanelMinHeight}
+								aria-valuenow={Math.round(inputPanelHeight)}
+								tabIndex={0}
+								title="拖动调整提示词区域高度，双击放大/还原提示词"
+								className="group relative z-10 flex h-2.5 cursor-row-resize touch-none items-center justify-center bg-card focus-visible:outline-2 focus-visible:outline-ring"
+								onDoubleClick={togglePromptExpanded}
+								onPointerDown={startInputPanelResize}
+								onKeyDown={(event) => {
+									if (event.key === "ArrowUp") {
+										event.preventDefault();
+										nudgeInputPanelHeight(resizeKeyboardStep);
+									}
+									if (event.key === "ArrowDown") {
+										event.preventDefault();
+										nudgeInputPanelHeight(-resizeKeyboardStep);
+									}
+								}}
+							>
+								<span className="h-px w-full bg-border transition-colors group-hover:bg-muted-foreground/70" />
+								<span className="pointer-events-none absolute h-1 w-10 rounded-full bg-muted-foreground/40 opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100" />
+							</div>
+						</>
+					)}
 					{editorPane}
 				</>
 			) : (

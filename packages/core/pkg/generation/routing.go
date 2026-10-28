@@ -128,8 +128,42 @@ func ValidateRequestForRoute(request Request, route ModelRoute) error {
 		return fmt.Errorf("route %q is %s, not %s", route.ID, route.Kind, request.Kind)
 	}
 	referenceURLs := compactReferenceURLs(request.ReferenceURLs)
-	if len(referenceURLs) > 0 && !route.SupportsReferenceURLs {
-		return fmt.Errorf("route %q does not support reference URLs", route.ID)
+	references, err := NormalizeReferences(request)
+	if err != nil {
+		return err
+	}
+	if len(references) > 0 {
+		capability := route.ReferenceCapability
+		if capability == "" {
+			if route.SupportsReferenceURLs {
+				capability = "supported"
+			} else {
+				capability = "unsupported"
+			}
+		}
+		if capability == "unsupported" {
+			return fmt.Errorf("route %q does not support reference media", route.ID)
+		}
+		allowed := map[Kind]bool{}
+		for _, kind := range route.ReferenceKinds {
+			allowed[kind] = true
+		}
+		counts := map[Kind]int{}
+		for _, reference := range references {
+			counts[reference.Kind]++
+			if len(allowed) > 0 && !allowed[reference.Kind] {
+				return fmt.Errorf("route %q does not support %s reference media", route.ID, reference.Kind)
+			}
+		}
+		if route.MaxReferenceImages > 0 && counts[KindImage] > route.MaxReferenceImages {
+			return fmt.Errorf("route %q supports at most %d image references", route.ID, route.MaxReferenceImages)
+		}
+		if route.MaxReferenceVideos > 0 && counts[KindVideo] > route.MaxReferenceVideos {
+			return fmt.Errorf("route %q supports at most %d video references", route.ID, route.MaxReferenceVideos)
+		}
+		if route.MaxReferenceAudios > 0 && counts[KindAudio] > route.MaxReferenceAudios {
+			return fmt.Errorf("route %q supports at most %d audio references", route.ID, route.MaxReferenceAudios)
+		}
 	}
 	if route.MaxReferenceURLs > 0 && len(referenceURLs) > route.MaxReferenceURLs {
 		return fmt.Errorf("route %q supports at most %d reference URLs", route.ID, route.MaxReferenceURLs)

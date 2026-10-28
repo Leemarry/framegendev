@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"testing"
+	"time"
 )
 
 func TestHistoryProjectAndSessionIntersection(t *testing.T) {
@@ -23,7 +24,7 @@ func TestHistoryProjectAndSessionIntersection(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, task := range []GenerationTaskRecord{
+	for index, task := range []GenerationTaskRecord{
 		{ID: "own-old", ConversationID: "own", ProjectID: "project-a", Kind: "video"},
 		{ID: "own-new", ConversationID: "own", ProjectID: "project-a", Kind: "video"},
 		{ID: "sibling", ConversationID: "sibling", ProjectID: "project-a", Kind: "video"},
@@ -32,7 +33,17 @@ func TestHistoryProjectAndSessionIntersection(t *testing.T) {
 	} {
 		task.Status = "completed"
 		task.Prompt = "Retained local fixture"
+		task.CreatedAt = time.Date(2026, time.October, 16, 0, 0, index, 0, time.UTC).Format(time.RFC3339Nano)
 		if err := store.Upsert(task); err != nil {
+			t.Fatal(err)
+		}
+		persisted, err := repo.GetGenerationTask(task.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Upsert sets UpdatedAt from the wall clock; history fixtures need distinct times.
+		persisted.UpdatedAt = persisted.CreatedAt
+		if err := repo.UpsertGenerationTask(persisted); err != nil {
 			t.Fatal(err)
 		}
 	}

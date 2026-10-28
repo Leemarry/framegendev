@@ -274,7 +274,10 @@ const HistoryImageGrid: React.FC<{
 						<button
 							type="button"
 							onClick={onOpenMaterialLibrary}
-							className="flex aspect-square flex-col items-center justify-center gap-3 rounded-lg border border-border bg-muted/20 text-xs text-muted-foreground transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring"
+							className={cn(
+								"flex flex-col items-center justify-center gap-2 rounded-md border border-border bg-muted/20 px-3 text-center text-xs text-muted-foreground transition-colors hover:border-border hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring",
+								historyAssetCardAspectClassName(kind),
+							)}
 						>
 							<Plus className="size-5" />
 							<span>从素材库中选择</span>
@@ -544,9 +547,9 @@ const HistoryImageCard: React.FC<{
 					<ContextMenuTrigger asChild>
 						<article
 							className={cn(
-								"group/history-image relative min-w-0 overflow-hidden rounded-sm border bg-muted-foreground/10",
+								"group/history-image relative min-w-0 overflow-hidden rounded-md border bg-muted-foreground/10",
 								historyAssetCardAspectClassName(mediaKind),
-								selected ? "border-primary" : "border-border",
+								selected ? "border-primary ring-1 ring-primary/40" : "border-border",
 							)}
 						>
 							{isVideo ? (
@@ -560,16 +563,14 @@ const HistoryImageCard: React.FC<{
 								<img src={source} alt="" className="size-full object-contain" />
 							)}
 							{isAudio ? (
-								<div className="pointer-events-none absolute right-2 top-2 z-20 opacity-0 transition-opacity group-hover/history-image:opacity-100 group-focus-within/history-image:opacity-100">
-									<div className="pointer-events-auto flex flex-wrap justify-end gap-1.5">
+								<div className="pointer-events-none absolute right-2 top-2 z-20 flex justify-end opacity-0 transition-opacity group-hover/history-image:pointer-events-auto group-hover/history-image:opacity-100 group-focus-within/history-image:pointer-events-auto group-focus-within/history-image:opacity-100">
+									<div className={cn(historyImageActionToolbarClassName, "justify-end")}>
 										{actionButtons}
 									</div>
 								</div>
 							) : (
-								<div className="absolute inset-0 flex items-center justify-center bg-foreground/55 opacity-0 transition-opacity group-hover/history-image:opacity-100 group-focus-within/history-image:opacity-100">
-									<div className="flex max-w-[calc(100%-2rem)] flex-wrap items-center justify-center gap-2">
-										{actionButtons}
-									</div>
+								<div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex translate-y-1 justify-center p-2 opacity-0 transition-[opacity,transform] duration-150 group-hover/history-image:pointer-events-auto group-hover/history-image:translate-y-0 group-hover/history-image:opacity-100 group-focus-within/history-image:pointer-events-auto group-focus-within/history-image:translate-y-0 group-focus-within/history-image:opacity-100">
+									<div className={historyImageActionToolbarClassName}>{actionButtons}</div>
 								</div>
 							)}
 							{selectable && onToggleAsset ? (
@@ -734,10 +735,10 @@ const HistoryImageSelectionButton: React.FC<{
 				aria-checked={selected}
 				aria-label={selected ? "取消选入结果" : "选入结果"}
 				className={cn(
-					"absolute left-3 top-3 z-20 flex size-7 items-center justify-center rounded-sm border shadow-sm ring-1 ring-black/10 transition-colors",
+					"absolute left-2.5 top-2.5 z-20 flex size-6 items-center justify-center rounded-md border shadow-sm ring-1 ring-black/20 backdrop-blur-sm transition-[background-color,border-color,box-shadow,transform] active:scale-95",
 					selected
-						? "border-primary bg-primary text-primary-foreground"
-						: "border-white/80 bg-background/90 text-transparent hover:bg-background",
+						? "border-primary bg-primary text-primary-foreground shadow-md"
+						: "border-white/80 bg-black/35 text-transparent hover:bg-black/55",
 				)}
 				onClick={(event) => {
 					event.preventDefault();
@@ -745,7 +746,7 @@ const HistoryImageSelectionButton: React.FC<{
 					onToggle();
 				}}
 			>
-				<Check className={cn("size-4", selected ? "opacity-100" : "opacity-0")} />
+				<Check className={cn("size-3.5", selected ? "opacity-100" : "opacity-0")} />
 			</button>
 		</TooltipTrigger>
 		<TooltipContent>{selected ? "取消选入结果" : "选入结果"}</TooltipContent>
@@ -774,6 +775,11 @@ const HistoryImagePlaceholder: React.FC<{ record: HistoryImagePlaceholderRecord 
 		>
 			{failed ? <Icon className="size-5" /> : <Loader2 className="size-5 animate-spin" />}
 			<span>{failed ? "生成失败" : "生成中"}</span>
+			{failed && errorMessage !== "生成失败" ? (
+				<span className="line-clamp-3 max-w-full break-words px-3 text-center text-2xs leading-4">
+					{errorMessage}
+				</span>
+			) : null}
 		</div>
 	);
 
@@ -806,9 +812,13 @@ const historyAssetDeleteTitle = (kind: GenerationKind) =>
 				? "删除这个视频？"
 				: "删除这个结果？";
 
+const historyImageActionToolbarClassName = cn(
+	"flex max-w-full flex-wrap items-center justify-center gap-1 rounded-full border border-white/15 bg-black/55 p-1 shadow-lg backdrop-blur-md",
+);
+
 const historyImageActionButtonClassName = cn(
-	"flex size-9 items-center justify-center rounded-full border border-white/25 bg-background text-foreground shadow-lg transition-colors",
-	"hover:bg-background/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-60",
+	"flex size-8 items-center justify-center rounded-full text-white/90 transition-colors",
+	"hover:bg-white/15 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70 disabled:pointer-events-none disabled:opacity-40",
 );
 
 const HistoryImageActionButton: React.FC<{

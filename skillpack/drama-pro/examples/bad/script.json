@@ -1,0 +1,34 @@
+{
+  "kind": "script",
+  "title": "反例·第1集",
+  "episodes": [
+    {
+      "ep": 1,
+      "targetSeconds": 120,
+      "synopsis": "反例：故意违反多条规则。",
+      "hook": "她把信封按在桌上",
+      "scenes": [
+        {
+          "sceneIndex": 1,
+          "location": "教室后墙",
+          "characters": ["林小满", "周雨桐"],
+          "props": ["信封"],
+          "beats": [
+            { "beat": 1, "kind": "action", "text": "她猛地站起来，喊了一句「这钱不是我拿的」，全班鸦雀无声", "seconds": 2.5 },
+            { "beat": 2, "kind": "line", "speaker": "林小满", "text": "我今天早上到教室的时候书包就放在这里根本没有动过你们凭什么一口咬定是我拿的", "seconds": 8.9 }
+          ]
+        },
+        {
+          "sceneIndex": 2,
+          "location": "讲台区",
+          "characters": ["林小满", "周雨桐"],
+          "props": ["记账本"],
+          "beats": [
+            { "beat": 1, "kind": "line", "speaker": "周雨桐", "text": "最后一页被撕了", "seconds": 2.2 },
+            { "beat": 2, "kind": "line", "speaker": "郑可", "text": "那就查监控吧", "seconds": 2.7 }
+          ]
+        }
+      ]
+    }
+  ]
+}

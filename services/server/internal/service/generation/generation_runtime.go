@@ -238,7 +238,10 @@ func (workflow *GenerationService) CreateGenerationMessage(ctx context.Context, 
 	}
 	payload.Model = generationModelForReferences(route, payload.Model, referenceURLs)
 
-	generationRequest := GenerationRequestFromMessage(payload, route, referenceURLs)
+	generationRequest, err := workflow.generationRequestFromMessage(payload, route, referenceURLs)
+	if err != nil {
+		return generationMessageResponse{}, http.StatusBadRequest, err
+	}
 	generationRequest.Prompt = workflow.providerPromptForGeneration(route, payload)
 	if err := coregeneration.ValidateRequestForRoute(generationRequest, route); err != nil {
 		return generationMessageResponse{}, http.StatusBadRequest, err

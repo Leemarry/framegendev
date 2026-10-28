@@ -17,7 +17,7 @@ func customError(c *gin.Context, err error) {
 	switch {
 	case errors.Is(err, custom.ErrInvalid), errors.Is(err, settings.ErrAPIKeyRequired):
 		response.Error(c, 400, err.Error())
-	case errors.Is(err, domain.ErrSettingsRevisionConflict):
+	case errors.Is(err, domain.ErrSettingsRevisionConflict), errors.Is(err, settings.ErrCustomProviderInUse):
 		response.Error(c, 409, err.Error())
 	case errors.Is(err, settings.ErrCustomProviderNotFound):
 		response.Error(c, 404, err.Error())
@@ -54,6 +54,49 @@ func (handler Settings) HandleCustomProviders(c *gin.Context) {
 		return
 	}
 	response.OK(c, gin.H{"providers": items})
+}
+
+// HandleCustomProviderTemplate godoc
+// @Summary Download the canonical custom provider template
+// @Tags Settings
+// @Produce json
+// @Success 200 {object} SwaggerEnvelope
+// @Router /api/v1/settings/custom-providers/template [get]
+func (handler Settings) HandleCustomProviderTemplate(c *gin.Context) {
+	definition := custom.TemplateDefinition()
+	// The template is shipped code, but validating here keeps the promise that
+	// every downloaded file can be imported without a schema surprise.
+	if err := definition.Validate(); err != nil {
+		customError(c, err)
+		return
+	}
+	response.OK(c, definition.Migrate())
+}
+
+// HandleCustomProviderSchema godoc
+// @Summary Read the portable custom provider JSON Schema
+// @Tags Settings
+// @Produce json
+// @Success 200 {object} SwaggerEnvelope
+// @Router /api/v1/settings/custom-providers/schema [get]
+func (handler Settings) HandleCustomProviderSchema(c *gin.Context) {
+	response.OK(c, custom.Schema())
+}
+
+// HandleExportCustomProvider godoc
+// @Summary Export a portable v2 provider definition without credentials
+// @Tags Settings
+// @Param id path string true "Provider ID"
+// @Produce json
+// @Success 200 {object} SwaggerEnvelope
+// @Router /api/v1/settings/custom-providers/{id}/export [get]
+func (handler Settings) HandleExportCustomProvider(c *gin.Context) {
+	definition, err := handler.service.ExportCustomProvider(c.Request.Context(), c.Param("id"))
+	if err != nil {
+		customError(c, err)
+		return
+	}
+	response.OK(c, definition)
 }
 
 // HandleSaveCustomProvider godoc
@@ -125,19 +168,24 @@ func (handler Settings) HandleCustomProviderKey(c *gin.Context) {
 // @Success 200 {object} SwaggerEnvelope
 // @Router /api/v1/settings/custom-providers/validate [post]
 func (handler Settings) HandleValidateCustomProvider(c *gin.Context) {
-	var input custom.Definition
-	if !customBind(c, &input) {
+	var raw json.RawMessage
+	if !customBind(c, &raw) {
+		return
+	}
+	input, err := settings.ParseCustomProviderDefinition(raw)
+	if err != nil {
+		response.Error(c, 400, "配置格式无效")
 		return
 	}
 	if err := input.Validate(); err != nil {
 		customError(c, err)
 		return
 	}
-	response.OK(c, input)
+	response.OK(c, input.Migrate())
 }
 
 // HandleDiscoverCustomModels godoc
-// @Summary Discover models without inferring their capabilities
+// @Summary Discover models and normalize available upstream capability metadata
 // @Tags Settings
 // @Param request body map[string]interface{} true "Connection draft"
 // @Success 200 {object} SwaggerEnvelope
@@ -147,12 +195,12 @@ func (handler Settings) HandleDiscoverCustomModels(c *gin.Context) {
 	if !customBind(c, &input) {
 		return
 	}
-	items, err := handler.service.DiscoverCustomModels(c.Request.Context(), input)
+	items, root, err := handler.service.DiscoverCustomModelsWithRoot(c.Request.Context(), input)
 	if err != nil {
 		response.Error(c, 400, err.Error())
 		return
 	}
-	response.OK(c, gin.H{"models": items})
+	response.OK(c, gin.H{"models": items, "baseURL": root, "protocolGroups": custom.DefaultProtocolGroups()})
 }
 
 // HandleTestCustomProvider godoc

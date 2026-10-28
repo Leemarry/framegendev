@@ -335,6 +335,79 @@ describe("useGenerationTaskActions", () => {
 		expect(deleteGenerationTask).toHaveBeenCalledWith("generation-real");
 	});
 
+	it("removes a client-local failed entry when there is no backend task", async () => {
+		const { mutateTasks, result } = renderTaskActionsHook(
+			[
+				{
+					id: "local-999:prompt",
+					role: "user",
+					kind: "video",
+					content: "unrelated prompt",
+					createdAt: "2026-06-06T07:00:00.000Z",
+					updatedAt: "2026-06-06T07:00:00.000Z",
+				},
+				{
+					id: "local-999:error",
+					role: "assistant",
+					kind: "video",
+					status: "error",
+					content: "生成请求失败。",
+					createdAt: "2026-06-06T07:00:00.000Z",
+					updatedAt: "2026-06-06T07:00:00.000Z",
+				},
+			],
+			{
+				tasks: [
+					{ id: "generation-other", kind: "video", prompt: "a different prompt", status: "failed" },
+				] as GenerationTask[],
+			},
+		);
+		let deleted = false;
+
+		await act(async () => {
+			deleted = await result.current.deleteGenerationEntryAssetPlaceholder("local-999:error", 0);
+		});
+
+		expect(deleted).toBe(true);
+		expect(deleteGenerationTaskAsset).not.toHaveBeenCalled();
+		expect(mutateTasks).toHaveBeenCalledTimes(1);
+		expect(result.current.messages).toEqual([]);
+		expect(result.current.error).toBeNull();
+	});
+
+	it("removes a client-local failed entry even when the task refresh fails", async () => {
+		const { mutateTasks, result } = renderTaskActionsHook([
+			{
+				id: "local-999:prompt",
+				role: "user",
+				kind: "video",
+				content: "unrelated prompt",
+				createdAt: "2026-06-06T07:00:00.000Z",
+				updatedAt: "2026-06-06T07:00:00.000Z",
+			},
+			{
+				id: "local-999:error",
+				role: "assistant",
+				kind: "video",
+				status: "error",
+				content: "生成请求失败。",
+				createdAt: "2026-06-06T07:00:00.000Z",
+				updatedAt: "2026-06-06T07:00:00.000Z",
+			},
+		]);
+		vi.mocked(mutateTasks).mockRejectedValueOnce({ message: "task list unavailable" });
+		let deleted = false;
+
+		await act(async () => {
+			deleted = await result.current.deleteGenerationEntryAssetPlaceholder("local-999:error", 0);
+		});
+
+		expect(deleted).toBe(true);
+		expect(deleteGenerationTaskAsset).not.toHaveBeenCalled();
+		expect(result.current.messages).toEqual([]);
+		expect(result.current.error).toBeNull();
+	});
+
 	it("does not delete any backend task when a client-local entry has no matching orphan", async () => {
 		const { result } = renderTaskActionsHook(
 			[
