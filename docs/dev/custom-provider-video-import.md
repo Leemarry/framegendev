@@ -106,7 +106,94 @@ GY 中转没有声明参考图能力时仍保持 `unknown`，不能因为模型�
 
 前文的 GY unknown 结论仅适用于尚未核验的模型。seedance-2-0-promo 已完成一次带单张图片的真实模型级测试：提交、轮询、下载成功，返回 1,242,405 字节的 MP4。保存的 GY 定义已声明该模型图片输入，移除迁移误写的 maxReferenceImages: 0，配置 imagesField: images 和按序角色提示词；未填写未经证实的图片上限，其他 GY 模型仍为 unknown。路由 ID 和凭据保持不变。同名多图的普通 @名称 转换现保留所有图片编号。测试尚未证明四图输入或成片人物外貌一致；详情见 E:/AI/AI视频统一/GY-Seedance-promo-参考图实测-2026-10-25.md。
 
-## 2026-10-25 通用接入续作
+## 2026-10-30 category:"chat" 抢占判定导致出图出片模型混入文本列表
+
+**症状**：「优化提示词」的模型下拉里出现 `cvk-2.5-480`、`sd-2.5-720-v3`、`满血-480p`、`minimax-h3-1`
+等 17 个出图/出片模型，而真正的文本模型只有 `deepseek-v4.1-flash` 一个。
+
+**根因**：`classifyDiscoveredKind` 的第一轮循环把 `{category}` 排在第一位，命中即 `return`。
+聚合网关把出图出片模型挂在 `/v1/chat/completions` 下，于是 `category` 与
+`capabilities` 都写成 `"chat"` / `["text"]`，函数在第一步就返回 `KindText`，
+下面的视频名字兜底**永远执行不到**。
+
+这违背了最初实现的设计意图，原注释写得很清楚：
+
+> `"chat"/"text"` 不作为最终结论，因为上游会用它标记实际是视频的模型，交给名字兜底再判一次。
+
+重构时这条意图丢了，而 `TestClassifyDiscoveredKind` 里的用例
+（`category 显式 text 优先于视频名字兜底`、`category beats minimax H3 hint`）
+把 bug 行为当成了契约固定下来。
+
+**修法**（`custom_provider_discovery.go`）：
+
+1. 第一轮只认**强信号** —— `image`/`video`/`audio` 这类描述产物的取值，命中即返回；
+   `chat`/`text`/`llm`/`completion` 视为**弱信号**，跳过，交给名字兜底。
+2. 强信号内部顺序固定 `category → capabilities → endpoint → group`。
+   `group_name` 放最后：它是平台分组名，常被复用成 `image`/`audio` 这样的容器分类，
+   可信度低于逐模型字段。
+3. 名字兜底扩到图片：新增 `discoveryImageNameHints`（`sd-` / `sd2` / `stable-diffusion`
+   / `sdxl` / `flux` / `dall-e` 等）与分辨率正则 `discoveryResolutionPattern`
+   （`480p|720p|1080p|...`）。文本模型不会按分辨率命名，命中即说明是图像或视频；
+   分不清二者时按图片处理。
+4. 名字仍无结论时，弱文本信号才作为兜底证据，最后才是 `unknown`。
+
+**存量数据**：只改判定函数不影响已保存的配置。17 条错误记录是发现阶段写进
+`app_settings` 的，用户下拉读的是存量。因此在 `CustomProvider.normalized()`（每次读取
+都会执行）挂 `repairDiscoveredModelKinds`：
+
+- 只复核 `kind == "text"` 的模型 —— 其余类型是显式声明的产物类型，重新猜测只会改坏；
+- 判定为 `unknown` 或仍是 `text` 时**保持原值**，不把不确定结果写回去；
+- 改 `Kind` / `Protocol` / `ProtocolGroup` **以及 `Capabilities.Output`**；
+- `id`、`MaxReferenceImages`、`Capabilities.Input` 等用户配置一律保留；
+- 没有可修项时返回原切片，不做无谓分配。
+
+### 第一次修复没生效，原因值得记住
+
+只改 `Kind` 不够，实测重启后端后 17 个模型**仍然**是 text。真正的出口在
+`custom.Definition.RuntimeModels()`（`packages/core/pkg/generation/custom/normalization.go:208`）：
+
+```go
+outputs := []generation.Kind{m.Kind}
+if m.Capabilities != nil && len(m.Capabilities.Output) > 0 {
+    outputs = m.Capabilities.Output   // ← 覆盖了 Kind
+}
+```
+
+存量的 `capabilities.output` 里还写着 `["text"]`，于是路由永远按 text 展开。
+**同步改写 `Capabilities.Output`（把 text 换成真实 kind）才真正生效。**
+`Capabilities.Input` 不动：那是「模型能接受什么」，出图模型同样收文本提示词。
+
+**实测**（2026-10-30，真实 `settings.db` 副本）：
+
+```
+https-www-lingdongapi-com  models=19  text=0     ← 修复前 text=17
+kittyapi                   models=1   text=1     ← deepseek-v4.1-flash 正确保留
+lk888 / local-comfyui-minimax-h3 / token6688image / yf-token6688-com  text=0
+```
+
+重启后端后 `/api/v1/generation/models` 的真实变化：
+
+| kind | 修复前 | 修复后 |
+| --- | --- | --- |
+| text | 69 | 52 |
+| video | 24 | 34 |
+| image | 30 | 37 |
+
+lingdongapi 19 个模型归为 9 video + 8 image + 2 image（原有 gpt-image 系），
+「优化模型」下拉只剩 3 条真文本模型：`deepseek-v4-flash`、`deepseek-v4-pro`、
+`deepseek-v4.1-flash`。
+
+> 注意：改完必须**重启后端**。`go run` 不会热加载，截图里看到的脏列表就是旧进程返回的。
+
+**已知代价**：`text-model-720p` 这类名字带分辨率的文本模型会被判成 image。与既有
+名字兜底同一取舍 —— 多一个选项不会产生费用，漏收才会让人「配了却用不了」。
+
+**为什么没加 DSH 执行器**：`textcompletion` 已有 `auto` / `route` / `codex` 三种执行器，
+前端 `PromptOptimizeControl` 早就有「文本路由 ↔ Codex」切换，`executor:"codex"` 也
+能传到后端。缺的是 DSH 后端实现（`CodexBackend` 是 `codex exec` 专用）。本轮只修
+数据污染，不新增执行器 —— 否则「模型列表里混着出图模型」这个真问题会被新功能盖住。
+
+
 
 普通用户在设置页填 API 根地址和密钥，获取 /models 后只勾选需要的模型。若上游没有声明参考能力，界面标“未验证”，仍可带参考素材尝试一次；若明确不支持，则阻止。模型名只辅助识别输出，不决定输入能力。
 

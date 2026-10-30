@@ -135,7 +135,10 @@ func TestDiscoveryMetadataPriorityAndUnknownRetention(t *testing.T) {
 	if len(models) != 3 {
 		t.Fatalf("want all pages and unknown models, got %+v", models)
 	}
-	if models[0].Kind != "text" || models[1].Kind != "image" {
+	// 这个用例验证的是「显式元数据优先于名字兜底」：capabilities 声明 image 时，
+	// 名字里的 video 字样不得把它改判成 video；category 的 "chat" 只说明协议，
+	// 不构成文本结论。真实聚合网关正是这样标模型的。
+	if models[0].Kind != "image" || models[1].Kind != "image" {
 		t.Fatalf("explicit metadata priority lost: %+v", models)
 	}
 	raw, _ := json.Marshal(models)
@@ -272,11 +275,18 @@ func TestCustomProviderTestDownloadsReturnedURL(t *testing.T) {
 }
 
 func TestDiscoveryCategoryBeatsVideoNameAndCapabilities(t *testing.T) {
-	if got := classifyDiscoveredKind("kling-video", "chat", []string{"video"}, []string{"image"}, "audio"); got != "text" {
-		t.Fatalf("category must win, got %s", got)
+	// category 明确写 video/image/audio 时，它是产物类型，优先于名字与分组。
+	// 但 "chat"/"text" 只是调用协议，不能压过 capabilities 里的真实产物类型——
+	// 聚合网关把出图出片模型都挂 chat 接口又标 capabilities:["image"]。
+	if got := classifyDiscoveredKind("kling-video", "chat", []string{"video"}, []string{"image"}, "audio"); got != generation.KindVideo {
+		t.Fatalf("capabilities must beat the ambiguous chat category, got %s", got)
 	}
-	if got := classifyDiscoveredKind("model", "", []string{"audio"}, []string{"video"}, "image"); got != "audio" {
+	if got := classifyDiscoveredKind("model", "", []string{"audio"}, []string{"video"}, "image"); got != generation.KindAudio {
 		t.Fatalf("capabilities must beat endpoint and group, got %s", got)
+	}
+	// 显式 media 类别仍压倒名字与能力。
+	if got := classifyDiscoveredKind("kling-video", "image", []string{"video"}, nil, ""); got != generation.KindImage {
+		t.Fatalf("explicit category must beat name and capabilities, got %s", got)
 	}
 }
 

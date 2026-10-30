@@ -9,9 +9,11 @@ import (
 	"fmt"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
+	"github.com/mediago-dev/mediago-drama/packages/core/pkg/generation"
 	"github.com/mediago-dev/mediago-drama/packages/core/pkg/generation/custom"
 	"github.com/mediago-dev/mediago-drama/services/server/internal/domain"
 )
@@ -86,12 +88,90 @@ type CustomProvider struct {
 
 func (item CustomProvider) normalized() CustomProvider {
 	item.Definition = item.Definition.Migrate()
+	item.Definition.Models = repairDiscoveredModelKinds(item.Definition.Models)
 	for index := range item.Tests {
 		if item.Tests[index].Revision == "" {
 			item.Tests[index].Revision = item.Revision
 		}
 	}
 	return item
+}
+
+// repairDiscoveredModelKinds 重新判定已保存模型的产物类型，修掉历史上按
+// category:"chat" 误判成 text 的出图/出片模型。
+//
+// 为什么要在读取时修，而不是只修新发现：模型类型在发现阶段就写进了配置，
+// 已经保存的错误记录不会因为判定函数改了就自己变好；用户看到的下拉读的是
+// 存量配置，不迁移就等于没修。
+//
+// 必须同时纠正 capabilities.output：Definition.RuntimeModels() 用它展开路由，
+// 只要它还写着 ["text"]，改 Kind 也不会生效——这正是第一次修复没起作用的原因。
+//
+// 只动 kind / protocol / protocolGroup / capabilities.output 这些派生字段，
+// 保留 id、参数、参考图上限等用户配置；判定没有结论时保持原值。
+func repairDiscoveredModelKinds(models []custom.Model) []custom.Model {
+	var repaired []custom.Model
+	for index, model := range models {
+		if model.Kind != generation.KindText {
+			// 只复核被判成 text 的模型：其余类型是显式声明的产物类型，
+			// 重新猜测只会把正确结果改坏。
+			continue
+		}
+		kind := classifyDiscoveredKind(model.ID, "", nil, nil, "")
+		if kind == generation.Kind("unknown") || kind == generation.KindText {
+			continue
+		}
+		if repaired == nil {
+			// 首次改动才复制，避免没有修复时也分配一份新切片。
+			repaired = slices.Clone(models)
+		}
+		fixed := model
+		fixed.Kind = kind
+		switch kind {
+		case generation.KindImage:
+			fixed.Protocol = custom.Images
+			fixed.ProtocolGroup = string(generation.KindImage)
+		case generation.KindVideo:
+			fixed.Protocol = custom.Videos
+			fixed.ProtocolGroup = string(generation.KindVideo)
+		case generation.KindAudio:
+			fixed.Protocol = custom.Audios
+			fixed.ProtocolGroup = string(generation.KindAudio)
+		}
+		fixed.Capabilities = repairedOutputs(model.Capabilities, kind)
+		repaired[index] = fixed
+	}
+	if repaired == nil {
+		return models
+	}
+	return repaired
+}
+
+// repairedOutputs 把 capabilities.output 里的错误 text 声明换成真实产物类型。
+//
+// 只替换 output：input 是「模型能接受什么」，与产物类型无关（出图模型同样收
+// 文本提示词），改写它会让参考图能力凭空变化。
+func repairedOutputs(caps *custom.Capabilities, kind generation.Kind) *custom.Capabilities {
+	if caps == nil {
+		return nil
+	}
+	outputs := make([]generation.Kind, 0, len(caps.Output)+1)
+	replaced := false
+	for _, output := range caps.Output {
+		if output == generation.KindText && !replaced {
+			outputs = append(outputs, kind)
+			replaced = true
+			continue
+		}
+		outputs = append(outputs, output)
+	}
+	if !replaced {
+		// 没有 text 声明就不用动，避免重复追加同一个 kind。
+		return caps
+	}
+	fixed := *caps
+	fixed.Output = outputs
+	return &fixed
 }
 
 // CustomProviderMutation saves a definition and optionally replaces its credential.

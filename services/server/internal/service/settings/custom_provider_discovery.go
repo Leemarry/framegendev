@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/url"
 	"reflect"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -29,6 +30,18 @@ type CustomModelDiscovery struct {
 type DiscoveredCustomModel = custom.Model
 
 var discoveryVideoNameHints = []string{"video", "kling", "veo", "sora", "seedance", "wan", "pixverse", "hailuo", "cvk", "vidu", "minimax-h3", "mm-h3"}
+
+// discoveryImageNameHints 是判定图片模型的名字关键词。
+//
+// 中转平台习惯用 sd / sd2.5 前缀标 Stable Diffusion 系出图模型，这些模型的
+// 上游 category 同样写成 "chat"，不认识就会整批混进文本模型列表。
+var discoveryImageNameHints = []string{"image", "sd-", "sd2", "sd3", "stable-diffusion", "sdxl", "flux", "dall-e", "midjourney"}
+
+// discoveryResolutionPattern 匹配名字里的分辨率标记，例如 480p / 720p / 1080p。
+//
+// 文本模型不会按分辨率命名，因此命中即说明产物是图像或视频。分不清二者时按图片
+// 处理：宁可让它在图/视频列表里出现，也不要让它污染文本模型列表。
+var discoveryResolutionPattern = regexp.MustCompile(`(?i)(?:^|[^a-z0-9])(?:360p|480p|540p|720p|1080p|1440p|2160p)(?:[^a-z0-9]|$)`)
 
 func discoveryProtocol(value string) string {
 	value = strings.ToLower(strings.TrimSpace(value))
@@ -56,25 +69,69 @@ func discoveryKind(value string) generation.Kind {
 	return ""
 }
 
+// discoveryWeakTextSignals 是上游用来标「走 chat 接口」而不是「输出文本」的取值。
+//
+// 聚合网关常把出图、出片的模型也挂在 /v1/chat/completions 下，于是 category 与
+// capabilities 都写成 "chat"/"text"。这类值只能证明调用协议，不能证明产物类型，
+// 所以不能让它抢先锁定结论，否则名字兜底永远轮不到。
+// 证据见 docs/dev/custom-provider-video-import.md 的 token6688 实测列表。
+var discoveryWeakTextSignals = map[string]bool{
+	"chat":        true,
+	"text":        true,
+	"completion":  true,
+	"completions": true,
+	"llm":         true,
+}
+
+// classifyDiscoveredKind 把上游模型的类别线索收敛成一个 generation.Kind。
+//
+// 判定顺序：强 media 信号 → 名字兜底 → 弱文本信号 → 未知。
+// 强信号指 image/video/audio 这类明确描述产物的取值，任何一个命中即返回；
+// "chat"/"text" 是弱信号，放到名字兜底之后，避免把已知道是视频的模型判成文本。
 func classifyDiscoveredKind(id, category string, capabilities, supportedEndpointTypes []string, groupName string) generation.Kind {
-	for _, signals := range [][]string{{category}, capabilities, supportedEndpointTypes, {groupName}} {
-		for _, value := range signals {
-			if kind := discoveryKind(value); kind != "" {
-				return kind
-			}
+	// 第一轮只认强信号，顺序固定为 category → capabilities → endpoint → group，
+	// 避免同一模型因字段先后不同得到不同结论。group_name 放最后：它是平台分组名，
+	// 常被复用成 "image"/"audio" 这样的容器分类，可信度低于逐模型的字段。
+	strong := make([]string, 0, 1+len(capabilities)+len(supportedEndpointTypes)+1)
+	strong = append(strong, category)
+	strong = append(strong, capabilities...)
+	strong = append(strong, supportedEndpointTypes...)
+	strong = append(strong, groupName)
+	for _, value := range strong {
+		kind := discoveryKind(value)
+		if kind == "" || kind == generation.KindText {
+			continue
 		}
+		return kind
 	}
+
 	lower := strings.ToLower(id)
 	for _, hint := range discoveryVideoNameHints {
 		if strings.Contains(lower, hint) {
 			return generation.KindVideo
 		}
 	}
-	if strings.Contains(lower, "image") {
+	for _, hint := range discoveryImageNameHints {
+		if strings.Contains(lower, hint) {
+			return generation.KindImage
+		}
+	}
+	// 分辨率标记说明是图像/视频产物；分不清就按图片，别让它进文本列表。
+	if discoveryResolutionPattern.MatchString(lower) {
 		return generation.KindImage
 	}
 	if strings.Contains(lower, "audio") || strings.Contains(lower, "speech") {
 		return generation.KindAudio
+	}
+
+	// 名字没有结论，这时弱文本信号才算证据：它至少说明这是个可对话的模型。
+	for _, value := range strong {
+		if discoveryWeakTextSignals[strings.ToLower(strings.TrimSpace(value))] {
+			return generation.KindText
+		}
+		if kind := discoveryKind(value); kind == generation.KindText {
+			return generation.KindText
+		}
 	}
 	for _, word := range strings.FieldsFunc(lower, func(r rune) bool { return r < 'a' || r > 'z' }) {
 		switch word {

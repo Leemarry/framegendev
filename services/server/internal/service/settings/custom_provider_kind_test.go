@@ -32,11 +32,11 @@ func TestClassifyDiscoveredKind(t *testing.T) {
 			want:                   generation.KindVideo,
 		},
 		{
-			name:         "category 显式 text 优先于视频名字兜底",
+			name:         "上游把视频模型标成 chat 时由名字兜底救回",
 			id:           "kling-v3",
 			category:     "chat",
 			capabilities: []string{"text"},
-			want:         generation.KindText,
+			want:         generation.KindVideo,
 		},
 		{
 			name:         "普通文本模型不能被名字兜底误收",
@@ -57,7 +57,7 @@ func TestClassifyDiscoveredKind(t *testing.T) {
 		{name: "abbreviated H3 family fallback", id: "mm-h3-768-stable", want: generation.KindVideo},
 		{name: "category beats codex hint", id: "codex-auto-review", category: "audio", want: generation.KindAudio},
 		{name: "category beats suno hint", id: "suno-v6", category: "image", want: generation.KindImage},
-		{name: "category beats minimax H3 hint", id: "minimax-h3-933", category: "text", want: generation.KindText},
+		{name: "video 名字兜底优先于 chat 弱信号", id: "minimax-h3-933", category: "text", want: generation.KindVideo},
 		{name: "category beats abbreviated H3 hint", id: "mm-h3-768-stable", category: "audio", want: generation.KindAudio},
 		{name: "capabilities beat family hint", id: "suno-v6", capabilities: []string{"video"}, want: generation.KindVideo},
 		{name: "responses endpoint beats family hint", id: "suno-v6", supportedEndpointTypes: []string{"openai/responses"}, want: generation.KindText},
@@ -81,6 +81,53 @@ func TestClassifyDiscoveredKind(t *testing.T) {
 				t.Fatalf("classifyDiscoveredKind(%q) = %q, 期望 %q", test.id, got, test.want)
 			}
 		})
+	}
+}
+
+// TestClassifyDiscoveredKindRealAggregatorModels 用 lingdongapi 的真实返回做回归。
+//
+// 该供应商把 17 个出图/出片模型全部标成 category:"chat" + capabilities:["text"]，
+// 旧判定让 category 抢先返回 text，于是这些模型混进了「优化模型」下拉。
+// 数据来自 2026-10-30 本机 settings.db 的 generation.custom-provider.* 记录。
+func TestClassifyDiscoveredKindRealAggregatorModels(t *testing.T) {
+	tests := []struct {
+		id   string
+		want generation.Kind
+	}{
+		// 视频系：cvk-* 与 minimax-h3 由名字兜底识别。
+		{id: "cvk", want: generation.KindVideo},
+		{id: "cvk-2.5-1080", want: generation.KindVideo},
+		{id: "cvk-原生满血-480", want: generation.KindVideo},
+		{id: "minimax-h3-1", want: generation.KindVideo},
+		// 图片系：sd-* 前缀与分辨率标记。
+		{id: "sd-2.0-特价", want: generation.KindImage},
+		{id: "sd-2.5-720-v3", want: generation.KindImage},
+		{id: "sd2.5-满血-301010", want: generation.KindImage},
+		{id: "sd-fast-720-a", want: generation.KindImage},
+		{id: "满血-480p", want: generation.KindImage},
+	}
+
+	for _, test := range tests {
+		t.Run(test.id, func(t *testing.T) {
+			// 上游三家字段都写成 chat，模拟最坏情况。
+			got := classifyDiscoveredKind(test.id, "chat", []string{"text"}, []string{"openai-chat"}, "")
+			if got != test.want {
+				t.Fatalf("classifyDiscoveredKind(%q) = %q, 期望 %q", test.id, got, test.want)
+			}
+		})
+	}
+}
+
+// TestClassifyDiscoveredKindKeepsRealTextModels 保证修复没把真正的文本模型误伤。
+func TestClassifyDiscoveredKindKeepsRealTextModels(t *testing.T) {
+	for _, id := range []string{"deepseek-v4.1-flash", "gpt-image-2.5-flare", "claude-sonnet-4", "glm-5.2"} {
+		want := generation.KindText
+		if id == "gpt-image-2.5-flare" {
+			want = generation.KindImage
+		}
+		if got := classifyDiscoveredKind(id, "chat", []string{"text"}, nil, ""); got != want {
+			t.Fatalf("classifyDiscoveredKind(%q) = %q, 期望 %q", id, got, want)
+		}
 	}
 }
 
