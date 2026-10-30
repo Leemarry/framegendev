@@ -7,17 +7,13 @@ import {
 	promptCategoriesKey,
 } from "@/domains/generation/api/prompt-categories";
 import { listPromptPresets, promptPresetsKey } from "@/domains/generation/api/prompt-presets";
-import {
-	GenerationBrandMark,
-	generationFamilyBrand,
-} from "@/domains/generation/components/GenerationBrandMark";
-import { displayGenerationLabelWithoutAlias } from "@/domains/generation/components/generationDisplayLabels";
+import { GenerationBrandMark } from "@/domains/generation/components/GenerationBrandMark";
 import { PromptOptimizePicker } from "@/domains/generation/components/PromptOptimizePicker";
+import { PromptOptimizeModelPicker } from "@/domains/generation/components/PromptOptimizeModelPicker";
 import type { PromptInsertItem } from "@/domains/generation/components/PromptSlashCommand";
 import { promptOptimizeModelOptions } from "@/domains/generation/hooks/usePromptOptimize";
 import { useCodexTextAvailability } from "@/domains/generation/hooks/useCodexTextAvailability";
 import { promptInsertItemsFromPresets } from "@/domains/generation/lib/prompt-insertions";
-import { Select, SelectContent, SelectItem, SelectTrigger } from "@/shared/components/ui/select";
 import { cn } from "@/shared/lib/utils";
 
 export interface PromptOptimizationFieldValue {
@@ -128,47 +124,21 @@ export const AgentFormPromptOptimization: React.FC<{
 							优化模型
 						</span>
 						{selectedOption ? (
-							<Select
-								value={selectedOption.route.id}
+							<PromptOptimizeModelPicker
+								className="min-w-0 max-w-64 flex-1"
+								codexAvailable={codexAvailable}
 								disabled={disabled || modelOptions.length === 0}
-								onValueChange={(routeId) => {
+								selectedOption={selectedOption}
+								options={modelOptions}
+								onSelectCodex={() =>
+									onChange({ ...resolved, routeId: undefined, executor: "codex", label: "Codex" })
+								}
+								onSelectRoute={(routeId) => {
 									const option = modelOptions.find((item) => item.route.id === routeId);
 									if (!option) return;
 									onChange({ ...resolved, routeId: option.route.id, label: option.label });
 								}}
-							>
-								<SelectTrigger
-									aria-label="优化模型"
-									className="h-7 min-w-0 max-w-64 flex-1 rounded-sm text-xs"
-								>
-									<GenerationBrandMark
-										brand={generationFamilyBrand(selectedOption.family)}
-										className="size-4 text-[0.5rem]"
-									/>
-									<span className="min-w-0 truncate">
-										{displayGenerationLabelWithoutAlias(selectedOption.label)}
-									</span>
-								</SelectTrigger>
-								<SelectContent align="start">
-									{modelOptions.map((option) => (
-										<SelectItem
-											key={option.route.id}
-											value={option.route.id}
-											textValue={displayGenerationLabelWithoutAlias(option.label)}
-										>
-											<span className="flex min-w-0 items-center gap-2">
-												<GenerationBrandMark
-													brand={generationFamilyBrand(option.family)}
-													className="size-4 text-[0.5rem]"
-												/>
-												<span className="min-w-0 truncate">
-													{displayGenerationLabelWithoutAlias(option.label)}
-												</span>
-											</span>
-										</SelectItem>
-									))}
-								</SelectContent>
-							</Select>
+							/>
 						) : codexAvailable ? (
 							<span className="inline-flex items-center gap-2 text-caption text-muted-foreground">
 								<GenerationBrandMark brand="openai" className="size-4 text-[0.5rem]" />

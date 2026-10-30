@@ -7,6 +7,8 @@ const textModelOption = {
 	family: { id: "gpt", kind: "text", label: "GPT" },
 	id: "openrouter.gpt-5.5",
 	label: "GPT-5.5 Text · OpenRouter",
+	providerName: "OpenRouter",
+	providerType: "aggregator",
 	route: {
 		adapter: "openai.responses",
 		async: false,
@@ -33,6 +35,9 @@ const textModelOption = {
 	},
 } as PromptOptimizeModelOption;
 
+const openControl = () => fireEvent.click(screen.getByRole("button", { name: "优化提示词" }));
+const modelPicker = () => screen.getByRole("button", { name: "优化模型" });
+
 describe("PromptOptimizeControl", () => {
 	afterEach(cleanup);
 
@@ -50,10 +55,9 @@ describe("PromptOptimizeControl", () => {
 			/>,
 		);
 
-		fireEvent.click(screen.getByRole("button", { name: "优化提示词" }));
+		openControl();
 
-		expect(screen.getByRole("combobox", { name: "优化模型名称" })).toHaveTextContent("Codex");
-		expect(screen.getByText("当前登录账户")).toBeInTheDocument();
+		expect(modelPicker()).toHaveTextContent("Codex");
 		expect(screen.queryByText("无可用文本模型")).not.toBeInTheDocument();
 	});
 
@@ -72,13 +76,14 @@ describe("PromptOptimizeControl", () => {
 			/>,
 		);
 
-		fireEvent.click(screen.getByRole("button", { name: "优化提示词" }));
-		const modelFamily = screen.getByRole("combobox", { name: "优化模型名称" });
-		expect(modelFamily).toHaveTextContent("Codex");
+		openControl();
+		expect(modelPicker()).toHaveTextContent("Codex");
 
-		fireEvent.click(modelFamily);
-		expect(screen.getByRole("option", { name: "Codex" })).toBeInTheDocument();
-		fireEvent.click(screen.getByRole("option", { name: "GPT" }));
+		// 两栏结构：先点供应商，再点该供应商下的模型。
+		fireEvent.click(modelPicker());
+		fireEvent.click(screen.getByText("OpenRouter"));
+		fireEvent.click(screen.getByText("GPT-5.5 Text"));
+
 		expect(onSelectModel).toHaveBeenCalledWith("openrouter.gpt-5.5");
 	});
 
@@ -98,10 +103,32 @@ describe("PromptOptimizeControl", () => {
 			/>,
 		);
 
-		fireEvent.click(screen.getByRole("button", { name: "优化提示词" }));
-		fireEvent.click(screen.getByRole("combobox", { name: "优化模型名称" }));
-		fireEvent.click(screen.getByRole("option", { name: "Codex" }));
+		openControl();
+		// 关闭状态就要能看出选了哪个模型、属于哪家供应商。
+		expect(modelPicker()).toHaveTextContent("GPT-5.5 Text · OpenRouter");
+
+		fireEvent.click(modelPicker());
+		fireEvent.click(screen.getByText("Codex"));
 
 		expect(onSelectModel).toHaveBeenCalledWith("");
+	});
+
+	it("disables the picker when neither Codex nor a text route exists", () => {
+		render(
+			<PromptOptimizeControl
+				canOptimize
+				isOptimizing={false}
+				items={[]}
+				modelOptions={[]}
+				onOptimize={vi.fn()}
+				onOptimizeAndSubmit={vi.fn()}
+				onSelectModel={vi.fn()}
+			/>,
+		);
+
+		openControl();
+
+		expect(modelPicker()).toBeDisabled();
+		expect(modelPicker()).toHaveTextContent("无可用文本模型");
 	});
 });

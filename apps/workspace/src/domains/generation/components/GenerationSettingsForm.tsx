@@ -28,6 +28,7 @@ import { GenerationBrandMark, generationFamilyBrand } from "./GenerationBrandMar
 import { displayGenerationLabelWithoutAlias } from "./generationDisplayLabels";
 import { GenerationModelRoutePicker } from "./GenerationModelRoutePicker";
 import { GenerationPresetPicker } from "./GenerationPresetPicker";
+import { PromptOptimizeModelPicker } from "./PromptOptimizeModelPicker";
 import { ImageGenerationSpecControl } from "./ImageGenerationSpecControl";
 import {
 	GenerationCountControl,
@@ -123,7 +124,7 @@ export const GenerationSettingsForm: React.FC<GenerationSettingsFormProps> = ({
 						)}
 						<div className="flex shrink-0 items-center gap-2">
 							<GenerationPresetPicker
-								canSave={Boolean(controller.value.routeId) && controller.hasAvailableRoute}
+								canSave={controller.canSaveGenerationPreset}
 								disabled={effectiveDisabled || !controller.hasConfiguredRoutesForKind}
 								presets={controller.generationPresets}
 								onApply={controller.applyGenerationPreset}
@@ -371,54 +372,19 @@ export const GenerationSettingsForm: React.FC<GenerationSettingsFormProps> = ({
 							/>
 						</LabeledInlineControl>
 						<LabeledInlineControl label="优化模型">
-							<Select
-								value={controller.selectedPromptOptimizationModel?.id}
+							<PromptOptimizeModelPicker
+								codexAvailable={controller.codexAvailable}
 								disabled={
 									effectiveDisabled ||
 									!controller.value.promptOptimization.enabled ||
-									controller.promptOptimizationModelOptions.length === 0
+									(controller.promptOptimizationModelOptions.length === 0 &&
+										!controller.codexAvailable)
 								}
-								onValueChange={controller.setPromptOptimizationRouteId}
-							>
-								<SelectTrigger
-									aria-label="优化模型"
-									className="h-8 min-w-44 max-w-72 rounded-md border-0 bg-muted px-2.5 text-xs font-semibold shadow-none focus:ring-2 focus:ring-ring data-[state=open]:ring-2 data-[state=open]:ring-ring"
-								>
-									{controller.selectedPromptOptimizationModel ? (
-										<>
-											<GenerationBrandMark
-												brand={generationFamilyBrand(
-													controller.selectedPromptOptimizationModel.family,
-												)}
-												className="size-4 text-[0.5rem]"
-											/>
-											<span className="min-w-0 truncate">
-												{controller.selectedPromptOptimizationModel.label}
-											</span>
-										</>
-									) : controller.codexAvailable ? (
-										<>
-											<GenerationBrandMark brand="openai" className="size-4 text-[0.5rem]" />
-											<span className="min-w-0 truncate">Codex · 当前登录账户</span>
-										</>
-									) : (
-										<span className="min-w-0 truncate">无可用文本模型</span>
-									)}
-								</SelectTrigger>
-								<SelectContent align="start">
-									{controller.promptOptimizationModelOptions.map((option) => (
-										<SelectItem key={option.id} value={option.id} textValue={option.label}>
-											<span className="flex min-w-0 items-center gap-2">
-												<GenerationBrandMark
-													brand={generationFamilyBrand(option.family)}
-													className="size-4 text-[0.5rem]"
-												/>
-												<span className="min-w-0 truncate">{option.label}</span>
-											</span>
-										</SelectItem>
-									))}
-								</SelectContent>
-							</Select>
+								selectedOption={controller.selectedPromptOptimizationModel}
+								options={controller.promptOptimizationModelOptions}
+								onSelectCodex={() => controller.setPromptOptimizationRouteId("")}
+								onSelectRoute={controller.setPromptOptimizationRouteId}
+							/>
 						</LabeledInlineControl>
 					</div>
 					{controller.value.promptOptimization.enabled && !promptOptimizationReady ? (

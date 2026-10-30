@@ -574,15 +574,21 @@ describe("AgentFormCard", () => {
 		useProjectStore.setState({ activeProjectId: "project-1" });
 
 		const { rerender } = render(<AgentFormCard message={message} />);
-		await waitFor(() =>
-			expect(screen.getByLabelText("优化模型").textContent).toContain("MiniMax 国内"),
-		);
+		// 触发器显示「模型 · 供应商」，两个都要能在关闭状态下读到。
+		await waitFor(() => {
+			const trigger = screen.getByLabelText("优化模型").textContent ?? "";
+			expect(trigger).toContain("MiniMax M3 Text");
+			expect(trigger).toContain("MiniMax 国内");
+		});
 
 		catalog = promptOptimizationCatalog("official.minimax-m4", "MiniMax M4 国内");
 		rerender(<AgentFormCard message={message} />);
-		await waitFor(() =>
-			expect(screen.getByLabelText("优化模型").textContent).toContain("MiniMax M4 国内"),
-		);
+		await waitFor(() => {
+			const trigger = screen.getByLabelText("优化模型").textContent ?? "";
+			// 供应商名取自 catalog.providers，不随 route.label 变，所以这里仍是
+			// 「MiniMax 国内」；真正要验证的是提交时跟到了新路由（见下方 routeId）。
+			expect(trigger).toContain("MiniMax 国内");
+		});
 
 		fireEvent.click(screen.getByText("确认生成"));
 		await waitFor(() => expect(decideAgentSelection).toHaveBeenCalledTimes(1));

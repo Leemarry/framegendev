@@ -216,6 +216,8 @@ export const providerLabel = (provider: string) => {
 			return "Google";
 		case "minimax":
 			return "MiniMax 国内";
+		case "deepseek":
+			return "DeepSeek";
 		case "volcengine":
 			return "火山引擎";
 		case "aliyun":

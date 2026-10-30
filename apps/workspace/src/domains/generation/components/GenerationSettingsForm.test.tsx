@@ -25,6 +25,7 @@ vi.mock("@/domains/generation/hooks/useGenerationWorkspace", () => ({
 vi.mock("./GenerationBrandMark", () => ({
 	GenerationBrandMark: () => <span data-testid="brand-mark" />,
 	generationFamilyBrand: () => null,
+	generationProviderBrand: () => null,
 }));
 
 vi.mock("./GenerationModelRoutePicker", () => ({
@@ -160,7 +161,9 @@ describe("GenerationSettingsForm", () => {
 
 		expect(screen.getByText("需要可用的提示词和文本模型后才能优化并生成。")).toBeTruthy();
 		expect(screen.getByRole("button", { name: "优化提示词" })).toBeDisabled();
-		expect(screen.getByRole("combobox", { name: "优化模型" })).toBeDisabled();
+		// 「优化模型」是两级选择器（供应商 → 模型），用 button 触发器而不是
+		// 原生 combobox；这里只关心没有文本模型时它不可点。
+		expect(screen.getByRole("button", { name: "优化模型" })).toBeDisabled();
 	});
 
 	it("shows_references_only_for_capable_image_routes", async () => {
