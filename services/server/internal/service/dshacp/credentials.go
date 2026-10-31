@@ -44,7 +44,7 @@ func (runner *CLIRunner) credentialEnv(ctx context.Context) []string {
 		return nil
 	}
 	names := ParseAPIKeyEnvNames(dump)
-	secrets := resolveCredentials(credentialHome(runner.Home), names, os.Getenv)
+	secrets := resolveCredentials(dshHome(runner.Home), names, os.Getenv)
 	if len(secrets) == 0 {
 		return nil
 	}
@@ -86,8 +86,25 @@ func resolveCredentials(home string, names []string, lookupEnv func(string) stri
 	return resolved
 }
 
-// credentialHome reports the DSH home directory that holds the credential file.
-func credentialHome(configured string) string {
+// credentialResolver returns the predicate that decides whether one apiKeyEnv
+// can be resolved. The run path and the self-check both use it, so a route the
+// check calls usable is exactly a route a turn can authenticate with.
+func credentialResolver(home string) func(string) bool {
+	store := readCredentialRefs(dshHome(home))
+	return func(apiKeyEnv string) bool {
+		if strings.TrimSpace(apiKeyEnv) == "" {
+			return true
+		}
+		if strings.TrimSpace(os.Getenv(apiKeyEnv)) != "" {
+			return true
+		}
+		return strings.TrimSpace(store[apiKeyEnv]) != ""
+	}
+}
+
+// dshHome reports the DSH home directory. It holds both the credential file and
+// the desktop profile the project follows for its providers.
+func dshHome(configured string) string {
 	if home := strings.TrimSpace(configured); home != "" {
 		return home
 	}

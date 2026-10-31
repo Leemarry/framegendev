@@ -59,6 +59,70 @@ func (GenerationTaskModel) TableName() string {
 	return "generation_tasks"
 }
 
+// GenerationBatchModel is the durable header of one asynchronous generation
+// batch. It exists so a batch keeps its identity across restarts: the child
+// generation_tasks rows only appear once an item has been submitted, and an
+// item still optimizing has no task row at all.
+type GenerationBatchModel struct {
+	ID                     string     `gorm:"column:id;primaryKey"`
+	ProjectID              string     `gorm:"column:project_id;not null;default:'';index:generation_batches_project_status_idx,priority:1"`
+	ConversationID         string     `gorm:"column:conversation_id;not null;default:''"`
+	ScopeID                string     `gorm:"column:scope_id;not null;default:''"`
+	Kind                   string     `gorm:"column:kind;not null;default:''"`
+	Status                 string     `gorm:"column:status;not null;index:generation_batches_project_status_idx,priority:2"`
+	Total                  int        `gorm:"column:total;not null;default:0"`
+	Concurrency            int        `gorm:"column:concurrency;not null;default:0"`
+	RequestedAt            time.Time  `gorm:"column:requested_at;not null"`
+	StartedAt              *time.Time `gorm:"column:started_at"`
+	SettledAt              *time.Time `gorm:"column:settled_at"`
+	CanceledAt             *time.Time `gorm:"column:canceled_at"`
+	Error                  string     `gorm:"column:error;not null;default:''"`
+	PromptOptimizationJSON string     `gorm:"column:prompt_optimization_json;not null;default:''"`
+	CreatedAt              time.Time  `gorm:"column:created_at;not null;autoCreateTime:nano"`
+	UpdatedAt              time.Time  `gorm:"column:updated_at;not null;autoUpdateTime:nano;index:generation_batches_status_updated_idx,priority:2,sort:asc"`
+
+	// Items 只用于级联删除子项。刻意不给 ProjectID 建外键关联：生成可以发生在
+	// 没有真实项目行的创作台会话里，project_id 是作用域标识而非强引用，
+	// generation_tasks 同样按普通字符串存它。
+	Items []GenerationBatchItemModel `gorm:"foreignKey:BatchID;references:ID;constraint:OnDelete:CASCADE"`
+}
+
+// TableName returns the backing table name.
+func (GenerationBatchModel) TableName() string {
+	return "generation_batches"
+}
+
+// GenerationBatchItemModel is one durable child slot of a generation batch. It
+// tracks the phases a child goes through before it owns a generation task:
+// queued → optimizing → submitting → submitted → completed/failed/canceled.
+type GenerationBatchItemModel struct {
+	BatchID            string     `gorm:"column:batch_id;primaryKey;index:generation_batch_items_batch_idx,priority:1"`
+	ItemID             string     `gorm:"column:item_id;primaryKey"`
+	BatchIndex         int        `gorm:"column:batch_index;not null;default:0;index:generation_batch_items_batch_idx,priority:2"`
+	Status             string     `gorm:"column:status;not null;default:'queued';index:generation_batch_items_status_lease_idx,priority:1"`
+	RequestJSON        string     `gorm:"column:request_json;not null;default:''"`
+	Prompt             string     `gorm:"column:prompt;not null;default:''"`
+	OptimizedPrompt    string     `gorm:"column:optimized_prompt;not null;default:''"`
+	OptimizationTaskID string     `gorm:"column:optimization_task_id;not null;default:''"`
+	OptimizationError  string     `gorm:"column:optimization_error;not null;default:''"`
+	GenerationTaskID   string     `gorm:"column:generation_task_id;not null;default:'';index:generation_batch_items_task_idx"`
+	Message            string     `gorm:"column:message;not null;default:''"`
+	Error              string     `gorm:"column:error;not null;default:''"`
+	ErrorCode          string     `gorm:"column:error_code;not null;default:''"`
+	Retryable          bool       `gorm:"column:retryable;not null;default:false"`
+	Attempts           int        `gorm:"column:attempts;not null;default:0"`
+	LeaseUntil         *time.Time `gorm:"column:lease_until;index:generation_batch_items_status_lease_idx,priority:2"`
+	CreatedAt          time.Time  `gorm:"column:created_at;not null;autoCreateTime:nano"`
+	UpdatedAt          time.Time  `gorm:"column:updated_at;not null;autoUpdateTime:nano"`
+
+	Batch GenerationBatchModel `gorm:"foreignKey:BatchID;references:ID;constraint:OnDelete:CASCADE"`
+}
+
+// TableName returns the backing table name.
+func (GenerationBatchItemModel) TableName() string {
+	return "generation_batch_items"
+}
+
 // GenerationTaskAttemptModel is the GORM model for generation task attempts.
 type GenerationTaskAttemptModel struct {
 	ID        string    `gorm:"column:id;primaryKey"`

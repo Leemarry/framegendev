@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"path/filepath"
 	"strings"
+	"time"
 
 	coregeneration "github.com/mediago-dev/mediago-drama/packages/core/pkg/generation"
 	"github.com/mediago-dev/mediago-drama/services/server/internal/domain"
@@ -17,6 +18,7 @@ func (workflow *GenerationService) resolveGenerationReferences(
 	route coregeneration.ModelRoute,
 	request generationMessageRequest,
 ) ([]string, error) {
+	sameFrame := sameLegacyFrameReference(request)
 	if !route.SupportsReferenceURLs {
 		hasExplicitReferences := len(request.ReferenceURLs) > 0 || len(request.ReferenceAssetIDs) > 0
 		if hasExplicitReferences && (strings.HasPrefix(route.ID, "custom-") || route.Kind == coregeneration.KindImage) {
@@ -72,7 +74,22 @@ func (workflow *GenerationService) resolveGenerationReferences(
 		references = append(references, reference)
 	}
 
+	if sameFrame && len(references) == 1 {
+		references = append(references, references[0])
+	}
 	return references, nil
+}
+
+// sameLegacyFrameReference preserves the two positional slots when a user selects
+// the same image for both endpoints; typed references already carry their roles.
+func sameLegacyFrameReference(request generationMessageRequest) bool {
+	mode, _ := request.Params["videoMode"].(string)
+	if mode != "startEndRequired" || len(request.ReferenceMedia) != 0 {
+		return false
+	}
+	urls, ids := CompactStrings(request.ReferenceURLs), CompactStrings(request.ReferenceAssetIDs)
+	return len(urls) == 2 && len(ids) == 0 && urls[0] == urls[1] ||
+		len(ids) == 2 && len(urls) == 0 && ids[0] == ids[1]
 }
 
 func (workflow *GenerationService) generationRequestFromMessage(payload GenerationMessageRequest, route coregeneration.ModelRoute, referenceURLs []string) (coregeneration.Request, error) {
@@ -266,20 +283,41 @@ func (workflow *GenerationService) cacheGenerationResponseAssetsWithOptions(
 		return response
 	}
 
+	// 生成结果落库不能跟着调用方请求的生命周期走：MCP/HTTP 请求返回后 ctx 会被取消，
+	// 远程图片还在下载就会报 context deadline exceeded，任务 completed 却没有资产。
+	cacheCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Minute)
+	defer cancel()
+
 	warnings := []string{}
 	for index, asset := range response.Assets {
-		cached, err := workflow.cacheGenerationAsset(ctx, asset, options)
+		cached, err := workflow.cacheGenerationAsset(cacheCtx, asset, options)
+		if err != nil && isHTTPGenerationAssetURL(asset.URL) {
+			// 大图慢下载或网络抖动：脱离请求上下文再试一次。
+			cached, err = workflow.cacheGenerationAsset(cacheCtx, asset, options)
+		}
 		if err != nil {
-			warnings = append(warnings, err.Error())
+			linked, linkErr := workflow.linkUncachedGenerationAsset(asset, options)
+			if linkErr != nil {
+				warnings = append(warnings, err.Error())
+				slog.Warn(
+					"generation asset cache failed",
+					"response_id", response.ID,
+					"model", response.Model,
+					"asset_kind", asset.Kind,
+					"asset_url", asset.URL,
+					"error", err,
+				)
+				continue
+			}
+			// 下载失败但图片已经生成：保留远程地址作为可见资产，避免把结果直接丢掉。
+			warnings = append(warnings, fmt.Sprintf("本地素材缓存失败，已保留远程地址：%v", err))
 			slog.Warn(
-				"generation asset cache failed",
+				"generation asset cache fell back to remote url",
 				"response_id", response.ID,
-				"model", response.Model,
-				"asset_kind", asset.Kind,
 				"asset_url", asset.URL,
 				"error", err,
 			)
-			continue
+			cached = linked
 		}
 		if cached.ID == "" {
 			continue
@@ -307,6 +345,27 @@ func (workflow *GenerationService) cacheGenerationResponseAssetsWithOptions(
 	}
 
 	return response
+}
+
+func (workflow *GenerationService) linkUncachedGenerationAsset(
+	asset coregeneration.Asset,
+	options media.MediaAssetSaveOptions,
+) (media.MediaAsset, error) {
+	if !isHTTPGenerationAssetURL(asset.URL) {
+		return media.MediaAsset{}, fmt.Errorf("generated asset url is not downloadable")
+	}
+	return workflow.mediaAssets.SaveLinkedAssetWithOptions(
+		string(asset.Kind),
+		asset.URL,
+		"",
+		asset.MIMEType,
+		options,
+	)
+}
+
+func isHTTPGenerationAssetURL(value string) bool {
+	value = strings.ToLower(strings.TrimSpace(value))
+	return strings.HasPrefix(value, "http://") || strings.HasPrefix(value, "https://")
 }
 
 // CacheGenerationResponseAssets stores generated assets in the local media store when possible.

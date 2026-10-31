@@ -17,10 +17,10 @@ func TestPromptBuilderUsesFixedAgentPrompt(t *testing.T) {
 	if !strings.Contains(prompt, "你是 MediaGo Drama 的项目 Agent。") ||
 		!strings.Contains(prompt, "当前工作目录已经是当前项目的文档根目录") ||
 		!strings.Contains(prompt, "不要再访问或创建名为 `work/` 的子目录") ||
-		!strings.Contains(prompt, "不要把整篇内容一次性放进单个 `write` / `edit` 工具调用") ||
-		!strings.Contains(prompt, "长文档生成要分批落盘") ||
-		!strings.Contains(prompt, "每次写入参数要小") ||
-		!strings.Contains(prompt, "二级标题分镜组为一批") {
+		!strings.Contains(prompt, "不要一次性把整篇内容塞进单个 `write` / `edit` 工具参数") ||
+		!strings.Contains(prompt, "分批落盘") ||
+		!strings.Contains(prompt, "80 行") ||
+		!strings.Contains(prompt, "`## 第 0N 组`") {
 		t.Fatalf("prompt = %q, want fixed agent persona", prompt)
 	}
 	if strings.Contains(prompt, "当前绑定角色：") ||
@@ -400,7 +400,8 @@ func TestPromptBuilderKeepsSkillLoadingAsFixedRule(t *testing.T) {
 				},
 			}, PromptBuildOptions{})
 
-			if !strings.Contains(prompt, "编辑剧本、角色、场景、道具、分镜或小说资料等类型文档前，先调用 MCP `load_skill`") {
+			if !strings.Contains(prompt, "编辑剧本、角色、场景、道具、分镜或小说资料等类型文档前") ||
+				!strings.Contains(prompt, "MCP `load_skill`") {
 				t.Fatalf("prompt = %q, want fixed load_skill rule", prompt)
 			}
 			if !strings.Contains(prompt, "业务文档的主体资源边界是二级标题") ||

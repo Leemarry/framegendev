@@ -8,13 +8,34 @@ import (
 	"strings"
 
 	coregeneration "github.com/mediago-dev/mediago-drama/packages/core/pkg/generation"
+	"github.com/mediago-dev/mediago-drama/packages/instructions/pkg/official"
+	docs "github.com/mediago-dev/mediago-drama/packages/mcp/pkg/documents"
+	"github.com/mediago-dev/mediago-drama/services/server/internal/service/prompttemplates"
 	"github.com/mediago-dev/mediago-drama/services/server/internal/service/textcompletion"
 )
+
+// promptOptimizationTemplateID is the editable template that owns the optimizer
+// system prompt. The constant below only supplies the built-in default content.
+const promptOptimizationTemplateID = "PROMPT_OPTIMIZE"
+
+// videoPromptOptimizationTemplateID owns the video-only optimizer prompt.
+// Video generation gets its own template because a shot prompt is a single
+// timeline with camera, duration and mood parameters, not a still image.
+const videoPromptOptimizationTemplateID = "VIDEO_PROMPT_OPTIMIZE"
+
+var videoPromptOptimizationSystemInstructionText = func() string {
+	instruction, err := official.InstructionByID(context.Background(), videoPromptOptimizationTemplateID)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(instruction.Body)
+}()
 
 const promptOptimizationSystemInstructionText = `你是提示词优化助手，负责把“用户的输入”改写成一条可直接用于生成的高质量提示词。
 以“优化 prompt”为风格基准，把其中的媒介、画风和质量要求融入改写结果。
 保留“用户的输入”中的主体、动作、场景等核心内容，不要引入无关的新主体。
 严格保持原有媒介与画风（如 2D 动漫、插画、写实摄影等），不得改成另一种风格方向。
+如果给出了“额外要求”，改写时必须一并满足；与“优化 prompt”冲突时以“额外要求”为准。
 
 以下是不可协商的硬约束，改写时必须逐字保留原意，不得删除、弱化、合并或改写：
 - 数量与版面：几个视图、左中右布局、几格细节条、画面比例。
@@ -43,6 +64,9 @@ func NormalizeGenerationPromptOptimizationRequest(request *GenerationPromptOptim
 	normalized.ReferenceID = strings.TrimSpace(normalized.ReferenceID)
 	normalized.ReferenceName = strings.TrimSpace(normalized.ReferenceName)
 	normalized.ReferencePrompt = strings.TrimSpace(normalized.ReferencePrompt)
+	normalized.Instructions = strings.TrimSpace(normalized.Instructions)
+	normalized.TargetKind = strings.ToLower(strings.TrimSpace(normalized.TargetKind))
+	normalized.HistorySessionID = strings.TrimSpace(normalized.HistorySessionID)
 	normalized.Params = NormalizeGenerationParams(normalized.Params)
 	return &normalized
 }
@@ -52,15 +76,22 @@ func ValidateGenerationPromptOptimizationRequest(request *GenerationPromptOptimi
 	if request == nil {
 		return nil
 	}
-	if request.ReferenceID == "" && request.ReferencePrompt == "" {
+	if request.TargetKind != "video" && request.ReferenceID == "" && request.ReferencePrompt == "" {
 		return fmt.Errorf("缺少提示词优化参考内容")
 	}
 	switch request.Executor {
-	case "", string(textcompletion.ExecutorAuto), string(textcompletion.ExecutorRoute), string(textcompletion.ExecutorCodex):
+	case "", string(textcompletion.ExecutorAuto), string(textcompletion.ExecutorRoute), string(textcompletion.ExecutorCodex), string(textcompletion.ExecutorDSH):
 	default:
 		return fmt.Errorf("unknown text executor %q", request.Executor)
 	}
-	if request.Executor == string(textcompletion.ExecutorCodex) {
+	switch request.TargetKind {
+	case "", "image", "video", "audio", "text":
+	default:
+		return fmt.Errorf("unknown prompt optimization target kind %q", request.TargetKind)
+	}
+	// Agent-backed executors bring their own model, so no generation route is
+	// required — and asking for one would reject a valid agent-only setup.
+	if request.Executor == string(textcompletion.ExecutorCodex) || request.Executor == string(textcompletion.ExecutorDSH) {
 		return nil
 	}
 	if request.RouteID == "" {
@@ -125,8 +156,10 @@ func (workflow *GenerationService) CreatePromptOptimizedGenerationMessage(
 	}
 	payload.Prompt = ApplyGenerationPromptSupplements(payload.Prompt, payload.PromptSupplements)
 	payload.PromptSupplements = nil
-	payload.ReferenceURLs = uniqueCompactStrings(payload.ReferenceURLs)
-	payload.ReferenceAssetIDs = uniqueCompactStrings(payload.ReferenceAssetIDs)
+	if !sameLegacyFrameReference(payload) {
+		payload.ReferenceURLs = uniqueCompactStrings(payload.ReferenceURLs)
+		payload.ReferenceAssetIDs = uniqueCompactStrings(payload.ReferenceAssetIDs)
+	}
 	if payload.Kind == "" && payload.RouteID == "" && payload.ModelID == "" {
 		payload.Kind = string(coregeneration.KindImage)
 	}
@@ -156,10 +189,14 @@ func (workflow *GenerationService) CreatePromptOptimizedGenerationMessage(
 	if payload.ModelID == "" {
 		payload.ModelID = route.LegacyModelID
 	}
+	if err := validateGenerationStoryboardTiming(payload, route); err != nil {
+		return GenerationOptimizeAndGenerateResponse{}, http.StatusBadRequest, err
+	}
 	if err := workflow.requireGenerationRouteConfigured(route); err != nil {
 		return GenerationOptimizeAndGenerateResponse{}, http.StatusServiceUnavailable, err
 	}
-	if payload.PromptOptimization.Executor != string(textcompletion.ExecutorCodex) {
+	if payload.PromptOptimization.Executor != string(textcompletion.ExecutorCodex) &&
+		payload.PromptOptimization.Executor != string(textcompletion.ExecutorDSH) {
 		if _, err := workflow.resolveConfiguredTextRoute(payload.PromptOptimization.RouteID); err != nil {
 			return GenerationOptimizeAndGenerateResponse{}, http.StatusServiceUnavailable, err
 		}
@@ -173,8 +210,18 @@ func (workflow *GenerationService) CreatePromptOptimizedGenerationMessage(
 	if payload.ProjectID == "" {
 		payload.ProjectID = GenerationProjectIDFromScopeID(conversation.ScopeID)
 	}
-	if _, err := workflow.resolveGenerationReferences(route, payload); err != nil {
+	references, err := workflow.resolveGenerationReferences(route, payload)
+	if err != nil {
 		return GenerationOptimizeAndGenerateResponse{}, http.StatusBadRequest, err
+	}
+	if route.Kind == coregeneration.KindVideo && (GenerationResourceTypeForRequest(payload) == "storyboard" || docs.HasStoryboardSegment(payload.Prompt)) {
+		mediaRequest, err := workflow.generationRequestFromMessage(payload, route, references)
+		if err != nil {
+			return GenerationOptimizeAndGenerateResponse{}, http.StatusBadRequest, err
+		}
+		if err := coregeneration.ValidateRequestForRoute(mediaRequest, route); err != nil {
+			return GenerationOptimizeAndGenerateResponse{}, http.StatusBadRequest, err
+		}
 	}
 
 	optimization, optimizedPrompt, status, err := workflow.createPromptOptimizationHistoryTask(ctx, payload, conversation)
@@ -241,22 +288,37 @@ func (workflow *GenerationService) createPromptOptimizationHistoryTask(
 		}
 	}
 
+	source := generationPayload.Prompt
+	origin := promptOptimizationOriginOptimizeAndGenerate
+	if strings.TrimSpace(generationPayload.BatchID) != "" {
+		origin = promptOptimizationOriginBatch
+	}
+	meta := workflow.buildPromptOptimizationMeta(ctx, &generationPayload, optimization, source, origin)
+	if meta != nil && meta.ContextError != nil {
+		return GenerationMessageResponse{}, "", http.StatusInternalServerError, meta.ContextError
+	}
+	previousContext := ""
+	if meta != nil {
+		previousContext = meta.PreviousContext
+	}
+
 	textPayload := generationMessageRequest{
-		Kind:              string(coregeneration.KindText),
-		ConversationID:    conversationID,
-		ScopeID:           scopeID,
-		ProjectID:         projectID,
-		DocumentID:        generationPayload.DocumentID,
-		SectionID:         generationPayload.SectionID,
-		CapabilityID:      firstNonEmpty(optimization.CapabilityID, generationPayload.CapabilityID),
-		TextExecutor:      optimization.Executor,
-		RouteID:           optimization.RouteID,
-		Model:             optimization.Model,
-		Prompt:            promptOptimizationUserPrompt(optimization, generationPayload.Prompt),
-		Params:            promptOptimizationParams(optimization.Params),
-		ReferenceURLs:     []string{},
-		ReferenceAssetIDs: []string{},
-		SourceRefs:        generationPayload.SourceRefs,
+		Kind:                   string(coregeneration.KindText),
+		ConversationID:         conversationID,
+		ScopeID:                scopeID,
+		ProjectID:              projectID,
+		DocumentID:             generationPayload.DocumentID,
+		SectionID:              generationPayload.SectionID,
+		CapabilityID:           firstNonEmpty(optimization.CapabilityID, generationPayload.CapabilityID),
+		TextExecutor:           optimization.Executor,
+		RouteID:                optimization.RouteID,
+		Model:                  optimization.Model,
+		Prompt:                 storyboardOptimizationPrompt(promptOptimizationUserPrompt(optimization, source, previousContext), meta),
+		Params:                 promptOptimizationParamsForMedia(optimization.Params, generationPayload),
+		PromptOptimizationMeta: meta,
+		ReferenceURLs:          []string{},
+		ReferenceAssetIDs:      []string{},
+		SourceRefs:             generationPayload.SourceRefs,
 	}
 
 	var finalMessage *GenerationMessageResponse
@@ -304,19 +366,36 @@ func promptOptimizationConversationTitle(projectID string) string {
 	return projectName + " · " + promptOptimizationConversationKindLabel
 }
 
-func promptOptimizationUserPrompt(request *GenerationPromptOptimizationRequest, currentPrompt string) string {
+// promptOptimizationUserPrompt assembles the optimizer message. The reference
+// entry is the style baseline, the optional instructions carry per-run extra
+// requirements, the optional previous context is read-only continuity input,
+// and “用户的输入” is the prompt that actually gets rewritten.
+func promptOptimizationUserPrompt(request *GenerationPromptOptimizationRequest, currentPrompt string, previousContext string) string {
 	current := strings.TrimSpace(currentPrompt)
 	referencePrompt := ""
+	instructions := ""
 	if request != nil {
 		referencePrompt = strings.TrimSpace(request.ReferencePrompt)
+		instructions = strings.TrimSpace(request.Instructions)
 	}
-	return strings.TrimSpace(fmt.Sprintf(`优化 prompt：
-%s
-
-用户的输入：
-%s
-
-请按“优化 prompt”的风格和质量要求改写“用户的输入”，只输出优化后的提示词正文，不要任何解释或额外内容。`, referencePrompt, current))
+	builder := strings.Builder{}
+	builder.WriteString("优化 prompt：\n")
+	builder.WriteString(referencePrompt)
+	builder.WriteString("\n")
+	if instructions != "" {
+		builder.WriteString("\n额外要求：\n")
+		builder.WriteString(instructions)
+		builder.WriteString("\n")
+	}
+	if previous := strings.TrimSpace(previousContext); previous != "" {
+		builder.WriteString("\n上一段剧情参考（上一个镜头的历史内容，仅用于衔接）：\n")
+		builder.WriteString(previous)
+		builder.WriteString("\n")
+	}
+	builder.WriteString("\n用户的输入：\n")
+	builder.WriteString(current)
+	builder.WriteString("\n\n请按“优化 prompt”的风格和质量要求改写“用户的输入”，只输出优化后的提示词正文，不要任何解释或额外内容。")
+	return strings.TrimSpace(builder.String())
 }
 
 func cleanPromptOptimizationOutput(value string) string {
@@ -366,16 +445,47 @@ func stripPromptOptimizationLabel(value string) string {
 }
 
 func promptOptimizationParams(params map[string]any) map[string]any {
-	next := make(map[string]any, len(params)+1)
-	for key, value := range params {
-		next[key] = value
-	}
-	if instruction := promptOptimizationSystemInstruction(); instruction != "" {
-		next["system_instruction"] = instruction
+	return withSystemInstruction(params, promptOptimizationSystemInstruction())
+}
+
+func promptOptimizationParamsForMedia(params map[string]any, payload generationMessageRequest) map[string]any {
+	next := promptOptimizationParams(params)
+	kind := strings.ToLower(strings.TrimSpace(payload.Kind))
+	if isVideoGenerationRequest(payload) || (kind == "" && isStoryboardGenerationRequest(payload)) {
+		next["system_instruction"] = videoPromptOptimizationSystemInstruction()
 	}
 	return next
 }
 
+// isStoryboardGenerationRequest reports whether the request targets a
+// storyboard document section, independent of the requested media kind.
+func isStoryboardGenerationRequest(payload generationMessageRequest) bool {
+	return GenerationResourceTypeForRequest(payload) == "storyboard" || docs.HasStoryboardSegment(payload.Prompt)
+}
+
+// isVideoGenerationRequest reports whether the payload generates a video, which
+// decides between the video-only optimizer prompt and the shared one.
+func isVideoGenerationRequest(payload generationMessageRequest) bool {
+	return strings.EqualFold(strings.TrimSpace(payload.Kind), string(coregeneration.KindVideo))
+}
+
+// promptOptimizationSystemInstruction returns the applied optimizer prompt,
+// which the “系统助手提示词” page can edit and roll back by version.
 func promptOptimizationSystemInstruction() string {
-	return promptOptimizationSystemInstructionText
+	return prompttemplates.ResolveContent(
+		context.Background(),
+		promptOptimizationTemplateID,
+		promptOptimizationSystemInstructionText,
+	)
+}
+
+// videoPromptOptimizationSystemInstruction returns the applied video-only
+// optimizer prompt; it falls back to the built-in default until the user edits
+// it on the same page.
+func videoPromptOptimizationSystemInstruction() string {
+	return prompttemplates.ResolveContent(
+		context.Background(),
+		videoPromptOptimizationTemplateID,
+		videoPromptOptimizationSystemInstructionText,
+	)
 }

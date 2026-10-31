@@ -19,10 +19,12 @@ import (
 // GenerationTaskService supplies generation task operations.
 type GenerationTaskService interface {
 	ListGenerationModels() dto.GenerationModelsResponse
+	TextExecutors(ctx context.Context) map[string]bool
 	CreateGenerationMessage(ctx context.Context, payload dto.GenerationMessageRequest) (dto.GenerationMessageResponse, int, error)
 	CreatePromptOptimizedGenerationMessage(ctx context.Context, payload dto.GenerationMessageRequest) (dto.GenerationOptimizeAndGenerateResponse, int, error)
 	CreateGenerationBatch(ctx context.Context, payload dto.GenerationBatchRequest) (dto.GenerationBatchResponse, int, error)
 	GetGenerationBatch(batchID string) (dto.GenerationBatchTasksResponse, bool, error)
+	CancelGenerationBatch(batchID string) (dto.GenerationBatchTasksResponse, bool, error)
 	PreviewGenerationVoice(ctx context.Context, payload dto.GenerationVoicePreviewRequest) (dto.GenerationVoicePreviewResponse, int, error)
 	GenerationVoicePreviewContent(routeID string, voiceID string) (dto.GenerationVoicePreviewAsset, []byte, bool, error)
 	GenerationStylePreviewContent(presetID string) (dto.GenerationStylePreset, []byte, bool, error)
@@ -35,6 +37,7 @@ type GenerationTaskService interface {
 	RetryGenerationTask(ctx context.Context, id string) (dto.GenerationMessageResponse, int, error)
 	ListGenerationConversations(scopeID string, kind string) (dto.GenerationConversationsResponse, error)
 	ListGenerationTasks(query service.GenerationTaskListQuery) (dto.GenerationTasksResponse, error)
+	ListPromptOptimizationHistory(ctx context.Context, projectID, documentID, sectionID, sessionID, kind string) (dto.GenerationPromptOptimizationHistoryResponse, error)
 	ListSelectedGenerationAssets(projectID string, query service.SelectedGenerationAssetQuery) (dto.SelectedGenerationAssetsResponse, error)
 	ListSectionReferenceImages(projectID string, documentID string) (dto.SectionReferenceImagesResponse, error)
 	ReplaceSectionReferenceImages(projectID string, documentID string, sectionID string, assetIDs []string) (dto.SectionReferenceImagesResponse, int, error)
@@ -62,6 +65,37 @@ func NewGenerationTasks(service GenerationTaskService) GenerationTasks {
 	return GenerationTasks{service: service}
 }
 
+// HandlePromptOptimizationHistory godoc
+// @Summary 获取分镜提示词优化历史
+// @Tags Generation
+// @Produce json
+// @Param projectId query string false "Project ID"
+// @Param documentId query string false "Document ID"
+// @Param sectionId query string false "Section ID"
+// @Param sessionId query string false "Generation session ID"
+// @Param kind query string true "Generation kind"
+// @Success 200 {object} SwaggerEnvelope
+// @Failure 400 {object} SwaggerEnvelope
+// @Failure 500 {object} SwaggerEnvelope
+// @Router /api/v1/generation/prompt-optimizations [get]
+func (handler GenerationTasks) HandlePromptOptimizationHistory(context *gin.Context) {
+	projectID := strings.TrimSpace(context.Query("projectId"))
+	documentID := strings.TrimSpace(context.Query("documentId"))
+	sectionID := strings.TrimSpace(context.Query("sectionId"))
+	sessionID := strings.TrimSpace(context.Query("sessionId"))
+	kind := strings.TrimSpace(context.Query("kind"))
+	if (projectID == "" || documentID == "" || sectionID == "") && sessionID == "" || (kind != "image" && kind != "video" && kind != "audio" && kind != "text") {
+		httpresponse.Error(context, http.StatusBadRequest, "缺少有效的对象或会话信息")
+		return
+	}
+	result, err := handler.service.ListPromptOptimizationHistory(context.Request.Context(), projectID, documentID, sectionID, sessionID, kind)
+	if err != nil {
+		httpresponse.ErrorFromStatus(context, http.StatusInternalServerError, err)
+		return
+	}
+	httpresponse.OK(context, result)
+}
+
 // HandleGenerationModels godoc
 // @Summary 获取生成模型目录
 // @Description 返回可用生成模型、路由、参数和供应商配置状态。
@@ -72,6 +106,17 @@ func NewGenerationTasks(service GenerationTaskService) GenerationTasks {
 // @Router /api/v1/generation/models [get]
 func (handler GenerationTasks) HandleGenerationModels(context *gin.Context) {
 	httpresponse.OK(context, handler.service.ListGenerationModels())
+}
+
+// HandleTextExecutors godoc
+// @Summary 获取可用的内部文本执行器
+// @Description 返回文本路由、Codex、本地 DeepSeek Harness 三类执行器当前是否可用。
+// @Tags Generation
+// @Produce json
+// @Success 200 {object} SwaggerEnvelope
+// @Router /api/v1/generation/text-executors [get]
+func (handler GenerationTasks) HandleTextExecutors(context *gin.Context) {
+	httpresponse.OK(context, handler.service.TextExecutors(context.Request.Context()))
 }
 
 // HandleGenerationMessage godoc
@@ -142,6 +187,30 @@ func (handler GenerationTasks) HandleCreateGenerationBatch(context *gin.Context)
 func (handler GenerationTasks) HandleGenerationBatchTasks(context *gin.Context) {
 	batchID := pathParam(context, "batchId")
 	response, ok, err := handler.service.GetGenerationBatch(batchID)
+	if err != nil {
+		httpresponse.Fail(context, http.StatusInternalServerError, "internal error", err)
+		return
+	}
+	if !ok {
+		httpresponse.ErrorFromStatus(context, http.StatusNotFound, fmt.Errorf("generation batch not found"))
+		return
+	}
+	httpresponse.OK(context, response)
+}
+
+// HandleCancelGenerationBatch godoc
+// @Summary 取消批次
+// @Description 停止批次中尚未提交的子项；已经提交的子项继续走各自的生成任务取消流程。
+// @Tags Generation
+// @Produce json
+// @Param batchId path string true "Batch ID"
+// @Success 200 {object} SwaggerEnvelope
+// @Failure 404 {object} SwaggerEnvelope
+// @Failure 500 {object} SwaggerEnvelope
+// @Router /api/v1/generation/batches/{batchId}/cancel [post]
+func (handler GenerationTasks) HandleCancelGenerationBatch(context *gin.Context) {
+	batchID := pathParam(context, "batchId")
+	response, ok, err := handler.service.CancelGenerationBatch(batchID)
 	if err != nil {
 		httpresponse.Fail(context, http.StatusInternalServerError, "internal error", err)
 		return

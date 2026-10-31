@@ -133,7 +133,7 @@ func ResolveDocumentMCPServersForRun(workspaceDir string, request AgentRunReques
 	for _, item := range mediamcp.DocumentStdioEnv(mediamcp.DocumentLaunchConfig{
 		SessionID:        request.SessionID,
 		RunID:            request.RunID,
-		RolePersona:      agent.DefaultAgentPersona,
+		RolePersona:      agent.DefaultAgentPersona(),
 		AgentTag:         agentTag,
 		BridgeURL:        request.BridgeURL,
 		BridgeToken:      request.BridgeToken,

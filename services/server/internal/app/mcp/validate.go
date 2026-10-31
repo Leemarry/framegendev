@@ -19,9 +19,6 @@ func (adapter *Adapter) CheckDocument(ctx context.Context, projectID string, inp
 	if category == "" {
 		category = "storyboard"
 	}
-	if category != "storyboard" {
-		return mediamcp.CheckDocumentOutput{}, fmt.Errorf("check_document: unsupported category %q", category)
-	}
 
 	documentID := strings.TrimSpace(input.DocumentID)
 	content := input.Content
@@ -36,7 +33,77 @@ func (adapter *Adapter) CheckDocument(ctx context.Context, projectID string, inp
 		content = document.Content
 	}
 
+	switch category {
+	case "storyboard":
+		return buildCheckDocumentOutput(documentID, category, storyboardIssues(content)), nil
+	case "progress":
+		references, err := adapter.progressDocuments(projectID)
+		if err != nil {
+			return mediamcp.CheckDocumentOutput{}, err
+		}
+		return buildCheckDocumentOutput(documentID, category, progressIssues(content, references)), nil
+	default:
+		return mediamcp.CheckDocumentOutput{}, fmt.Errorf("check_document: unsupported category %q（支持 storyboard、progress）", category)
+	}
+}
+
+// progressDocuments lists the project documents a production ledger must account for.
+func (adapter *Adapter) progressDocuments(projectID string) ([]docs.ProgressDocumentRef, error) {
+	server, err := adapter.documentServerForProject(projectID)
+	if err != nil {
+		return nil, err
+	}
+	response, err := server.store.ListWorkspaceDocuments(projectID)
+	if err != nil {
+		return nil, fmt.Errorf("check_document: 读取项目文档失败: %w", err)
+	}
+	references := make([]docs.ProgressDocumentRef, 0, len(response.Documents))
+	for _, document := range response.Documents {
+		references = append(references, docs.ProgressDocumentRef{Title: document.Title, Category: document.Category})
+	}
+	return references, nil
+}
+
+// checkIssue is the shared shape the package validators produce.
+type checkIssue struct {
+	Severity string
+	Code     string
+	Message  string
+	Line     int
+	Shot     string
+}
+
+func storyboardIssues(content string) []checkIssue {
 	issues := docs.ValidateStoryboardDocument(content, docs.DefaultStoryboardValidateOptions())
+	converted := make([]checkIssue, 0, len(issues))
+	for _, issue := range issues {
+		converted = append(converted, checkIssue{
+			Severity: issue.Severity,
+			Code:     issue.Code,
+			Message:  issue.Message,
+			Line:     issue.Line,
+			Shot:     issue.Shot,
+		})
+	}
+	return converted
+}
+
+func progressIssues(content string, references []docs.ProgressDocumentRef) []checkIssue {
+	issues := docs.ValidateProgressDocument(content, docs.ProgressValidateOptions{Documents: references})
+	converted := make([]checkIssue, 0, len(issues))
+	for _, issue := range issues {
+		converted = append(converted, checkIssue{
+			Severity: issue.Severity,
+			Code:     issue.Code,
+			Message:  issue.Message,
+			Line:     issue.Line,
+			Shot:     issue.Row,
+		})
+	}
+	return converted
+}
+
+func buildCheckDocumentOutput(documentID string, category string, issues []checkIssue) mediamcp.CheckDocumentOutput {
 	output := mediamcp.CheckDocumentOutput{
 		OK:         true,
 		DocumentID: documentID,
@@ -58,5 +125,5 @@ func (adapter *Adapter) CheckDocument(ctx context.Context, projectID string, inp
 			output.WarningCount++
 		}
 	}
-	return output, nil
+	return output
 }

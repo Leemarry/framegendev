@@ -318,6 +318,9 @@ func TestDescribeCodexRuntimeHomeIsPureAndUsesActiveRelayPredicate(t *testing.T)
 				&memoryAppSettingStore{values: map[string]string{}},
 			)
 			ctx := context.Background()
+			if _, err := service.SaveCodexRuntimeSettings(CodexRuntimeSettings{Mode: "managed"}); err != nil {
+				t.Fatal(err)
+			}
 			if tt.configure != nil {
 				tt.configure(t, service, ctx)
 			}

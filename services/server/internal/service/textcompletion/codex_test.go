@@ -102,3 +102,20 @@ func TestCodexBackendRequiresExecutable(t *testing.T) {
 func message(method string, params string) codexapp.Message {
 	return codexapp.Message{Method: method, Params: json.RawMessage(params)}
 }
+
+func TestCodexTextUsesLocalDefaultWithoutSendingSelectorToken(t *testing.T) {
+	for _, model := range []string{"local-default", "default", ""} {
+		t.Run(model, func(t *testing.T) {
+			answer, _ := json.Marshal(map[string]any{"threadId": "thread-1", "turnId": "turn-1", "item": map[string]string{"type": "agentMessage", "text": "ok"}})
+			done, _ := json.Marshal(map[string]any{"threadId": "thread-1", "turn": map[string]string{"id": "turn-1", "status": "completed"}})
+			client := &fakeCodexClient{messages: []codexapp.Message{message("item/completed", string(answer)), message("turn/completed", string(done))}}
+			backend := NewResolvedCodexBackend(t.TempDir(), func(context.Context) (codexapp.Client, error) { return client, nil })
+			if _, err := backend.Complete(context.Background(), Request{Prompt: "hello", Model: model}); err != nil {
+				t.Fatal(err)
+			}
+			if _, overridden := client.params[0]["model"]; overridden {
+				t.Fatal("local default token sent to native Codex")
+			}
+		})
+	}
+}

@@ -34,6 +34,27 @@ func TestValidateStoryboardDocumentAcceptsOneShotPerH2(t *testing.T) {
 	}
 }
 
+func TestValidateStoryboardDocumentAcceptsBulletStyleFields(t *testing.T) {
+	content := storyboardDoc(`## 段01 8s｜丹房·取血
+
+- 景别：近景
+- 视角：微俯
+- 运镜：固定
+- 时长：8秒
+- 动作：
+  镜头1（0–8秒，近景 微俯）她跪在丹炉前。
+- 台词：见逐镜对白
+@[丹房](mention://doc-scenes/section_alchemy_room)
+`)
+
+	issues := ValidateStoryboardDocument(content, DefaultStoryboardValidateOptions())
+	for _, issue := range issues {
+		if issue.Severity == "error" {
+			t.Fatalf("bullet-style fields must validate like plain fields, got: %+v", issue)
+		}
+	}
+}
+
 func TestValidateStoryboardDocumentRejectsH3(t *testing.T) {
 	content := storyboardDoc(`## 镜01 8s｜操场·散场
 
@@ -86,9 +107,39 @@ func TestValidateStoryboardDocumentReportsMissingFieldsAndMention(t *testing.T) 
 	if codes["storyboard.no_mention"] != 1 {
 		t.Fatalf("no_mention = %d, want 1 (codes %v)", codes["storyboard.no_mention"], codes)
 	}
+	for _, issue := range ValidateStoryboardDocument(content, DefaultStoryboardValidateOptions()) {
+		if issue.Code == "storyboard.no_mention" && issue.Severity != "warning" {
+			t.Fatalf("missing mention must not force a reference: %+v", issue)
+		}
+	}
 	// 视角 / 运镜 / 动作 / 台词 are missing.
 	if codes["storyboard.missing_field"] != 4 {
 		t.Fatalf("missing_field = %d, want 4 (codes %v)", codes["storyboard.missing_field"], codes)
+	}
+}
+
+func TestValidateStoryboardDocumentWithoutReferencesOnlyWarns(t *testing.T) {
+	content := storyboardDoc(`## 段01 8s｜天空·云
+
+景别：全景
+视角：平视
+运镜：固定
+时长：8秒
+动作：云层缓慢移动。
+台词：无台词
+`)
+	issues := ValidateStoryboardDocument(content, DefaultStoryboardValidateOptions())
+	seen := false
+	for _, issue := range issues {
+		if issue.Severity == "error" {
+			t.Fatalf("unexpected error: %+v", issue)
+		}
+		if issue.Code == "storyboard.no_mention" && issue.Severity == "warning" {
+			seen = true
+		}
+	}
+	if !seen {
+		t.Fatal("missing reference review warning")
 	}
 }
 

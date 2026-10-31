@@ -118,7 +118,7 @@ func TestParseModelsStopsAtEntryBoundary(t *testing.T) {
 }
 
 func TestWriteModelPatchCreatesOverlayWithProvider(t *testing.T) {
-	path, cleanup, err := writeModelPatch("sub2api", "deepseek-v4-pro")
+	path, cleanup, err := writeModelPatch("sub2api", "deepseek-v4-pro", "")
 	if err != nil {
 		t.Fatalf("writeModelPatch() error = %v", err)
 	}
@@ -139,6 +139,26 @@ func TestWriteModelPatchCreatesOverlayWithProvider(t *testing.T) {
 			t.Fatalf("patch = %q, want it to contain %q", content, want)
 		}
 	}
+	// No reasoning chosen means the profile default level must stay untouched.
+	if strings.Contains(content, "reasoningEffort") {
+		t.Fatalf("patch = %q, want no reasoning override when none was chosen", content)
+	}
+}
+
+func TestWriteModelPatchCarriesReasoningLevel(t *testing.T) {
+	path, cleanup, err := writeModelPatch("token6688", "deepseek-v4.1-flash", "high")
+	if err != nil {
+		t.Fatalf("writeModelPatch() error = %v", err)
+	}
+	defer cleanup()
+
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("ReadFile() error = %v", err)
+	}
+	if content := string(raw); !strings.Contains(content, "reasoningEffort: high") {
+		t.Fatalf("patch = %q, want the chosen reasoning level", content)
+	}
 }
 
 func TestWriteModelPatchSkipsEmptyOrProviderlessModel(t *testing.T) {
@@ -152,7 +172,7 @@ func TestWriteModelPatchSkipsEmptyOrProviderlessModel(t *testing.T) {
 	}
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {
-			path, cleanup, err := writeModelPatch(testCase.provider, testCase.model)
+			path, cleanup, err := writeModelPatch(testCase.provider, testCase.model, "")
 			if err != nil {
 				t.Fatalf("writeModelPatch() error = %v", err)
 			}

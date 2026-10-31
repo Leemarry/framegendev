@@ -23,8 +23,15 @@ type GenerationBatchResponse = dto.GenerationBatchResponse
 // GenerationBatchTasksResponse returns current child task states for a batch.
 type GenerationBatchTasksResponse = dto.GenerationBatchTasksResponse
 
+// GenerationBatchItemRecord is one durable child slot of an async batch.
+type GenerationBatchItemRecord = dto.GenerationBatchItemRecord
+
 // GenerationPromptOptimizationRequest configures server-side prompt optimization before generation.
 type GenerationPromptOptimizationRequest = dto.GenerationPromptOptimizationRequest
+
+// GenerationPromptOptimizationMeta is the server-only carrier for a storyboard
+// optimization snapshot and its previous-shot context.
+type GenerationPromptOptimizationMeta = dto.GenerationPromptOptimizationMeta
 
 // GenerationPromptSupplementRequest is one prompt-pack snapshot appended by the service.
 type GenerationPromptSupplementRequest = dto.GenerationPromptSupplementRequest
@@ -80,6 +87,9 @@ type GenerationNotificationEvent = dto.GenerationNotificationEvent
 // GenerationNotificationEventTask is the task summary carried by a terminal
 // generation event, used by clients to aggregate one reminder per batch.
 type GenerationNotificationEventTask = dto.GenerationNotificationEventTask
+
+// GenerationNotificationEventBatch identifies an async batch whose phase changed.
+type GenerationNotificationEventBatch = dto.GenerationNotificationEventBatch
 
 // GenerationAsset is a generated asset reference or inline payload.
 type GenerationAsset = dto.GenerationAsset

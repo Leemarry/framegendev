@@ -12,11 +12,29 @@ func TestInstructionsParsesOfficialTemplates(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Instructions() error = %v", err)
 	}
-	if len(instructions) != 3 {
-		t.Fatalf("instructions = %#v, want AGENTS, TOOLS, and DOCUMENT_RULES", instructions)
+	wantIDs := []string{
+		"AGENTS",
+		"TOOLS",
+		"DOCUMENT_RULES",
+		"PROMPT_OPTIMIZE",
+		"VIDEO_PROMPT_OPTIMIZE",
+		"DIRECTOR_PLANNER",
+		"TEXT_REWRITE",
+		"CAPTION_TRANSLATION",
+		"NLE_EDIT_ASSISTANT",
+		"STORYBOARD_OPTIMIZE",
+		"TEXT_UTILITY",
+		"AGENT_FINAL_MESSAGE",
+		"AGENT_PERSONA",
+		"SESSION_TITLE",
 	}
-	if instructions[0].ID != "AGENTS" || instructions[1].ID != "TOOLS" || instructions[2].ID != "DOCUMENT_RULES" {
-		t.Fatalf("instructions = %#v, want AGENTS, TOOLS, DOCUMENT_RULES", instructions)
+	if len(instructions) != len(wantIDs) {
+		t.Fatalf("instructions = %#v, want %v", instructions, wantIDs)
+	}
+	for index, wantID := range wantIDs {
+		if instructions[index].ID != wantID {
+			t.Fatalf("instructions[%d] = %q, want %q", index, instructions[index].ID, wantID)
+		}
 	}
 	for _, instruction := range instructions {
 		if instruction.Name == "" || instruction.Body == "" {
@@ -27,6 +45,50 @@ func TestInstructionsParsesOfficialTemplates(t *testing.T) {
 		}
 		if instruction.ID != "DOCUMENT_RULES" && !instruction.Editable {
 			t.Fatalf("instruction = %#v, want editable", instruction)
+		}
+	}
+}
+
+func TestInstructionsSeparateAssistantPromptsFromAgentInstructions(t *testing.T) {
+	instructions, err := Instructions(context.Background())
+	if err != nil {
+		t.Fatalf("Instructions() error = %v", err)
+	}
+	agentIDs := map[string]bool{}
+	assistantIDs := map[string]bool{}
+	for _, instruction := range instructions {
+		switch instruction.Category {
+		case CategoryAgent:
+			agentIDs[instruction.ID] = true
+		case CategoryAssistant:
+			assistantIDs[instruction.ID] = true
+			if instruction.Injectable {
+				t.Fatalf("assistant instruction %q = %#v, want non-injectable", instruction.ID, instruction)
+			}
+		default:
+			t.Fatalf("instruction %q category = %q", instruction.ID, instruction.Category)
+		}
+	}
+	for _, id := range []string{"AGENTS", "TOOLS", "DOCUMENT_RULES"} {
+		if !agentIDs[id] {
+			t.Fatalf("agent instructions = %v, want %q", agentIDs, id)
+		}
+	}
+	for _, id := range []string{
+		"PROMPT_OPTIMIZE",
+		"VIDEO_PROMPT_OPTIMIZE",
+		"DIRECTOR_PLANNER",
+		"TEXT_REWRITE",
+		"CAPTION_TRANSLATION",
+		"NLE_EDIT_ASSISTANT",
+		"STORYBOARD_OPTIMIZE",
+		"TEXT_UTILITY",
+		"AGENT_FINAL_MESSAGE",
+		"AGENT_PERSONA",
+		"SESSION_TITLE",
+	} {
+		if !assistantIDs[id] {
+			t.Fatalf("assistant instructions = %v, want %q", assistantIDs, id)
 		}
 	}
 }
@@ -52,9 +114,23 @@ func TestOfficialInternalTemplatesDoNotContainTemplateVariables(t *testing.T) {
 	}
 }
 
-func TestPromptOptimizationIsNotOfficialInstruction(t *testing.T) {
-	_, err := InstructionByID(context.Background(), "PROMPT_OPTIMIZATION")
-	if !errors.Is(err, ErrInstructionNotFound) {
+func TestPromptOptimizationInstructionIsEditableButNotInjectable(t *testing.T) {
+	instruction, err := InstructionByID(context.Background(), "PROMPT_OPTIMIZE")
+	if err != nil {
+		t.Fatalf("InstructionByID(%q) error = %v", "PROMPT_OPTIMIZE", err)
+	}
+	if !instruction.Editable {
+		t.Fatalf("PROMPT_OPTIMIZE = %#v, want editable", instruction)
+	}
+	if instruction.Injectable {
+		t.Fatalf("PROMPT_OPTIMIZE = %#v, want non-injectable", instruction)
+	}
+	if instruction.Category != CategoryAssistant {
+		t.Fatalf("PROMPT_OPTIMIZE category = %q, want %q", instruction.Category, CategoryAssistant)
+	}
+	// The legacy single-purpose ID must stay absent so old overrides cannot
+	// resurface after the registry split.
+	if _, err := InstructionByID(context.Background(), "PROMPT_OPTIMIZATION"); !errors.Is(err, ErrInstructionNotFound) {
 		t.Fatalf("InstructionByID(%q) error = %v, want ErrInstructionNotFound", "PROMPT_OPTIMIZATION", err)
 	}
 }

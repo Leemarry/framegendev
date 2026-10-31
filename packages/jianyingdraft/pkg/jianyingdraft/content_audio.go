@@ -3,6 +3,8 @@ package jianyingdraft
 import (
 	"encoding/json"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"unicode/utf16"
 )
 
@@ -82,12 +84,12 @@ func (draft *Draft) appendAudioAndCaptions(content map[string]any, materials map
 		if err != nil {
 			return err
 		}
-		styled, err := json.Marshal(map[string]any{"text": caption.Text, "styles": []map[string]any{{"range": []int{0, len(utf16.Encode([]rune(caption.Text)))}, "size": 8, "fill": map[string]any{"content": map[string]any{"solid": map[string]any{"color": []float64{1, 1, 1}}}}, "strokes": []map[string]any{{"width": .08, "content": map[string]any{"solid": map[string]any{"color": []float64{0, 0, 0}}}}}}}})
+		textMaterial, transform, err := captionTextMaterial(materialID, caption)
 		if err != nil {
 			return err
 		}
-		texts = append(texts, map[string]any{"id": materialID, "type": "text", "content": string(styled), "alignment": 1, "font_size": 8, "font_path": "", "text_color": "#FFFFFF", "text_alpha": 1.0, "line_spacing": .02, "letter_spacing": 0, "global_alpha": 1.0, "background_alpha": 0.0, "border_alpha": 1.0, "border_color": "#000000", "border_width": .08, "check_flag": 7, "add_type": 0})
-		shot := normalizedShot{targetDuration: caption.Duration, duration: caption.Duration, speed: 1, volume: 1, transform: Transform{Y: -.8, Scale: 1, Opacity: 1}}
+		texts = append(texts, textMaterial)
+		shot := normalizedShot{targetDuration: caption.Duration, duration: caption.Duration, speed: 1, volume: 1, transform: transform}
 		segment := segmentObject(segmentID, materialID, "", shot, caption.Start)
 		segment["source_timerange"] = nil
 		segment["extra_material_refs"] = []string{}
@@ -112,4 +114,112 @@ func (draft *Draft) appendAudioAndCaptions(content map[string]any, materials map
 	materials["speeds"] = speeds
 	content["tracks"] = tracks
 	return nil
+}
+
+func captionTextMaterial(materialID string, caption Caption) (map[string]any, Transform, error) {
+	style := CaptionStyle{}
+	if caption.Style != nil {
+		style = *caption.Style
+	}
+	fontSize := 8.0
+	if style.FontSize > 0 {
+		fontSize = 8 * float64(style.FontSize) / 38
+	}
+	if fontSize < 2 {
+		fontSize = 2
+	} else if fontSize > 24 {
+		fontSize = 24
+	}
+	colorHex, colorRGB := captionColor(style.Color, "#FFFFFF")
+	strokeHex, strokeRGB := captionColor(style.StrokeColor, "#000000")
+	backgroundHex, _ := captionColor(style.BackgroundColor, "#000000")
+	strokeWidth := .08
+	if style.StrokeWidth > 0 {
+		strokeWidth = .04 * float64(style.StrokeWidth)
+	}
+	if strokeWidth > .4 {
+		strokeWidth = .4
+	}
+	backgroundAlpha := 0.0
+	if style.BackgroundOpacity > 0 {
+		backgroundAlpha = float64(style.BackgroundOpacity) / 100
+	}
+	if backgroundAlpha > 1 {
+		backgroundAlpha = 1
+	}
+	content, err := json.Marshal(map[string]any{
+		"text": caption.Text,
+		"styles": []map[string]any{{
+			"range": []int{0, len(utf16.Encode([]rune(caption.Text)))},
+			"size":  fontSize,
+			"fill": map[string]any{
+				"content": map[string]any{"solid": map[string]any{"color": colorRGB}},
+			},
+			"strokes": []map[string]any{{
+				"width":   strokeWidth,
+				"content": map[string]any{"solid": map[string]any{"color": strokeRGB}},
+			}},
+		}},
+	})
+	if err != nil {
+		return nil, Transform{}, err
+	}
+	material := map[string]any{
+		"id":               materialID,
+		"type":             "text",
+		"content":          string(content),
+		"alignment":        1,
+		"font_size":        fontSize,
+		"font_path":        "",
+		"text_color":       colorHex,
+		"text_alpha":       1.0,
+		"line_spacing":     .02,
+		"letter_spacing":   0,
+		"global_alpha":     1.0,
+		"background_alpha": backgroundAlpha,
+		"background_color": backgroundHex,
+		"border_alpha":     1.0,
+		"border_color":     strokeHex,
+		"border_width":     strokeWidth,
+		"check_flag":       7,
+		"add_type":         0,
+	}
+	return material, Transform{Y: captionPositionY(style.Position), Scale: 1, Opacity: 1}, nil
+}
+
+func captionColor(value, fallback string) (string, []float64) {
+	if hex, rgb, ok := parseCaptionColor(value); ok {
+		return hex, rgb
+	}
+	if hex, rgb, ok := parseCaptionColor(fallback); ok {
+		return hex, rgb
+	}
+	return "#FFFFFF", []float64{1, 1, 1}
+}
+
+func parseCaptionColor(value string) (string, []float64, bool) {
+	normalized := strings.ToUpper(strings.TrimSpace(value))
+	if len(normalized) != 7 || normalized[0] != '#' {
+		return "", nil, false
+	}
+	parsed, err := strconv.ParseUint(normalized[1:], 16, 24)
+	if err != nil {
+		return "", nil, false
+	}
+	return normalized, []float64{
+		float64(parsed>>16) / 255,
+		float64(parsed>>8&0xff) / 255,
+		float64(parsed&0xff) / 255,
+	}, true
+}
+
+func captionPositionY(position string) float64 {
+	switch strings.ToLower(strings.TrimSpace(position)) {
+	case "top":
+		return .8
+	case "center":
+		return 0
+	default:
+		return -.8
+	}
 }

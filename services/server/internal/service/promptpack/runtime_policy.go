@@ -13,9 +13,10 @@ import (
 
 // RuntimePolicy declares skill precedence and qualified dependencies, never membership authorization.
 type RuntimePolicy struct {
-	Priority  int               `json:"priority,omitempty"`
-	DependsOn []string          `json:"dependsOn,omitempty"`
-	Overrides map[string]string `json:"overrides,omitempty"`
+	Priority       int               `json:"priority,omitempty"`
+	DependsOn      []string          `json:"dependsOn,omitempty"`
+	Overrides      map[string]string `json:"overrides,omitempty"`
+	DisabledSkills []string          `json:"disabledSkills,omitempty"`
 }
 
 func runtimePolicyFromJSON(raw string) RuntimePolicy {
@@ -148,6 +149,12 @@ func resolveSkillModels(models []domain.PackEntryModel, packs []domain.PackModel
 			continue
 		}
 		policy := policies[packID]
+		disabled := make(map[string]bool, len(policy.DisabledSkills))
+		if packID == DefaultPackID {
+			for _, slug := range policy.DisabledSkills {
+				disabled[slug] = true
+			}
+		}
 		for _, dependency := range policy.DependsOn {
 			id, slug, ok := strings.Cut(dependency, "/")
 			if id == "builtin" {
@@ -158,8 +165,14 @@ func resolveSkillModels(models []domain.PackEntryModel, packs []domain.PackModel
 			}
 		}
 		add := func(e Entry) {
+			if disabled[e.Slug] {
+				return
+			}
 			priority := policy.Priority
-			if priority == 0 && packID != DefaultPackID {
+			if packID == DefaultPackID {
+				// Builtin is the fallback; every enabled external pack ranks above it.
+				priority = 0
+			} else if priority == 0 {
 				priority = 100
 			}
 			priority = priority*10 + sourcePriority(e.Source)

@@ -33,7 +33,7 @@ func TestMain(m *testing.M) {
 		panic(err)
 	}
 	store := promptpack.NewServiceFromRepository(repos.Packs, repos.PromptLibrary, nil)
-	serviceprompt.SetPromptTemplateStore(prompttemplates.NewServiceFromRepository(repos.Instructions, nil))
+	serviceprompt.SetPromptTemplateStore(prompttemplates.NewServiceFromRepository(repos.Instructions, repos.InstructionVersions, nil))
 	serviceskill.SetPromptPackStore(store)
 	code := m.Run()
 	sqlDB, err := repos.DB.DB()
@@ -1987,12 +1987,12 @@ func TestBuildACPPromptUsesFileNativeProjectGuidance(t *testing.T) {
 	})
 
 	if !strings.Contains(prompt, "当前工作目录已经是当前项目的文档根目录") ||
-		!strings.Contains(prompt, "文档读写、创建、移动和删除优先直接操作当前工作目录 `.` 下的 Markdown 文件") ||
+		!strings.Contains(prompt, "文档读写、创建、移动和删除直接操作当前工作目录 `.` 下的 Markdown 文件") ||
 		!strings.Contains(prompt, "不要再访问或创建 `work/` 子目录") ||
-		!strings.Contains(prompt, "长文档生成要分批落盘") ||
+		!strings.Contains(prompt, "必须分批落盘") ||
 		!strings.Contains(prompt, "不要一次性把整篇内容塞进单个 `write` / `edit` 工具参数") ||
-		!strings.Contains(prompt, "每次写入参数要小") ||
-		!strings.Contains(prompt, "二级标题分镜组为一批") ||
+		!strings.Contains(prompt, "每次写入建议不超过 80 行或 4KB") ||
+		!strings.Contains(prompt, "分镜按 1 个 `## 第 0N 组` 为一批") ||
 		!strings.Contains(prompt, "这是一个创作工作区，不是软件开发工作区") ||
 		!strings.Contains(prompt, "不要编写、修改或生成程序代码、脚本、依赖配置或工程文件") ||
 		!strings.Contains(prompt, "优先使用运行时自带的文件/命令能力或 MediaGo Drama MCP 工具完成") {

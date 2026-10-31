@@ -1526,7 +1526,7 @@ func validateGenerationSettingsPromptOptimization(field FormField, value any) (m
 	if _, ok := resolved["routeId"]; !ok && executor != "codex" {
 		return nil, fmt.Errorf("form field %q requires promptOptimization.routeId when enabled", field.ID)
 	}
-	if _, hasPrompt := resolved["referencePrompt"]; !hasPrompt {
+	if _, hasPrompt := resolved["referencePrompt"]; !hasPrompt && field.Kind != "video" {
 		if _, hasID := resolved["referenceId"]; !hasID {
 			return nil, fmt.Errorf("form field %q requires promptOptimization.referenceId or referencePrompt when enabled", field.ID)
 		}

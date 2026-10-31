@@ -78,7 +78,7 @@ func (adapter *Adapter) LoadSkill(ctx context.Context, projectID string, input m
 			content += "\n\n" + serviceprompt.BuildReferenceIndexPrompt(serviceagent.AgentDocumentContextsFromWorkspaceDocuments(state.Documents))
 		}
 	}
-	return mediamcp.LoadSkillOutput{Name: item.Name, Content: normalizeMCPContent(content)}, nil
+	return mediamcp.LoadSkillOutput{Name: item.Name, PackID: item.PackID, Title: item.Title, Content: normalizeMCPContent(content)}, nil
 }
 
 func normalizeMCPContent(content string) string {

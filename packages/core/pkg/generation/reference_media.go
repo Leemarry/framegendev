@@ -16,9 +16,12 @@ func NormalizeReferences(request Request) ([]ReferenceMedia, error) {
 			seen[strings.TrimSpace(ref.URL)] = true
 		}
 	}
+	// 旧式首尾帧按位置区分：同一图片也可同时占用首帧和尾帧。
+	mode, _ := request.Params["videoMode"].(string)
+	positionalFrames := len(request.ReferenceMedia) == 0 && mode == "startEndRequired"
 	for _, url := range request.ReferenceURLs {
 		url = strings.TrimSpace(url)
-		if url != "" && !seen[url] {
+		if url != "" && (positionalFrames || !seen[url]) {
 			result = append(result, ReferenceMedia{Kind: KindImage, Role: ReferenceRoleReference, URL: url})
 			seen[url] = true
 		}

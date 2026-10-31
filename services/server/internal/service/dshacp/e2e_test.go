@@ -194,6 +194,97 @@ func TestEndToEndMCPBridgeWithRealDSH(t *testing.T) {
 	}
 }
 
+// TestEndToEndRoutesAroundDeadProviderWithRealDSH pins the failure this fallback
+// exists for: the profile's default provider has no credential, a sibling route
+// does, and a turn must still complete. Without the fallback DSH refuses the
+// whole turn with MISSING_CREDENTIAL.
+//
+// It needs a profile whose default provider is dead and whose second provider
+// has a key, so it points at DSH_PROFILE_FALLBACK and copies that profile under
+// a scratch name to keep the user's own profiles untouched.
+func TestEndToEndRoutesAroundDeadProviderWithRealDSH(t *testing.T) {
+	dshCLI := strings.TrimSpace(os.Getenv("DSH_CLI"))
+	source := strings.TrimSpace(os.Getenv("DSH_PROFILE_FALLBACK"))
+	if dshCLI == "" || source == "" {
+		t.Skip("set DSH_CLI and DSH_PROFILE_FALLBACK to run the provider-fallback check")
+	}
+
+	dshHome := strings.TrimSpace(os.Getenv("DSH_HOME"))
+	if dshHome == "" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			t.Fatalf("user home: %v", err)
+		}
+		dshHome = filepath.Join(home, ".dsh")
+	}
+	profile := "verify-fallback-" + fmt.Sprint(time.Now().UnixNano())
+	scratch := filepath.Join(dshHome, "profiles", profile)
+	if err := os.CopyFS(scratch, os.DirFS(source)); err != nil {
+		t.Fatalf("copying %s to %s: %v", source, scratch, err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(scratch) })
+
+	adapter := filepath.Join(t.TempDir(), "dsh-acp"+exeSuffix())
+	build := exec.Command("go", "build", "-o", adapter, "./cmd/dsh-acp")
+	build.Dir = filepath.Join("..", "..", "..")
+	if output, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("building dsh-acp: %v\n%s", err, output)
+	}
+
+	workspace := t.TempDir()
+	child := exec.Command(adapter)
+	child.Dir = workspace
+	child.Env = append(os.Environ(),
+		"MEDIAGO_DSH_CLI="+dshCLI,
+		"MEDIAGO_DSH_PROFILE="+profile,
+	)
+	stdin, err := child.StdinPipe()
+	if err != nil {
+		t.Fatalf("stdin pipe: %v", err)
+	}
+	stdout, err := child.StdoutPipe()
+	if err != nil {
+		t.Fatalf("stdout pipe: %v", err)
+	}
+	child.Stderr = os.Stderr
+	if err := child.Start(); err != nil {
+		t.Fatalf("starting dsh-acp: %v", err)
+	}
+	t.Cleanup(func() {
+		_ = child.Process.Kill()
+		_, _ = child.Process.Wait()
+	})
+
+	client := &recordingClient{}
+	conn := acp.NewClientSideConnection(client, stdin, stdout)
+	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
+	defer cancel()
+
+	if _, err := conn.Initialize(ctx, acp.InitializeRequest{ProtocolVersion: acp.ProtocolVersionNumber}); err != nil {
+		t.Fatalf("initialize: %v", err)
+	}
+	session, err := conn.NewSession(ctx, acp.NewSessionRequest{
+		Cwd:        workspace,
+		McpServers: []acp.McpServer{},
+	})
+	if err != nil {
+		t.Fatalf("new session: %v", err)
+	}
+	response, err := conn.Prompt(ctx, acp.PromptRequest{
+		SessionId: session.SessionId,
+		Prompt:    []acp.ContentBlock{acp.TextBlock("只回答两个字：收到。不要读取文件，不要执行命令。")},
+	})
+	if err != nil {
+		t.Fatalf("prompt failed, the adapter did not route around the dead provider: %v", err)
+	}
+	if response.StopReason != acp.StopReasonEndTurn {
+		t.Fatalf("stop reason = %q, want end_turn", response.StopReason)
+	}
+	if text := client.message(); !strings.Contains(text, "收到") {
+		t.Fatalf("streamed message = %q, want it to contain 收到", text)
+	}
+}
+
 // recordingClient captures streamed agent messages for assertions.
 type recordingClient struct {
 	builder strings.Builder

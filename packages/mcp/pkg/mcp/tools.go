@@ -45,7 +45,8 @@ const GenerationMCPInstructions = `MediaGo Drama Generation MCP 使用说明：
 - 本 MCP 只提供 generate_media 和 generate_media_batch；模型、参数、参考素材、技能包与优化设置由统一生成设置表单加载并确认。
 - 图片或视频的一次确认只授权一次完整请求；相同工具调用的技术重试由服务端幂等处理，不得把 selectionId 用于另一请求。
 - generate_media 用于提交单项生成请求；kind 默认 image，prompt 必填。Agent 发起图片或视频生成时必须传已提交 generation_plan 的 confirmationSelectionId，并原样使用表单确认的 routeId、params、referenceAssetIds、promptSupplements 和 promptOptimization；不得再传 familyId/versionId/provider/modelId/model 覆盖模型。服务端会核验当前 project/session/run、完整 intent 与全部确认设置。
-- generate_media_batch 用于一次提交多个独立媒体生成请求；返回 batch id 和每项 taskId，单项失败不会取消其他项。Agent 的图片/视频批次必须传一个批次级 confirmationSelectionId；一次确认授权一个完整有序批次，子项不得各自提供确认 ID。服务端会整体核验 intent 以及 routeId、params、referenceAssetIds、promptSupplements 和 promptOptimization。返回的 status=submitted 只代表已接单排队、不是已出图；回复用户必须说「已接单，N 张生成中，完成后通知你」，禁止说已生成、已完成、已成功。图片或视频批次返回各子项 taskId 后必须结束当前回合，不得继续查询或轮询等待图片或视频完成。
+- generate_media_batch 用于一次提交多个独立媒体生成请求；返回 batch id 和排队中的子项，子项 taskId 由服务端后台逐项优化并提交后才产生，因此不在受理响应里。单项失败不会取消其他项。Agent 的图片/视频批次必须传一个批次级 confirmationSelectionId；一次确认授权一个完整有序批次，子项不得各自提供确认 ID。服务端会整体核验 intent 以及 routeId、params、referenceAssetIds、promptSupplements 和 promptOptimization。返回的 status=queued 只代表已受理排队，既不代表已提交到模型、更不代表已出图；回复用户必须说「已受理，N 项排队生成中，完成后通知你」，禁止说已提交、已生成、已完成、已成功。图片或视频批次拿到 batch id 后必须结束当前回合，不得继续查询或轮询等待 taskId 或图片完成。
+- 结束当前回合前必须先给用户一句自然语言回执：说明已接单的总数、正在后台生成、完成一张通知一张、全部完成会再汇总，并告诉用户可以继续做别的事；不得只调用工具不说话就结束。每张图片或视频完成都会单独发完成通知，用户可以在通知或生成工作台查看结果。
 - generate_media 返回的 id 即生成任务的 taskId；status 为 submitting/submitted 时任务在后台运行。图片或视频生成提交成功并取得 taskId 后，必须结束当前回合，不得等待最终结果、展示结果选片或回写文档。后台服务会继续执行任务、同步状态、落库并发送完成通知，后续查询、重试和选片由通知与生成工作台承接。
 - referenceUrls/referenceAssetIds/referenceBindings 可用于传入参考图、参考素材或文档绑定。
 - documentContext（documentId + sectionId）把任务归入项目资源的生成历史与选中资产库；资源归属由服务端按目标文档类型自动判定。
@@ -91,8 +92,8 @@ var GenerationTools = struct {
 	Generate      ToolDefinition
 	GenerateBatch ToolDefinition
 }{
-	Generate:      ToolDefinition{Name: "generate_media", Title: "提交媒体生成", Description: "提交单项图片、视频、音频或文本生成请求；prompt 必填，kind 默认 image。Agent 发起图片或视频生成时必须传已提交 generation_plan 的 confirmationSelectionId，并原样使用 generation_settings 确认的 routeId、params、referenceAssetIds、promptSupplements、promptOptimization；**提示词不必逐字复述**，服务端以确认时落库的提示词为准，请直接复用你提交确认的那段原文。一次确认只授权一次完整请求，服务端核验同 project/session/run 和 routeId、params、referenceAssetIds、promptSupplements、promptOptimization 快照。返回的 status=submitted 只代表已接单排队、不是已出图；回复用户必须说「已接单，N 张生成中，完成后通知你」，禁止说已生成、已完成、已成功。图片或视频请求返回 taskId 后必须结束当前回合，后续状态与操作由通知和生成工作台承接。"},
-	GenerateBatch: ToolDefinition{Name: "generate_media_batch", Title: "批量提交媒体生成", Description: "一次提交最多 50 个独立媒体生成请求；Agent 图片/视频批次必须传一个批次级 confirmationSelectionId，一次确认授权一个完整有序批次，**确认了 N 项就必须一次提交 N 项，不许先试 1 项**，子项不得各自提供确认 ID。**每项提示词不必逐字复述**，服务端以确认时落库的 ordered intent 为准；但子项 id 与顺序必须与确认一致，routeId、params、referenceAssetIds、promptSupplements、promptOptimization 必须与确认快照一致，被改动会被拒绝。返回批次 ID、每项 taskId 或独立错误。返回的 status=submitted 只代表已接单排队、不是已出图；回复用户必须说「已接单，N 张生成中，完成后通知你」，禁止说已生成、已完成、已成功。图片或视频批次返回各子项 taskId 后必须结束当前回合，不得继续查询或轮询等待图片或视频完成。"},
+	Generate:      ToolDefinition{Name: "generate_media", Title: "提交媒体生成", Description: "提交单项图片、视频、音频或文本生成请求；prompt 必填，kind 默认 image。Agent 发起图片或视频生成时必须传已提交 generation_plan 的 confirmationSelectionId，并原样使用 generation_settings 确认的 routeId、params、referenceAssetIds、promptSupplements、promptOptimization；**提示词不必逐字复述**，服务端以确认时落库的提示词为准，请直接复用你提交确认的那段原文。一次确认只授权一次完整请求，服务端核验同 project/session/run 和 routeId、params、referenceAssetIds、promptSupplements、promptOptimization 快照。返回的 status=submitted 只代表已接单排队、不是已出图；回复用户必须说「已接单，N 张生成中，完成后通知你」，禁止说已生成、已完成、已成功。图片或视频请求返回 taskId 后必须结束当前回合，后续状态与操作由通知和生成工作台承接。结束回合前必须先用一句自然语言回执用户（已接单、N 张、完成后逐张通知、可继续其他工作），不得只调用工具不说话。"},
+	GenerateBatch: ToolDefinition{Name: "generate_media_batch", Title: "批量提交媒体生成", Description: "一次提交最多 50 个独立媒体生成请求；Agent 图片/视频批次必须传一个批次级 confirmationSelectionId，一次确认授权一个完整有序批次，**确认了 N 项就必须一次提交 N 项，不许先试 1 项**，子项不得各自提供确认 ID。**每项提示词不必逐字复述**，服务端以确认时落库的 ordered intent 为准；但子项 id 与顺序必须与确认一致，routeId、params、referenceAssetIds、promptSupplements、promptOptimization 必须与确认快照一致，被改动会被拒绝。返回批次 ID 与排队中的子项；子项 taskId 由服务端后台逐项优化并提交后产生，不在受理响应里，立即给出的被拒子项会带独立错误。返回的 status=queued 只代表已受理排队，既不代表已提交到模型、更不代表已出图；回复用户必须说「已受理，N 项排队生成中，完成后通知你」，禁止说已提交、已生成、已完成、已成功。图片或视频批次拿到 batch id 后必须结束当前回合，不得继续查询或轮询等待 taskId 或图片完成。结束回合前必须先用一句自然语言回执用户（已受理、共 N 项、完成后逐张通知、可继续其他工作），不得只调用工具不说话。"},
 }
 
 // AgentDocumentTools is the public run-scoped MCP surface exposed to agents.
@@ -117,7 +118,7 @@ var AgentDocumentTools = struct {
 	CheckDocument: ToolDefinition{
 		Name:        "check_document",
 		Title:       "校验文档结构",
-		Description: "按项目结构规则校验文档，返回逐条问题（error/warning）。写分镜后必须调用：一镜一个 H2、禁 H3、禁表格、六字段齐全、每镜带 @引用、单镜时长不超 25/30 秒。传 documentId 校验已存文档，或传 content 校验尚未写入的正文。",
+		Description: "按文档结构规则校验并返回逐条问题（error/warning）。分镜检查 H2、六字段、时长与结构；无 @ 时提示核对是否需要参考，不能仅凭提及强制引用。传 documentId 校验已存文档，或传 content 校验尚未写入的正文。",
 		ReadOnly:    true,
 	},
 	LoadSkill: ToolDefinition{

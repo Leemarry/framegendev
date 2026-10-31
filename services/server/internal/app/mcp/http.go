@@ -31,7 +31,7 @@ func DocumentMCPConfigFromHTTPRequest(request *http.Request, source RuntimeConfi
 		DefaultBridgeToken: source.AgentBridgeToken(),
 	})
 	config := DocumentConfigFromProtocol(base)
-	config.RolePersona = serviceagent.DefaultAgentPersona
+	config.RolePersona = serviceagent.DefaultAgentPersona()
 	config.AgentTag = firstNonEmpty(base.AgentTag, serviceagent.DefaultAgentName)
 	config.Events = source.NewAgentEventBus(appevents.Context{
 		SessionID: config.SessionID,

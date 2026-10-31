@@ -2,18 +2,15 @@ package app
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"fmt"
+	"github.com/mediago-dev/mediago-drama/services/server/internal/platform/codexapp"
+	servicecodex "github.com/mediago-dev/mediago-drama/services/server/internal/service/codex"
 	"log/slog"
 	"net"
 	"net/url"
-	"os"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
-	"unicode/utf16"
 
 	corepricing "github.com/mediago-dev/mediago-drama/packages/core/pkg/pricing"
 	draftlib "github.com/mediago-dev/mediago-drama/packages/jianyingdraft/pkg/jianyingdraft"
@@ -30,6 +27,8 @@ import (
 	servicebrowser "github.com/mediago-dev/mediago-drama/services/server/internal/service/browserdata"
 	servicecapability "github.com/mediago-dev/mediago-drama/services/server/internal/service/capability"
 	servicecodexskill "github.com/mediago-dev/mediago-drama/services/server/internal/service/codexskill"
+	servicedshacp "github.com/mediago-dev/mediago-drama/services/server/internal/service/dshacp"
+	serviceepisodeexport "github.com/mediago-dev/mediago-drama/services/server/internal/service/episodeexport"
 	servicegeneration "github.com/mediago-dev/mediago-drama/services/server/internal/service/generation"
 	servicejianyingdraft "github.com/mediago-dev/mediago-drama/services/server/internal/service/jianyingdraft"
 	servicemedia "github.com/mediago-dev/mediago-drama/services/server/internal/service/media"
@@ -154,15 +153,28 @@ func newAPIHandler(config Config) *apiHandler {
 	settings.SetJimengCLIPaths(config.JimengBinPath, config.JimengBinDir)
 	settings.SetLibTVCLIPaths(config.LibTVBinPath, config.LibTVBinDir)
 	settings.SetPippitCLIPaths(config.PippitBinPath, config.PippitBinDir)
-	codexPath := ""
-	if resolvedCodexPath, err := backendService.CodexExecutable(); err == nil {
-		codexPath = resolvedCodexPath
-		settings.SetCodexCLIPath(codexPath)
-		settings.SetCodexAccountHome(filepath.Join(workspaceState.Dir(), ".mediago-drama", "runtime", "agents", "codex", "official"))
-	}
 	settings.SetModelPlatforms(config.ModelPlatforms)
 	settings.SetGenerationCLIs(config.GenerationCLIs)
 	settings.SetMediagoBaseURL(config.MediagoBaseURL)
+	// 供应商以 DSH 应用为唯一来源：启动时对齐一次，之后每次读取供应商列表都会
+	// 按 profile/凭据文件的指纹判断要不要再对齐，所以用户改完 DSH 不用回设置页。
+	// 失败只记日志，不挡启动。
+	if home := strings.TrimSpace(config.DSHHome); home != "" {
+		settings.SetDSHHomeDir(home)
+	}
+	if config.DSHProviderSync {
+		settings.EnableDSHProviderSync()
+		if result, err := settings.SyncDSHProviders(context.Background()); err != nil {
+			slog.Warn("syncing providers from the DSH app failed", "error", err)
+		} else if len(result.Added) > 0 || len(result.Updated) > 0 || len(result.Removed) > 0 {
+			slog.Info(
+				"synced providers from the DSH app",
+				"added", result.Added,
+				"updated", result.Updated,
+				"removed", result.Removed,
+			)
+		}
+	}
 	codexSkills := servicecodexskill.NewService(
 		workspaceState.Dir(),
 		func(ctx context.Context) (servicecodexskill.RuntimeHomeDescriptor, error) {
@@ -180,6 +192,15 @@ func newAPIHandler(config Config) *apiHandler {
 	if agentBridgeURL == "" {
 		agentBridgeURL = defaultAgentBridgeURL(config.Host, config.Port)
 	}
+	settings.ConfigureNativeCodex(workspaceState.Dir(), codexRelayBridgeBaseURL(agentBridgeURL)+"/api/v1/codex-relay")
+	backendService.SetCodexHealthCheck(func(ctx context.Context) serviceagent.AgentBackendHealth {
+		status := settings.InspectCodexRuntime(ctx)
+		checks := []serviceagent.AgentBackendCheck{{Name: status.Stage, Status: status.State, Detail: status.Detail}}
+		if status.Executable != "" {
+			checks = append(checks, serviceagent.AgentBackendCheck{Name: "程序", Status: "ok", Detail: status.Executable + " · " + status.Version}, serviceagent.AgentBackendCheck{Name: "配置目录", Status: "ok", Detail: status.Home})
+		}
+		return serviceagent.AgentBackendHealth{ID: "codex", State: status.State, Summary: status.Detail, Checks: checks}
+	})
 	if configurableRunner, ok := runner.(interface {
 		SetProcessConfigProvider(serviceacp.ProcessConfigProvider)
 	}); ok {
@@ -192,42 +213,6 @@ func newAPIHandler(config Config) *apiHandler {
 					Env:                        dshProcessEnv(config),
 					NativeInstructionsInjected: false,
 				}, nil
-			}
-			if request.AgentID == "codex" {
-				codexConfig, err := settings.PrepareCodexRelayRuntimeConfig(
-					ctx,
-					request.WorkspaceDir,
-					codexRelayBridgeBaseURL(agentBridgeURL)+"/api/v1/codex-relay",
-				)
-				if err != nil {
-					return serviceacp.ProcessConfig{}, err
-				}
-				env := mergeACPProcessEnv(codexConfig.Env, backendService.ActiveEnv())
-				if nativeInstructions {
-					env, err = withCodexDeveloperInstructions(env, request.FixedInstructions)
-					if err != nil {
-						return serviceacp.ProcessConfig{}, err
-					}
-				}
-				processConfig := serviceacp.ProcessConfig{
-					ConfigDir:                  codexConfig.ConfigDir,
-					Env:                        env,
-					NativeInstructionsInjected: nativeInstructions,
-				}
-				if codexConfig.Configured {
-					processConfig.RestrictModelValues = true
-					processConfig.AllowedModelValues = []string{codexConfig.Model}
-					processConfig.DiscoveredModelValues = []string{codexConfig.Model}
-				}
-				if codexConfig.Configured && strings.TrimSpace(request.PreferredModel) == "" {
-					check, checkErr := settings.CheckCodexRelay(ctx, servicesettings.CodexRelayCheckRequest{})
-					if checkErr == nil && len(check.Models) > 0 {
-						processConfig.RestrictModelValues = true
-						processConfig.AllowedModelValues = append(processConfig.AllowedModelValues, check.Models...)
-						processConfig.DiscoveredModelValues = append(processConfig.DiscoveredModelValues, check.Models...)
-					}
-				}
-				return processConfig, nil
 			}
 			if request.AgentID != "opencode" {
 				return serviceacp.ProcessConfig{}, nil
@@ -285,6 +270,8 @@ func newAPIHandler(config Config) *apiHandler {
 	browserData := servicebrowser.NewService(settingsRepos.AppSettings)
 	browserData.SetAssetImporter(browserAssetImporter{media: mediaAssets})
 	previewStreamer := servicemedia.NewFFmpegPreviewStreamer(config.FFmpegPath, config.FFmpegBinDir)
+	episodeRenderer := servicemedia.NewEpisodeTimelineRenderer(config.FFmpegPath, config.FFmpegBinDir)
+	episodeExport := serviceepisodeexport.NewService(mediaAssets, episodeRenderer)
 	jianyingDraft := servicejianyingdraft.NewService(
 		workspaceState,
 		mediaAssets,
@@ -292,16 +279,34 @@ func newAPIHandler(config Config) *apiHandler {
 		draftlib.FFProbeReader{BinDir: config.FFmpegBinDir},
 	)
 	generationService := servicegeneration.NewGenerationService(settings, generationTasks, mediaAssets, generationPreferences)
+	generationService.SetGenerationBatches(workspaceRepos.GenerationBatches)
+	generationService.SetPromptOptimizations(workspaceRepos.PromptOptimizations)
 	generationPresetService := servicegeneration.NewGenerationPresetServiceFromRepository(settingsRepos.GenerationPresets, settingsReposErr)
-	if codexPath != "" {
-		generationService.SetCodexTextBackend(
-			servicetextcompletion.NewCodexBackend(codexPath, workspaceState.Dir()),
-			func(ctx context.Context, _ servicetextcompletion.Request) bool {
-				status, err := settings.GetCodexAccount(ctx)
-				return err == nil && status.Status == "loggedIn"
-			},
-		)
-	}
+	generationService.SetCodexTextBackend(
+		servicetextcompletion.NewResolvedCodexBackend(workspaceState.Dir(), func(ctx context.Context) (codexapp.Client, error) {
+			runtime, err := settings.ResolveCodexRuntime(ctx)
+			if err != nil {
+				return nil, err
+			}
+			return codexapp.StartWithOptions(ctx, runtime.Launch)
+		}),
+		func(ctx context.Context, _ servicetextcompletion.Request) bool {
+			return settings.InspectCodexRuntime(ctx).State == "ok"
+		},
+	)
+	// DSH is the "own agent" text executor: it is only chosen when neither a
+	// configured text route nor Codex can serve the turn, and its availability
+	// is a launcher check rather than a process spawn, so asking costs nothing.
+	generationService.SetDSHTextBackend(
+		servicetextcompletion.NewDSHBackend(
+			&servicedshacp.CLIRunner{Command: config.DSHCommand, Profile: config.DSHProfile, Home: config.DSHHome},
+			workspaceState.Dir(),
+		),
+		func(context.Context, servicetextcompletion.Request) bool {
+			_, err := servicedshacp.Launcher(config.DSHCommand)
+			return err == nil
+		},
+	)
 	generationService.SetJimengCLIPaths(config.JimengBinPath, config.JimengBinDir)
 	generationService.SetLibTVCLIConfig(config.LibTVBinPath, config.LibTVBinDir, config.LibTVProjectID)
 	generationService.SetPippitCLIPaths(config.PippitBinPath, config.PippitBinDir)
@@ -310,7 +315,7 @@ func newAPIHandler(config Config) *apiHandler {
 	generationService.SetDocumentResolver(workspaceState.StateService().Documents)
 	mediaAssets.SetDocumentAssetReferenceSource(workspaceState.StateService().Documents)
 	workspaceState.StateService().Documents.SetGeneratedAssetCounter(generationTasks)
-	promptTemplates := serviceprompttemplates.NewServiceFromRepository(settingsRepos.Instructions, settingsReposErr)
+	promptTemplates := serviceprompttemplates.NewServiceFromRepository(settingsRepos.Instructions, settingsRepos.InstructionVersions, settingsReposErr)
 	serviceprompt.SetPromptTemplateStore(promptTemplates)
 	promptPack := servicepromptpack.NewServiceFromRepositoryWithPackFilesDir(
 		settingsRepos.Packs,
@@ -389,6 +394,9 @@ func newAPIHandler(config Config) *apiHandler {
 		documentSelections.SetRunDecisionGuard(agentSessions)
 	}
 
+	if config.agentRunner == nil {
+		runner = &servicecodex.Router{Native: servicecodex.NewRunner(settings.ResolveCodexRuntime, buildPrompt, buildSessionRecap), Legacy: runner, Active: backendService.ActiveBackendID}
+	}
 	handler := &apiHandler{
 		initErr: errors.Join(
 			workspaceState.InitErr(),
@@ -419,6 +427,7 @@ func newAPIHandler(config Config) *apiHandler {
 		workflowExecution: workflowExecutionService,
 		workflowRuns:      workflowRunService,
 		jianyingDraft:     jianyingDraft,
+		episodeExport:     episodeExport,
 		mediaAssets:       mediaAssets,
 		upscale:           upscaleService,
 		previewStreamer:   previewStreamer,
@@ -523,20 +532,6 @@ func newAPIHandler(config Config) *apiHandler {
 	return handler
 }
 
-func mergeACPProcessEnv(base map[string]string, overrides map[string]string) map[string]string {
-	merged := make(map[string]string, len(base)+len(overrides))
-	for key, value := range base {
-		merged[key] = value
-	}
-	for key, value := range overrides {
-		merged[key] = value
-	}
-	if strings.TrimSpace(merged["CODEX_API_KEY"]) != "" || strings.TrimSpace(merged["OPENAI_API_KEY"]) != "" {
-		merged["DEFAULT_AUTH_REQUEST"] = `{"methodId":"api-key"}`
-	}
-	return merged
-}
-
 func useNativeACPInstructions(delivery string) bool {
 	return !strings.EqualFold(strings.TrimSpace(delivery), "inline")
 }
@@ -556,76 +551,6 @@ func dshProcessEnv(config Config) map[string]string {
 		env["MEDIAGO_DSH_HOME"] = value
 	}
 	return env
-}
-
-func withCodexDeveloperInstructions(env map[string]string, instructions string) (map[string]string, error) {
-	return withCodexDeveloperInstructionsForGOOS(env, instructions, runtime.GOOS)
-}
-
-const windowsEnvironmentVariableMaxUTF16CodeUnits = 32767
-
-func withCodexDeveloperInstructionsForGOOS(env map[string]string, instructions string, targetGOOS string) (map[string]string, error) {
-	result := make(map[string]string, len(env)+1)
-	for key, value := range env {
-		result[key] = value
-	}
-	rawConfig, exists := result["CODEX_CONFIG"]
-	if !exists && strings.TrimSpace(result["CODEX_HOME"]) == "" {
-		rawConfig = os.Getenv("CODEX_CONFIG")
-	}
-	mergedConfig, err := mergeCodexConfigWithDeveloperInstructions(rawConfig, instructions)
-	if err != nil {
-		return nil, err
-	}
-	if err := validateCodexConfigEnvironmentSize(mergedConfig, targetGOOS); err != nil {
-		return nil, err
-	}
-	result["CODEX_CONFIG"] = mergedConfig
-	return result, nil
-}
-
-func validateCodexConfigEnvironmentSize(config string, targetGOOS string) error {
-	if targetGOOS != "windows" {
-		return nil
-	}
-	jsonCodeUnits := utf16CodeUnitCount(config)
-	// A Windows environment entry contains NAME=VALUE followed by a terminating NUL.
-	entryCodeUnits := utf16CodeUnitCount("CODEX_CONFIG="+config) + 1
-	if entryCodeUnits <= windowsEnvironmentVariableMaxUTF16CodeUnits {
-		return nil
-	}
-	return fmt.Errorf(
-		"injecting native Codex developer instructions: CODEX_CONFIG JSON requires %d UTF-16 code units (%d including environment entry overhead) on Windows, exceeding the %d-unit limit; shorten the fixed Agent instructions or set prompt.instruction_delivery to inline",
-		jsonCodeUnits,
-		entryCodeUnits,
-		windowsEnvironmentVariableMaxUTF16CodeUnits,
-	)
-}
-
-func utf16CodeUnitCount(value string) int {
-	return len(utf16.Encode([]rune(value)))
-}
-
-func mergeCodexConfigWithDeveloperInstructions(rawConfig string, instructions string) (string, error) {
-	config := map[string]json.RawMessage{}
-	if strings.TrimSpace(rawConfig) != "" {
-		if err := json.Unmarshal([]byte(rawConfig), &config); err != nil {
-			return "", fmt.Errorf("parsing CODEX_CONFIG as a JSON object: %w", err)
-		}
-		if config == nil {
-			return "", fmt.Errorf("parsing CODEX_CONFIG as a JSON object: value must not be null")
-		}
-	}
-	rawInstructions, err := json.Marshal(instructions)
-	if err != nil {
-		return "", fmt.Errorf("encoding Codex developer instructions: %w", err)
-	}
-	config["developer_instructions"] = rawInstructions
-	encoded, err := json.Marshal(config)
-	if err != nil {
-		return "", fmt.Errorf("encoding CODEX_CONFIG: %w", err)
-	}
-	return string(encoded), nil
 }
 
 func defaultAgentBridgeURL(host string, port int) string {

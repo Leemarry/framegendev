@@ -8,6 +8,7 @@ import (
 	"time"
 
 	acp "github.com/coder/acp-go-sdk"
+	"github.com/mediago-dev/mediago-drama/services/server/internal/service/prompttemplates"
 )
 
 // Run executes one ACP agent prompt.
@@ -583,13 +584,21 @@ func shouldRetryEmptyACPPrompt(response acp.PromptResponse, rawFinalMessage stri
 		response.Usage.TotalTokens == 0
 }
 
+// agentFinalMessageTemplateID is the editable template that owns the收尾 prompt
+// sent when a run ended without a displayable final message.
+const agentFinalMessageTemplateID = "AGENT_FINAL_MESSAGE"
+
+const agentFinalMessageFallback = "上一轮已经结束，但没有通过 ACP agent_message_chunk 发送最终回复。\n" +
+	"请现在只输出面向用户的最终回复：不要调用工具，不要继续探索，不要返回 JSON。\n" +
+	"如果已经完成修改，请简要说明完成内容；如果没有修改任何内容，请直接回答用户最后的问题。\n" +
+	"使用用户最后一条消息的语言。"
+
 func buildACPFinalMessagePrompt() string {
-	return strings.Join([]string{
-		"上一轮已经结束，但没有通过 ACP agent_message_chunk 发送最终回复。",
-		"请现在只输出面向用户的最终回复：不要调用工具，不要继续探索，不要返回 JSON。",
-		"如果已经完成修改，请简要说明完成内容；如果没有修改任何内容，请直接回答用户最后的问题。",
-		"使用用户最后一条消息的语言。",
-	}, "\n")
+	return prompttemplates.ResolveContent(
+		context.Background(),
+		agentFinalMessageTemplateID,
+		agentFinalMessageFallback,
+	)
 }
 
 func shouldRequestACPFinalMessage(response acp.PromptResponse, rawFinalMessage string, runtimeErrorMessage string, promptHadActivity bool) bool {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -402,13 +403,17 @@ func TestComfyUIGetStates(t *testing.T) {
 	}
 
 	history = `{"task-1":{"status":{"completed":false,"status_str":"error","messages":[["execution_error",{"exception_message":"out of memory"}]]},"outputs":{}}}`
-	if _, err := provider.Get(context.Background(), "custom-local-abcd:task-1"); err == nil || !strings.Contains(err.Error(), "out of memory") {
-		t.Fatalf("error history = %v", err)
+	if failed, err := provider.Get(context.Background(), "custom-local-abcd:task-1"); err != nil || failed.Status != "failed" || !strings.Contains(fmt.Sprint(failed.Metadata["error"]), "out of memory") {
+		t.Fatalf("error history = %#v, %v", failed, err)
+	}
+	history = `{"task-1":{"status":{"completed":false,"status_str":"error","messages":[["execution_interrupted",{"node_id":"11"}]]},"outputs":{}}}`
+	if failed, err := provider.Get(context.Background(), "custom-local-abcd:task-1"); err != nil || failed.Status != "failed" || !strings.Contains(fmt.Sprint(failed.Metadata["error"]), "execution_interrupted") {
+		t.Fatalf("interrupted history = %#v, %v", failed, err)
 	}
 
 	history = `{"task-1":{"status":{"completed":true,"status_str":"success"},"outputs":{}}}`
-	if _, err := provider.Get(context.Background(), "custom-local-abcd:task-1"); err == nil || !strings.Contains(err.Error(), "没有输出") {
-		t.Fatalf("empty output error = %v", err)
+	if failed, err := provider.Get(context.Background(), "custom-local-abcd:task-1"); err != nil || failed.Status != "failed" || !strings.Contains(fmt.Sprint(failed.Metadata["error"]), "没有输出") {
+		t.Fatalf("empty output = %#v, %v", failed, err)
 	}
 
 	if _, err := provider.Get(context.Background(), "  "); err == nil {

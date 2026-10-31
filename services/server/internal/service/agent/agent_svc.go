@@ -375,6 +375,9 @@ type AgentMessageRequest struct {
 
 // AgentRunRequest is the normalized runtime request passed to an agent runner.
 type AgentRunRequest struct {
+	CodexThreadID         string
+	CodexFingerprint      string
+	BindCodexThread       func(string, string) error
 	SessionID             string
 	RunID                 string
 	ACPSessionID          string
@@ -404,6 +407,8 @@ type AgentRunRequest struct {
 
 // AgentRunResult is returned by an agent runner.
 type AgentRunResult struct {
+	CodexThreadID      string
+	CodexFingerprint   string
 	ACPSessionID       string
 	ACPInstructionHash string
 	Message            string

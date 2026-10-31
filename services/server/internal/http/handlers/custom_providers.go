@@ -221,3 +221,18 @@ func (handler Settings) HandleTestCustomProvider(c *gin.Context) {
 	}
 	response.OK(c, result)
 }
+
+// HandleSyncDSHProviders godoc
+// @Summary Import providers from the DSH desktop app without touching user rows
+// @Tags Settings
+// @Produce json
+// @Success 200 {object} SwaggerEnvelope
+// @Router /api/v1/settings/custom-providers/dsh-sync [post]
+func (handler Settings) HandleSyncDSHProviders(c *gin.Context) {
+	result, err := handler.service.SyncDSHProviders(c.Request.Context())
+	if err != nil {
+		customError(c, err)
+		return
+	}
+	response.OK(c, result)
+}

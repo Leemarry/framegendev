@@ -38,6 +38,7 @@ func (p *TextProvider) Stream(ctx context.Context, request multimodal.GenerateRe
 	queue := []multimodal.StreamEvent{}
 	done := false
 	terminal := false
+	var terminalError error
 	hasOutput := false
 	usage := multimodal.Usage{}
 	calls := map[int]multimodal.ToolCall{}
@@ -64,6 +65,16 @@ func (p *TextProvider) Stream(ctx context.Context, request multimodal.GenerateRe
 		queue = append(queue, multimodal.StreamEvent{Type: multimodal.StreamEventToolCall, ToolCall: &delta})
 	}
 	finish := func() error {
+		if terminalError != nil {
+			done = true
+			_ = resp.Body.Close()
+			snapshot := usage
+			queue = append(queue,
+				multimodal.StreamEvent{Type: multimodal.StreamEventStatus, Usage: &snapshot},
+				multimodal.StreamEvent{Type: multimodal.StreamEventError, Error: terminalError.Error()},
+			)
+			return nil
+		}
 		if !hasOutput {
 			return fmt.Errorf("供应商未返回内容")
 		}
@@ -108,6 +119,12 @@ func (p *TextProvider) Stream(ctx context.Context, request multimodal.GenerateRe
 				if scanner.Err() != nil {
 					return multimodal.StreamEvent{}, fmt.Errorf("供应商流读取失败")
 				}
+				if terminalError != nil {
+					if err := finish(); err != nil {
+						return multimodal.StreamEvent{}, err
+					}
+					continue
+				}
 				return multimodal.StreamEvent{}, fmt.Errorf("供应商流提前结束")
 			}
 			data := strings.Join(lines, "\n")
@@ -148,7 +165,7 @@ func (p *TextProvider) Stream(ctx context.Context, request multimodal.GenerateRe
 					}
 					if reason := str(choice["finish_reason"]); reason != "" {
 						if reason != "stop" && reason != "tool_calls" {
-							return multimodal.StreamEvent{}, fmt.Errorf("生成未完整结束: %s", reason)
+							terminalError = fmt.Errorf("生成未完整结束: %s", reason)
 						}
 						terminal = true
 					}

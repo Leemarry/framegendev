@@ -11,6 +11,7 @@ import (
 	coregeneration "github.com/mediago-dev/mediago-drama/packages/core/pkg/generation"
 	"github.com/mediago-dev/mediago-drama/packages/core/pkg/generation/runtime"
 	configassets "github.com/mediago-dev/mediago-drama/services/server/configs"
+	"github.com/mediago-dev/mediago-drama/services/server/internal/repository"
 	"github.com/mediago-dev/mediago-drama/services/server/internal/service/media"
 	"github.com/mediago-dev/mediago-drama/services/server/internal/service/settings"
 	"github.com/mediago-dev/mediago-drama/services/server/internal/service/textcompletion"
@@ -24,6 +25,10 @@ type GenerationService struct {
 	generationPreferences         *GenerationPreferenceService
 	generationNotifications       *GenerationNotificationService
 	generationTasks               *GenerationTaskService
+	generationBatches             *repository.GenerationBatchRepository
+	promptOptimizations           *repository.GenerationPromptOptimizationRepository
+	generationBatchRunnersMu      sync.Mutex
+	generationBatchRunners        map[string]struct{}
 	mediaAssets                   *media.MediaAssets
 	documents                     GenerationDocumentResolver
 	generationProviderFactory     func(coregeneration.ModelRoute) (coregeneration.Provider, error)
@@ -43,6 +48,24 @@ type GenerationService struct {
 	pippitBinPath                 string
 	pippitBinDir                  string
 	jimengSeedanceQueueMu         sync.Mutex
+}
+
+// SetGenerationBatches wires the durable batch repository used by async batches.
+func (workflow *GenerationService) SetGenerationBatches(batches *repository.GenerationBatchRepository) {
+	if workflow == nil {
+		return
+	}
+	workflow.generationBatches = batches
+}
+
+// SetPromptOptimizations wires the append-only store for storyboard prompt
+// optimization snapshots. Tests and non-workspace callers may leave it nil;
+// optimization still works, only the previous-shot context is unavailable.
+func (workflow *GenerationService) SetPromptOptimizations(optimizations *repository.GenerationPromptOptimizationRepository) {
+	if workflow == nil {
+		return
+	}
+	workflow.promptOptimizations = optimizations
 }
 
 // SetTextCompletionService configures executor-neutral internal text completion.
@@ -188,8 +211,10 @@ func (workflow *GenerationService) CreateGenerationMessage(ctx context.Context, 
 	}
 	payload.Prompt = ApplyGenerationPromptSupplements(payload.Prompt, payload.PromptSupplements)
 	payload.PromptSupplements = nil
-	payload.ReferenceURLs = uniqueCompactStrings(payload.ReferenceURLs)
-	payload.ReferenceAssetIDs = uniqueCompactStrings(payload.ReferenceAssetIDs)
+	if !sameLegacyFrameReference(payload) {
+		payload.ReferenceURLs = uniqueCompactStrings(payload.ReferenceURLs)
+		payload.ReferenceAssetIDs = uniqueCompactStrings(payload.ReferenceAssetIDs)
+	}
 	if payload.Kind == "" && payload.RouteID == "" && payload.ModelID == "" {
 		payload.Kind = string(coregeneration.KindImage)
 	}
@@ -214,6 +239,9 @@ func (workflow *GenerationService) CreateGenerationMessage(ctx context.Context, 
 	}
 	if payload.ModelID == "" {
 		payload.ModelID = route.LegacyModelID
+	}
+	if err := validateGenerationStoryboardTiming(payload, route); err != nil {
+		return generationMessageResponse{}, http.StatusBadRequest, err
 	}
 	if err := workflow.requireGenerationRouteConfigured(route); err != nil {
 		return generationMessageResponse{}, http.StatusServiceUnavailable, err

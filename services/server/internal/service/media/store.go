@@ -269,6 +269,11 @@ func pathWithinRoot(absolutePath string, root string) (bool, error) {
 	if err != nil {
 		return false, fmt.Errorf("resolving media asset root: %w", err)
 	}
+	// Different Windows volumes cannot contain one another. Treat that root as
+	// a non-match so project-specific roots on another drive can still be checked.
+	if !strings.EqualFold(filepath.VolumeName(absoluteRoot), filepath.VolumeName(absolutePath)) {
+		return false, nil
+	}
 	relative, err := filepath.Rel(absoluteRoot, absolutePath)
 	if err != nil {
 		return false, fmt.Errorf("checking media asset path containment: %w", err)

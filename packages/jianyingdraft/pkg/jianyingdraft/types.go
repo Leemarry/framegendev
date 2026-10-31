@@ -22,7 +22,18 @@ type Shot struct {
 	TargetDuration int64
 	Speed          float64
 	Volume         *float64
+	FadeIn         int64
+	FadeOut        int64
 	Transform      *Transform
+	Color          *ColorAdjust
+}
+
+// ColorAdjust stores Jianying's normalized color offsets: 0 is neutral and the range is -1..1.
+type ColorAdjust struct {
+	Brightness  float64
+	Contrast    float64
+	Saturation  float64
+	Temperature float64
 }
 
 // Transform stores normalized canvas position, scale, clockwise rotation and opacity.
@@ -72,11 +83,28 @@ type Audio struct {
 	Track string
 }
 
-// Caption describes plain timed subtitle text.
+// Caption describes one timed subtitle with optional styling.
 type Caption struct {
 	Text     string
 	Start    int64
 	Duration int64
+	Style    *CaptionStyle
+}
+
+// CaptionStyle stores optional Jianying subtitle styling.
+//
+// FontSize is the target pixel size at 1080p. Zero values keep the previous
+// plain white caption defaults. Color values are #RRGGBB; Position is
+// "top", "center" or "bottom". Font family is left to Jianying's default font
+// because preset ids are not portable font paths.
+type CaptionStyle struct {
+	FontSize          int
+	Color             string
+	Position          string
+	StrokeWidth       int
+	StrokeColor       string
+	BackgroundColor   string
+	BackgroundOpacity int
 }
 
 type normalizedAudio struct {
@@ -93,5 +121,8 @@ type normalizedShot struct {
 	targetDuration int64
 	speed          float64
 	volume         float64
+	fadeIn         int64
+	fadeOut        int64
 	transform      Transform
+	color          ColorAdjust
 }

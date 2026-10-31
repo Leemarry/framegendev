@@ -18,6 +18,8 @@ type SessionService struct {
 }
 
 type agentSession struct {
+	CodexThreadID      string
+	CodexFingerprint   string
 	projectID          string
 	title              string
 	ACPSessionID       string

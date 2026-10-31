@@ -41,7 +41,7 @@ func Diagnose(ctx context.Context, command, profile, home string) Report {
 
 	runner := &CLIRunner{Command: launcher, Profile: profile, Home: home}
 	dump, dumpErr := runner.DumpConfig(ctx)
-	configCheck := Check{Name: "配置", Status: CheckOK, Detail: "profile 已加载"}
+	configCheck := Check{Name: "配置", Status: CheckOK, Detail: configDetail(runner)}
 	if dumpErr != nil {
 		configCheck = Check{
 			Name:   "配置",
@@ -53,77 +53,168 @@ func Diagnose(ctx context.Context, command, profile, home string) Report {
 	report.Checks = append(report.Checks, configCheck)
 
 	if dumpErr == nil {
-		report.Checks = append(report.Checks, checkCredentials(home, ParseAPIKeyEnvNames(dump)))
-		report.Checks = append(report.Checks, checkModels(dump))
+		catalog := ParseCatalog(dump)
+		report.Checks = append(report.Checks, checkCredentials(home, catalog))
+		report.Checks = append(report.Checks, checkModels(home, catalog))
 	}
 
 	report.State, report.Summary = summarize(report.Checks)
 	return report
 }
 
-func checkLauncher(command string) (string, Check) {
+// Launcher resolves where the DSH CLI lives: the configured path when set,
+// otherwise a PATH lookup for the shipped launcher names. It reports an error
+// when nothing is runnable, so callers can answer "is DSH available?" without
+// spawning a process.
+func Launcher(command string) (string, error) {
 	command = strings.TrimSpace(command)
 	if command == "" {
 		for _, name := range []string{"dsh.cmd", "dsh.exe", "dsh"} {
 			if path, err := exec.LookPath(name); err == nil {
-				return path, Check{Name: "启动器", Status: CheckOK, Detail: path}
+				return path, nil
 			}
 		}
-		return "", Check{
-			Name:   "启动器",
-			Status: CheckError,
-			Detail: "PATH 里找不到 dsh",
-			Hint:   "在 server.yaml 的 dsh.path 填本机 dsh.cmd 路径。",
-		}
+		return "", fmt.Errorf("PATH 里找不到 dsh")
 	}
 	if info, err := os.Stat(command); err != nil || info.IsDir() {
-		return command, Check{
-			Name:   "启动器",
-			Status: CheckError,
-			Detail: fmt.Sprintf("路径不可用：%s", command),
-			Hint:   "检查 server.yaml 的 dsh.path。",
-		}
+		return command, fmt.Errorf("路径不可用：%s", command)
 	}
-	return command, Check{Name: "启动器", Status: CheckOK, Detail: command}
+	return command, nil
 }
 
-// checkCredentials reports where each required key comes from. The adapter
-// injects keys found in the DSH credential store, so a key there is a pass.
-func checkCredentials(home string, names []string) Check {
-	if len(names) == 0 {
+// TextRoute picks the provider route and model a text-only turn should run
+// with. It honours credential availability, so a profile whose default provider
+// has no key still runs on a route that can authenticate — running the profile
+// default blindly fails with MISSING_CREDENTIAL even when other routes are fine.
+func TextRoute(ctx context.Context, runner CommandRunner) (route, model string) {
+	_, selection := resolveCatalog(ctx, runner, credentialAvailable(runner))
+	return selection.Route, selection.Model
+}
+
+// configDetail says where the provider list came from: the DSH app's Models
+// page, or the profile's own copy. The settings page shows it so an edit that
+// never reached the project is visible instead of looking like a broken model.
+func configDetail(runner *CLIRunner) string {
+	overlay, err := runner.providerOverlay()
+	if err != nil || len(overlay.Routes) == 0 {
+		return "profile 已加载（使用 profile 自带供应商）"
+	}
+	return "profile 已加载（供应商跟随 DSH 应用：" + strings.Join(overlay.Routes, "、") + "）"
+}
+
+func checkLauncher(command string) (string, Check) {
+	path, err := Launcher(command)
+	if err != nil {
+		hint := "在 server.yaml 的 dsh.path 填本机 dsh.cmd 路径。"
+		if strings.TrimSpace(command) != "" {
+			hint = "检查 server.yaml 的 dsh.path。"
+		}
+		return path, Check{Name: "启动器", Status: CheckError, Detail: err.Error(), Hint: hint}
+	}
+	return path, Check{Name: "启动器", Status: CheckOK, Detail: path}
+}
+
+// checkCredentials reports which route the backend will actually run with.
+//
+// The check passes when *any* declared route can authenticate, not when every
+// one can: a profile routinely keeps a stale relay alongside a working one, and
+// DSH only needs the route the turn names. Reporting a hard failure for a route
+// the adapter already routes around would make the self-check disagree with
+// every real run.
+func checkCredentials(home string, catalog Catalog) Check {
+	available := credentialResolver(home)
+	if len(catalog.Providers) == 0 {
+		// A profile with no `providers:` map authenticates through DSH's own
+		// built-in routes, which this adapter does not manage. Claiming a
+		// credential problem here would be a guess, not a check.
 		return Check{Name: "凭据", Status: CheckOK, Detail: "该 profile 不需要额外密钥"}
 	}
-	store := readCredentialRefs(credentialHome(home))
-	details := make([]string, 0, len(names))
-	missing := make([]string, 0, len(names))
-	for _, name := range names {
-		switch {
-		case strings.TrimSpace(os.Getenv(name)) != "":
-			details = append(details, name+"：环境变量")
-		case strings.TrimSpace(store[name]) != "":
-			details = append(details, name+"：DSH 凭据库")
-		default:
-			details = append(details, name+"：缺失")
-			missing = append(missing, name)
+	selection, usable := SelectProvider(catalog, available)
+	if !usable {
+		missing := make([]string, 0, len(catalog.Providers))
+		for _, provider := range catalog.Providers {
+			if name := strings.TrimSpace(provider.APIKeyEnv); name != "" {
+				missing = append(missing, name)
+			}
 		}
-	}
-	detail := strings.Join(details, "；")
-	if len(missing) > 0 {
 		return Check{
 			Name:   "凭据",
 			Status: CheckError,
-			Detail: detail,
+			Detail: providerDigest(catalog, available),
 			Hint: fmt.Sprintf(
 				"在 DSH 应用的 Models 页面保存 %s，或设置同名环境变量后重启后端。",
 				strings.Join(missing, "、"),
 			),
 		}
 	}
+	detail := "使用 " + selection.Route
+	if source := routeSource(catalog, selection.Route, available); source != "" {
+		detail += "（" + source + "）"
+	}
+	if skipped := staleRoutes(catalog, selection.Route, available); len(skipped) > 0 {
+		detail += "；跳过 " + strings.Join(skipped, "、")
+	}
 	return Check{Name: "凭据", Status: CheckOK, Detail: detail}
 }
 
-func checkModels(dump string) Check {
-	models, defaults := ParseModels(dump)
+// providerDigest lists every route and whether its key resolves, so the user can
+// see which one to fix instead of a bare "credential missing".
+func providerDigest(catalog Catalog, available func(string) bool) string {
+	parts := make([]string, 0, len(catalog.Providers))
+	for _, provider := range catalog.Providers {
+		name := strings.TrimSpace(provider.APIKeyEnv)
+		switch {
+		case name == "":
+			parts = append(parts, provider.Route+"：无需密钥")
+		case available(name):
+			parts = append(parts, provider.Route+"：可用")
+		default:
+			parts = append(parts, provider.Route+"："+name+" 缺失")
+		}
+	}
+	return strings.Join(parts, "；")
+}
+
+// routeSource names where the selected route's key comes from.
+func routeSource(catalog Catalog, route string, available func(string) bool) string {
+	provider, ok := catalog.provider(route)
+	if !ok {
+		return ""
+	}
+	name := strings.TrimSpace(provider.APIKeyEnv)
+	switch {
+	case name == "":
+		return "无需密钥"
+	case strings.TrimSpace(os.Getenv(name)) != "":
+		return name + "：环境变量"
+	case available(name):
+		return name + "：DSH 凭据库"
+	}
+	return ""
+}
+
+// staleRoutes names the routes skipped because their key does not resolve.
+func staleRoutes(catalog Catalog, selected string, available func(string) bool) []string {
+	skipped := make([]string, 0, len(catalog.Providers))
+	for _, provider := range catalog.Providers {
+		name := strings.TrimSpace(provider.APIKeyEnv)
+		if provider.Route == selected || name == "" || available(name) {
+			continue
+		}
+		skipped = append(skipped, provider.Route)
+	}
+	return skipped
+}
+
+// checkModels reports the model the backend will actually ask for. It resolves
+// the route the same way a run does, so the picker never advertises the models
+// of a route the turn is routed away from.
+func checkModels(home string, catalog Catalog) Check {
+	selection, _ := SelectProvider(catalog, credentialResolver(home))
+	models := selection.Models
+	if len(models) == 0 {
+		models = catalog.Models
+	}
 	if len(models) == 0 {
 		return Check{
 			Name:   "模型",
@@ -131,15 +222,15 @@ func checkModels(dump string) Check {
 			Detail: "profile 未声明可选模型，将使用默认模型",
 		}
 	}
-	current := defaults.Model
+	current := selection.Model
 	if current == "" {
 		current = models[0].ID
 	}
-	return Check{
-		Name:   "模型",
-		Status: CheckOK,
-		Detail: fmt.Sprintf("当前 %s，共 %d 个可选", current, len(models)),
+	detail := fmt.Sprintf("当前 %s，共 %d 个可选", current, len(models))
+	if route := strings.TrimSpace(selection.Route); route != "" {
+		detail += "（provider " + route + "）"
 	}
+	return Check{Name: "模型", Status: CheckOK, Detail: detail}
 }
 
 func summarize(checks []Check) (string, string) {

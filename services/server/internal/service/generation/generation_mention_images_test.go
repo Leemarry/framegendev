@@ -28,6 +28,41 @@ func TestMentionSelectedImageBindsWithoutMarkdownImage(t *testing.T) {
 		t.Fatalf("refs=%v", payload.ReferenceAssetIDs)
 	}
 }
+
+func TestSceneBoardUsesSelectedBaseAndKeepsItsOwnPrompt(t *testing.T) {
+	db := filepath.Join(t.TempDir(), "settings.db")
+	project := "watch-shop"
+	seedGenerationTaskProject(t, db, project)
+	seedGenerationTaskAsset(t, db, "shop-base", "image", project)
+	tasks := newTestGenerationTaskService(t, db, nil)
+	if err := tasks.Upsert(GenerationTaskRecord{ID: "shop-task", ProjectID: project, DocumentID: "scenes", SectionID: "shop-base-section", CapabilityID: "scene", Kind: "image", Status: "completed", Assets: []GenerationAsset{{Kind: "image", AssetID: "shop-base", URL: "/api/v1/media-assets/shop-base/content", Selected: true}}}); err != nil {
+		t.Fatal(err)
+	}
+	workflow := &GenerationService{generationTasks: tasks}
+	workflow.SetDocumentResolver(fakeGenerationDocumentResolver{documents: map[string]mediamcp.WorkspaceDocument{"scenes": {
+		ID: "scenes", Category: "scene", Content: strings.Join([]string{
+			"<!-- section-id: shop-base-section -->", "## 修表店｜场景基准图", "后墙有抽屉柜，侧墙有货架，柜台朝向后墙。",
+			"<!-- section-id: shop-board-section -->", "## 修表店｜多角度探索板", "@[修表店｜场景基准图](mention://scenes/shop-base-section?kind=section&category=scene)",
+			"后墙有抽屉柜，侧墙有货架，柜台朝向后墙；各格记录机位和可见锚点。",
+		}, "\n"),
+	}}})
+	payload := generationMessageRequest{ProjectID: project, Kind: "image", DocumentContext: &GenerationDocumentContext{DocumentID: "scenes", SectionID: "shop-board-section"}}
+	if err := workflow.applyGenerationDocumentContext(&payload); err != nil {
+		t.Fatal(err)
+	}
+	if len(payload.ReferenceAssetIDs) != 1 || payload.ReferenceAssetIDs[0] != "shop-base" {
+		t.Fatalf("refs=%v, want selected base", payload.ReferenceAssetIDs)
+	}
+	combined := ApplyGenerationPromptSupplements(payload.Prompt, []GenerationPromptSupplementRequest{{ReferencePrompt: "按各格机位生成多角度探索板"}})
+	for _, want := range []string{"后墙有抽屉柜", "柜台朝向后墙", "按各格机位生成多角度探索板"} {
+		if !strings.Contains(combined, want) {
+			t.Fatalf("combined prompt missing %q: %s", want, combined)
+		}
+	}
+	if strings.Contains(combined, "不要拼贴") {
+		t.Fatalf("board prompt contains single-image prohibition: %s", combined)
+	}
+}
 func TestMentionUsesSectionReferenceGroupBeforeBodyImages(t *testing.T) {
 	db := filepath.Join(t.TempDir(), "settings.db")
 	project := "reference-project"

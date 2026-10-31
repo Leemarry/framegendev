@@ -19,6 +19,69 @@ func textRequest() multimodal.GenerateRequest {
 	return multimodal.GenerateRequest{Messages: []multimodal.Message{{Role: multimodal.RoleUser, Parts: []multimodal.Part{{Modality: multimodal.ModalityText, Text: "hello"}}}}}
 }
 
+func TestDecodeUsageReasoningTokens(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		value map[string]any
+		want  int
+	}{
+		{"chat", map[string]any{"completion_tokens_details": map[string]any{"reasoning_tokens": float64(3526)}}, 3526},
+		{"responses", map[string]any{"output_tokens_details": map[string]any{"reasoning_tokens": float64(12)}}, 12},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := decodeUsage(tc.value).ReasoningTokens; got != tc.want {
+				t.Fatalf("reasoning tokens = %d, want %d", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestStreamLengthKeepsUsageAndFails(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		for _, event := range []string{
+			`{"choices":[{"index":0,"delta":{"content":"partial"}}]}`,
+			`{"choices":[{"index":0,"delta":{},"finish_reason":"length"}]}`,
+			`{"choices":[],"usage":{"prompt_tokens":2000,"completion_tokens":4096,"completion_tokens_details":{"reasoning_tokens":3526}}}`,
+			`[DONE]`,
+		} {
+			_, _ = fmt.Fprintf(w, "data: %s\n\n", event)
+		}
+	}))
+	defer server.Close()
+	provider := &TextProvider{Definition: Definition{BaseURL: server.URL}, Model: Model{ID: "model", Protocol: Chat, Streaming: true}}
+	stream, err := provider.Stream(context.Background(), textRequest())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stream.Close()
+	var partial string
+	var usage multimodal.Usage
+	var failure string
+	for {
+		event, err := stream.Recv()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		partial += event.Delta
+		if event.Usage != nil {
+			usage = *event.Usage
+		}
+		if event.Type == multimodal.StreamEventError {
+			failure = event.Error
+		}
+		if event.Type == multimodal.StreamEventDone {
+			t.Fatal("truncated stream must not be marked complete")
+		}
+	}
+	if partial != "partial" || usage.OutputTokens != 4096 || usage.ReasoningTokens != 3526 || !strings.Contains(failure, "length") {
+		t.Fatalf("partial=%q usage=%+v failure=%q", partial, usage, failure)
+	}
+}
+
 func TestIncompleteTextResponsesFail(t *testing.T) {
 	for _, test := range []struct{ protocol, body string }{
 		{Chat, `{"choices":[{"finish_reason":"length","message":{"content":"partial"}}]}`},

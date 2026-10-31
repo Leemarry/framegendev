@@ -29,7 +29,10 @@ const (
 	generationTaskCompletedEventType = "generation.task.completed"
 	// generationTaskFailedEventType announces a task that ended in failure.
 	// 失败必须有独立事件：只播完成事件时，用户永远等不到「生成失败」的提醒。
-	generationTaskFailedEventType    = "generation.task.failed"
+	generationTaskFailedEventType = "generation.task.failed"
+	// generationBatchProgressEventType carries async batch phase changes so the
+	// resource panel can show 排队/优化中/提交中 without polling.
+	generationBatchProgressEventType = "generation.batch.progress"
 	generationNotificationBufferSize = 128
 	generationNotificationListLimit  = 100
 )
@@ -225,6 +228,36 @@ func generationEventTaskSummary(task GenerationTaskRecord) *GenerationNotificati
 		ErrorCode: task.ErrorCode,
 		Retryable: task.Retryable,
 	}
+}
+
+// AnnounceBatchProgress publishes one async batch phase change.
+//
+// 只带路由所需的标识和类型：客户端据此按 batchId 重新拉一次批次详情，
+// 不在事件里塞逐项状态，避免事件体随批次规模膨胀。
+func (service *GenerationNotificationService) AnnounceBatchProgress(batch domain.GenerationBatchModel) {
+	if service == nil || service.initErr != nil {
+		return
+	}
+	projectID := strings.TrimSpace(batch.ProjectID)
+	if projectID == "" {
+		return
+	}
+	batchID := strings.TrimSpace(batch.ID)
+	if batchID == "" {
+		return
+	}
+	service.broker.Publish(GenerationNotificationEvent{
+		ID:        "batch-progress-" + batchID + "-" + strings.TrimSpace(batch.Status),
+		Type:      generationBatchProgressEventType,
+		ProjectID: projectID,
+		Batch: &GenerationNotificationEventBatch{
+			ID:     batchID,
+			Kind:   strings.TrimSpace(batch.Kind),
+			Status: strings.TrimSpace(batch.Status),
+			Total:  batch.Total,
+		},
+		CreatedAt: timestamp.NowRFC3339Nano(),
+	})
 }
 
 // ListNotifications lists completed generation notifications.

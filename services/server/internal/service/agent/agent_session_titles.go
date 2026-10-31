@@ -1,10 +1,11 @@
 package agent
 
 import (
+	"context"
 	"strings"
 	"unicode"
 
-	"github.com/mediago-dev/mediago-drama/packages/instructions/pkg/official"
+	"github.com/mediago-dev/mediago-drama/services/server/internal/service/prompttemplates"
 )
 
 const (
@@ -12,10 +13,28 @@ const (
 	agentSessionTitleMaxRunes      = 18
 )
 
+// sessionTitleTemplateID is the editable template that owns the session title
+// instructions; the user task is appended after it.
+const sessionTitleTemplateID = "SESSION_TITLE"
+
+// sessionTitleFallback keeps title generation working before the template store
+// is wired.
+const sessionTitleFallback = `请根据下面的用户任务，生成一个中文历史会话标题。
+
+要求：
+- 6 到 12 个中文字符优先
+- 不要解释
+- 不要引号
+- 不要编号
+- 不要句号、冒号等标点
+- 只输出标题本身
+
+用户任务：`
+
 // AgentSessionTitlePrompt builds the text model prompt for session title generation.
 func AgentSessionTitlePrompt(userPrompt string) string {
 	prompt := truncateRunes(strings.TrimSpace(userPrompt), agentSessionTitleMaxInputRunes)
-	template := official.MustInstructionSection("AGENTS", "内部模板（代码读取）", "历史会话标题")
+	template := prompttemplates.ResolveContent(context.Background(), sessionTitleTemplateID, sessionTitleFallback)
 	if prompt == "" {
 		return strings.TrimSpace(template)
 	}

@@ -29,6 +29,50 @@ func TestCustomTypedReferencesResolveLocalAssetsAndKeepRoles(t *testing.T) {
 	}
 }
 
+func TestSameLegacyImageCanFillBothFrameSlots(t *testing.T) {
+	assets := newTestMediaAssets(t, filepath.Join(t.TempDir(), "settings.db"), t.TempDir())
+	asset := savePNGReferenceAsset(t, assets, 32, 32)
+	workflow := NewGenerationService(nil, nil, assets)
+	route := core.ModelRoute{ID: "custom-test", Kind: core.KindVideo, SupportsReferenceURLs: true}
+	for _, test := range []struct {
+		name string
+		urls []string
+		ids  []string
+	}{
+		{"same data URL", []string{"data:image/png;base64,YQ==", "data:image/png;base64,YQ=="}, nil},
+		{"same asset URL", []string{asset.URL, asset.URL}, nil},
+		{"same asset ID", nil, []string{asset.ID, asset.ID}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			request := generationMessageRequest{ReferenceURLs: test.urls, ReferenceAssetIDs: test.ids, Params: map[string]any{"videoMode": "startEndRequired"}}
+			if !sameLegacyFrameReference(request) {
+				t.Fatal("repeated positional frame not detected")
+			}
+			refs, err := workflow.resolveGenerationReferences(route, request)
+			if err != nil || len(refs) != 2 || refs[0] != refs[1] {
+				t.Fatalf("references = %v, err = %v", refs, err)
+			}
+		})
+	}
+	if sameLegacyFrameReference(generationMessageRequest{ReferenceURLs: []string{"x", "x"}}) {
+		t.Fatal("generic duplicate references must retain existing deduplication")
+	}
+}
+
+func TestSameLegacyFrameSlotsSurviveTaskReload(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.db")
+	tasks := newTestGenerationTaskService(t, path, nil)
+	const frame = "https://example.com/frame.png"
+	task := GenerationTaskRecord{ID: "same-frame-task", Kind: "video", Status: "submitted", ReferenceURLs: []string{frame, frame}, Params: map[string]any{"videoMode": "startEndRequired"}}
+	if err := tasks.Upsert(task); err != nil {
+		t.Fatal(err)
+	}
+	restored, found, err := newTestGenerationTaskService(t, path, nil).Get(task.ID)
+	if err != nil || !found || len(restored.ReferenceURLs) != 2 || restored.ReferenceURLs[0] != frame || restored.ReferenceURLs[1] != frame {
+		t.Fatalf("frame slots changed on reload: %+v, found=%v, err=%v", restored.ReferenceURLs, found, err)
+	}
+}
+
 func TestCustomTypedReferenceRequestAndTaskRoundTrip(t *testing.T) {
 	const fixture = `{"id":"typed-task","kind":"video","routeId":"custom-test","model":"test","prompt":"keep this prompt","status":"submitted","referenceUrls":["https://example.com/legacy.png"],"referenceMedia":[{"kind":"image","role":"firstFrame","referenceName":"吴桂兰","url":"https://example.com/first.png"},{"kind":"image","role":"lastFrame","url":"https://example.com/last.png"},{"kind":"audio","role":"reference","url":"https://example.com/audio.mp3"}],"params":{"aspectRatio":"16:9"}}`
 	var payload GenerationMessageRequest

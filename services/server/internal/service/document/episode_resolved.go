@@ -575,6 +575,9 @@ func mergeTimelineClipGeneratedMedia(clip model.TimelineClipRecord, previous mod
 	if previous.VideoURL != "" {
 		clip.VideoURL = previous.VideoURL
 	}
+	if previous.CaptionStyle != nil {
+		clip.CaptionStyle = previous.CaptionStyle
+	}
 	if previous.Status != "" && (hasGeneratedMedia || previous.Status != "draft") {
 		clip.Status = previous.Status
 	}

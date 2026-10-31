@@ -19,10 +19,13 @@ type Agent struct {
 	mu        sync.Mutex
 	sessions  map[acp.SessionId]*sessionState
 
-	catalogOnce  sync.Once
-	catalog      []Model
-	defaultModel string
-	provider     string
+	catalogOnce sync.Once
+	catalog     Catalog
+	selection   Selection
+	// available reports whether a route's credential resolves. It is shared
+	// with the self-check so the picker and the run cannot disagree about
+	// which relays are usable.
+	available ProviderAvailability
 }
 
 // sessionState holds the per-ACP-session bookkeeping.
@@ -35,7 +38,10 @@ type sessionState struct {
 	mu           sync.Mutex
 	dshSessionID string
 	model        string
-	cancel       context.CancelFunc
+	// effort is the reasoning level for this session, empty when the selected
+	// model declares none or the user has not picked one.
+	effort string
+	cancel context.CancelFunc
 }
 
 // NewAgent creates an ACP agent that delegates turns to the given runner.
@@ -102,6 +108,8 @@ func (agent *Agent) Prompt(ctx context.Context, params acp.PromptRequest) (acp.P
 		return acp.PromptResponse{}, fmt.Errorf("prompt contains no text content")
 	}
 
+	route, model := agent.routeFor(ctx, state.selectedModel())
+
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	state.setCancel(cancel)
@@ -111,8 +119,9 @@ func (agent *Agent) Prompt(ctx context.Context, params acp.PromptRequest) (acp.P
 		Cwd:           state.cwd,
 		Task:          task,
 		SessionID:     state.sessionID(),
-		Model:         state.selectedModel(),
-		ModelProvider: agent.modelProvider(ctx),
+		Model:         model,
+		ModelProvider: route,
+		Reasoning:     state.selectedEffort(),
 		MCPServers:    state.mcpServers,
 	}, func(event Event) error {
 		if event.Type == EventTypeSession && strings.TrimSpace(event.SessionID) != "" {
@@ -164,14 +173,17 @@ func (agent *Agent) SetSessionMode(context.Context, acp.SetSessionModeRequest) (
 	return acp.SetSessionModeResponse{}, nil
 }
 
-// SetSessionConfigOption applies a model choice for the session. DSH has no
-// per-run model flag, so the choice is stored here and turned into a --patch
-// overlay on the next turn.
+// SetSessionConfigOption applies a model or reasoning-level choice for the
+// session. DSH has no per-run flag for either, so the choices are stored here
+// and turned into a --patch overlay on the next turn.
 func (agent *Agent) SetSessionConfigOption(ctx context.Context, params acp.SetSessionConfigOptionRequest) (acp.SetSessionConfigOptionResponse, error) {
 	if params.ValueId == nil {
 		return acp.SetSessionConfigOptionResponse{}, nil
 	}
 	request := *params.ValueId
+	if string(request.ConfigId) == effortConfigID {
+		return agent.setSessionEffort(ctx, request)
+	}
 	if string(request.ConfigId) != modelConfigID {
 		return acp.SetSessionConfigOptionResponse{}, nil
 	}
@@ -179,16 +191,77 @@ func (agent *Agent) SetSessionConfigOption(ctx context.Context, params acp.SetSe
 	if !ok {
 		return acp.SetSessionConfigOptionResponse{}, fmt.Errorf("unknown session %s", request.SessionId)
 	}
-	model := strings.TrimSpace(string(request.Value))
-	if model == "" {
+	value := strings.TrimSpace(string(request.Value))
+	if value == "" {
 		return acp.SetSessionConfigOptionResponse{}, fmt.Errorf("model value is required")
 	}
-	models, _ := agent.catalogModels(ctx)
-	if len(models) > 0 && !containsModel(models, model) {
+	catalog := agent.loadCatalog(ctx)
+	if choice, model, ok := catalog.ChoiceForPickerValue(value, agent.available); ok {
+		if !choice.Available {
+			return acp.SetSessionConfigOptionResponse{}, fmt.Errorf(
+				"provider %q has no usable credential; missing %s", choice.Route, providerKeyName(catalog, choice.Route))
+		}
+		value = PickerValue(choice.Route, model)
+	} else if len(catalog.Providers) > 0 {
+		// The picker only ever emits values a route declares, so anything else
+		// is a client bug rather than a model DSH might accept.
+		return acp.SetSessionConfigOptionResponse{}, fmt.Errorf("unknown model %q", value)
+	}
+	// Reasoning levels are per-model, so a model switch invalidates the level
+	// the session was holding.
+	if value != state.selectedModel() {
+		state.setSelectedEffort("")
+	}
+	state.setSelectedModel(value)
+	return acp.SetSessionConfigOptionResponse{
+		ConfigOptions: agent.modelConfigOptionsWithEffort(ctx, value, state.selectedEffort()),
+	}, nil
+}
+
+// setSessionEffort applies a reasoning-level choice for the session.
+func (agent *Agent) setSessionEffort(ctx context.Context, request acp.SetSessionConfigOptionValueId) (acp.SetSessionConfigOptionResponse, error) {
+	state, ok := agent.session(request.SessionId)
+	if !ok {
+		return acp.SetSessionConfigOptionResponse{}, fmt.Errorf("unknown session %s", request.SessionId)
+	}
+	level := strings.TrimSpace(string(request.Value))
+	if level == "" {
+		return acp.SetSessionConfigOptionResponse{}, fmt.Errorf("reasoning level is required")
+	}
+	// Until the user picks a model explicitly the session runs the profile
+	// default, so the level applies to that model rather than erroring out.
+	pickerValue := state.selectedModel()
+	if pickerValue == "" {
+		selection := agent.loadSelection(ctx)
+		pickerValue = PickerValue(selection.Route, selection.Model)
+	}
+	choice, model, ok := agent.loadCatalog(ctx).ChoiceForPickerValue(pickerValue, agent.available)
+	if !ok {
+		return acp.SetSessionConfigOptionResponse{}, fmt.Errorf("select a model before choosing a reasoning level")
+	}
+	declared, ok := modelByID(choice.Models, model)
+	if !ok {
 		return acp.SetSessionConfigOptionResponse{}, fmt.Errorf("unknown model %q", model)
 	}
-	state.setSelectedModel(model)
-	return acp.SetSessionConfigOptionResponse{ConfigOptions: agent.modelConfigOptionsFor(ctx, model)}, nil
+	// Reject levels this model does not declare: the profile's own list is the
+	// only authority on what the relay accepts.
+	if !containsString(declared.Efforts, level) {
+		return acp.SetSessionConfigOptionResponse{}, fmt.Errorf(
+			"model %q does not accept reasoning level %q", model, level)
+	}
+	state.setSelectedEffort(level)
+	return acp.SetSessionConfigOptionResponse{
+		ConfigOptions: agent.modelConfigOptionsWithEffort(ctx, state.selectedModel(), level),
+	}, nil
+}
+
+// providerKeyName names the environment variable a route needs, for error text.
+func providerKeyName(catalog Catalog, route string) string {
+	provider, ok := catalog.provider(route)
+	if !ok || strings.TrimSpace(provider.APIKeyEnv) == "" {
+		return "credential"
+	}
+	return provider.APIKeyEnv
 }
 
 // ListSessions reports no resumable sessions; DSH session ids are tracked per ACP session.
@@ -246,6 +319,18 @@ func (state *sessionState) selectedModel() string {
 func (state *sessionState) setSelectedModel(model string) {
 	state.mu.Lock()
 	state.model = model
+	state.mu.Unlock()
+}
+
+func (state *sessionState) selectedEffort() string {
+	state.mu.Lock()
+	defer state.mu.Unlock()
+	return state.effort
+}
+
+func (state *sessionState) setSelectedEffort(effort string) {
+	state.mu.Lock()
+	state.effort = effort
 	state.mu.Unlock()
 }
 
@@ -327,59 +412,158 @@ func embeddedResourceText(resource acp.ContentBlockResource) string {
 	return ""
 }
 
-// catalogModels loads the profile's models once and caches them.
-func (agent *Agent) catalogModels(ctx context.Context) ([]Model, string) {
-	agent.catalogOnce.Do(func() {
-		dump, ok := agent.profileDump(ctx)
-		if !ok {
-			return
-		}
-		var defaults ModelDefaults
-		agent.catalog, defaults = ParseModels(dump)
-		agent.defaultModel = defaults.Model
-		agent.provider = defaults.Provider
-	})
-	return agent.catalog, agent.defaultModel
+// loadSelection resolves the route and model catalog once and caches it.
+//
+// Both the model picker and the runs come from this one call: the model list is
+// route-specific (a profile can list a model under one relay and reject it under
+// another), so advertising models from a route the turn will not use is how the
+// picker ends up offering values DSH refuses.
+func (agent *Agent) loadSelection(ctx context.Context) Selection {
+	agent.loadCatalog(ctx)
+	return agent.selection
 }
 
-func (agent *Agent) profileDump(ctx context.Context) (string, bool) {
-	catalog, ok := agent.runner.(ProfileCatalog)
+// loadCatalog reads the profile dump once and caches both the catalog and the
+// route a default turn would use.
+//
+// The picker and the runs both read this, so they cannot advertise and run
+// different things.
+func (agent *Agent) loadCatalog(ctx context.Context) Catalog {
+	agent.catalogOnce.Do(func() {
+		agent.available = credentialAvailable(agent.runner)
+		agent.catalog, agent.selection = resolveCatalog(ctx, agent.runner, agent.available)
+	})
+	return agent.catalog
+}
+
+// resolveCatalog reads the profile dump and picks the route to run.
+func resolveCatalog(ctx context.Context, runner CommandRunner, available ProviderAvailability) (Catalog, Selection) {
+	catalogSource, ok := runner.(ProfileCatalog)
 	if !ok {
-		return "", false
+		return Catalog{}, Selection{}
 	}
-	dump, err := catalog.DumpConfig(ctx)
+	dump, err := catalogSource.DumpConfig(ctx)
 	if err != nil {
-		return "", false
+		return Catalog{}, Selection{}
 	}
-	return dump, true
+	catalog := ParseCatalog(dump)
+	selection, _ := SelectProvider(catalog, available)
+	return catalog, selection
+}
+
+// credentialAvailable reports whether one apiKeyEnv can actually be resolved by
+// the adapter, using the same rules as the run path: the process environment
+// first, then the DSH credential store.
+func credentialAvailable(runner CommandRunner) ProviderAvailability {
+	home := ""
+	if cliRunner, ok := runner.(*CLIRunner); ok {
+		home = cliRunner.Home
+	}
+	return credentialResolver(home)
+}
+
+// routeFor returns the route and model one turn should run with.
+//
+// An empty pair means "run the profile default untouched": the overlay is only
+// written when the turn actually needs something other than what the profile
+// already defaults to. A picker value carries its own route, so the turn runs
+// against the relay the user actually picked instead of guessing from the model
+// id — the same id can be declared by several routes, and DSH rejects it on a
+// route that does not declare it.
+func (agent *Agent) routeFor(ctx context.Context, selected string) (string, string) {
+	catalog := agent.loadCatalog(ctx)
+	selection := agent.selection
+	value := strings.TrimSpace(selected)
+	route, model := selection.Route, selection.Model
+	switch {
+	case value == "":
+		// Keep the resolved default turn.
+	case strings.Contains(value, providerSeparator):
+		if choice, picked, ok := catalog.ChoiceForPickerValue(value, agent.available); ok {
+			route, model = choice.Route, picked
+			break
+		}
+		// An unparseable value must not silently run something else.
+		route, model = "", value
+	default:
+		model = value
+		if route == "" {
+			break
+		}
+		if provider, ok := catalog.providerForModel(model); ok {
+			route = provider.Route
+		}
+	}
+	if route == strings.TrimSpace(catalog.DefaultProvider) && model == strings.TrimSpace(catalog.DefaultModel) {
+		return "", ""
+	}
+	return route, model
 }
 
 func (agent *Agent) modelConfigOptions(ctx context.Context) []acp.SessionConfigOption {
 	return agent.modelConfigOptionsFor(ctx, "")
 }
 
+// modelConfigOptionsFor builds the model picker: one group per provider, each
+// holding that provider's own models.
+//
+// The picker deliberately lists every provider, not just the route this turn
+// would use. A list scoped to one route cannot answer "how many relays do I have
+// and which one broke", and it leaves the user unable to switch away from a dead
+// relay without editing the profile. Routes whose credential does not resolve
+// are still listed, described as unavailable, so the gap is visible.
 func (agent *Agent) modelConfigOptionsFor(ctx context.Context, selected string) []acp.SessionConfigOption {
-	models, current := agent.catalogModels(ctx)
-	if len(models) == 0 {
+	return agent.modelConfigOptionsWithEffort(ctx, selected, "")
+}
+
+// modelConfigOptionsWithEffort builds both controls, carrying the session's
+// chosen reasoning level so a re-render does not silently drop it.
+func (agent *Agent) modelConfigOptionsWithEffort(ctx context.Context, selected, effort string) []acp.SessionConfigOption {
+	catalog := agent.loadCatalog(ctx)
+	choices := catalog.Choices(agent.available)
+	if len(choices) == 0 {
 		return nil
 	}
-	if strings.TrimSpace(selected) != "" {
-		current = selected
+	current := strings.TrimSpace(selected)
+	if current == "" {
+		selection := agent.loadSelection(ctx)
+		current = PickerValue(selection.Route, selection.Model)
 	}
-	options := make([]acp.SessionConfigSelectOption, 0, len(models))
-	for _, model := range models {
-		name := model.Name
-		if name == "" {
-			name = model.ID
+
+	groups := make([]acp.SessionConfigSelectGroup, 0, len(choices))
+	for _, choice := range choices {
+		options := make([]acp.SessionConfigSelectOption, 0, len(choice.Models))
+		for _, model := range choice.Models {
+			name := model.Name
+			if name == "" {
+				name = model.ID
+			}
+			option := acp.SessionConfigSelectOption{
+				Name:  name,
+				Value: acp.SessionConfigValueId(PickerValue(choice.Route, model.ID)),
+			}
+			if !choice.Available {
+				reason := "不可用：缺少凭据"
+				option.Description = &reason
+			}
+			options = append(options, option)
 		}
-		options = append(options, acp.SessionConfigSelectOption{
-			Name:  name,
-			Value: acp.SessionConfigValueId(model.ID),
+		if len(options) == 0 {
+			continue
+		}
+		groups = append(groups, acp.SessionConfigSelectGroup{
+			Group:   acp.SessionConfigGroupId(choice.Route),
+			Name:    choice.Label(),
+			Options: options,
 		})
 	}
+	if len(groups) == 0 {
+		return nil
+	}
+
 	category := acp.SessionConfigOptionCategoryModel
-	ungrouped := acp.SessionConfigSelectOptionsUngrouped(options)
-	return []acp.SessionConfigOption{{
+	grouped := acp.SessionConfigSelectOptionsGrouped(groups)
+	options := []acp.SessionConfigOption{{
 		Select: &acp.SessionConfigOptionSelect{
 			Type:         "select",
 			Id:           acp.SessionConfigId(modelConfigID),
@@ -387,18 +571,122 @@ func (agent *Agent) modelConfigOptionsFor(ctx context.Context, selected string) 
 			Category:     &category,
 			CurrentValue: acp.SessionConfigValueId(current),
 			Options: acp.SessionConfigSelectOptions{
-				Ungrouped: &ungrouped,
+				Grouped: &grouped,
 			},
 		},
 	}}
+	if option := agent.effortOptionFor(ctx, current, effort); option != nil {
+		options = append(options, *option)
+	}
+	return options
 }
 
-// modelProvider returns the provider that pairs with the profile's model.
-func (agent *Agent) modelProvider(ctx context.Context) string {
-	agent.catalogModels(ctx)
-	agent.mu.Lock()
-	defer agent.mu.Unlock()
-	return agent.provider
+// effortOptionFor builds the reasoning-level control for the selected model.
+//
+// The shown value is the session's own choice when there is one, otherwise the
+// profile's default level — showing the first declared level instead would
+// claim the turn runs "off" while the profile actually runs "high".
+func (agent *Agent) effortOptionFor(ctx context.Context, pickerValue, chosen string) *acp.SessionConfigOption {
+	catalog := agent.loadCatalog(ctx)
+	choice, model, ok := catalog.ChoiceForPickerValue(pickerValue, agent.available)
+	if !ok {
+		return nil
+	}
+	declared, ok := modelByID(choice.Models, model)
+	if !ok {
+		return nil
+	}
+	selected := strings.TrimSpace(chosen)
+	if selected == "" && choice.Route == catalog.DefaultProvider && model == catalog.DefaultModel {
+		selected = catalog.DefaultReasoning
+	}
+	return effortConfigOption(declared, selected)
+}
+
+// effortConfigID is the ACP config option id used for the reasoning level.
+const effortConfigID = "reasoning"
+
+// effortConfigOption builds the reasoning-level picker for one model.
+//
+// The levels come from the selected model's own `reasoningEfforts:` block, not
+// from a global list: relays declare different sets (one adds xhigh, another
+// stops at max), so a shared list would offer levels the model rejects. A model
+// that declares none gets no control at all, which is the honest answer.
+func effortConfigOption(model Model, selected string) *acp.SessionConfigOption {
+	levels := model.Efforts
+	if len(levels) == 0 {
+		return nil
+	}
+	options := make([]acp.SessionConfigSelectOption, 0, len(levels))
+	for _, level := range levels {
+		options = append(options, acp.SessionConfigSelectOption{
+			Name:  effortLabel(level),
+			Value: acp.SessionConfigValueId(level),
+		})
+	}
+	current := strings.TrimSpace(selected)
+	if !containsString(levels, current) {
+		current = levels[0]
+	}
+	category := acp.SessionConfigOptionCategoryThoughtLevel
+	ungrouped := acp.SessionConfigSelectOptionsUngrouped(options)
+	return &acp.SessionConfigOption{
+		Select: &acp.SessionConfigOptionSelect{
+			Type:         "select",
+			Id:           acp.SessionConfigId(effortConfigID),
+			Name:         "推理强度",
+			Category:     &category,
+			CurrentValue: acp.SessionConfigValueId(current),
+			Options: acp.SessionConfigSelectOptions{
+				Ungrouped: &ungrouped,
+			},
+		},
+	}
+}
+
+// effortLabel renders one level for display, keeping the profile's own spelling
+// for anything unusual rather than inventing a translation.
+func effortLabel(level string) string {
+	switch strings.ToLower(strings.TrimSpace(level)) {
+	case "off":
+		return "Off"
+	case "low":
+		return "Low"
+	case "medium":
+		return "Medium"
+	case "high":
+		return "High"
+	case "xhigh":
+		return "Extra High"
+	case "max":
+		return "Max"
+	default:
+		return level
+	}
+}
+
+// containsString reports whether values holds want, ignoring case.
+func containsString(values []string, want string) bool {
+	want = strings.ToLower(strings.TrimSpace(want))
+	if want == "" {
+		return false
+	}
+	for _, value := range values {
+		if strings.ToLower(strings.TrimSpace(value)) == want {
+			return true
+		}
+	}
+	return false
+}
+
+// modelByID finds one model in a provider's own list.
+func modelByID(models []Model, id string) (Model, bool) {
+	for _, model := range models {
+		if model.ID == id {
+			return model, true
+		}
+	}
+	return Model{}, false
 }
 
 func containsModel(models []Model, id string) bool {

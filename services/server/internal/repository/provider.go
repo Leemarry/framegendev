@@ -20,6 +20,8 @@ type WorkspaceRepositories struct {
 	Billing                 *BillingRepository
 	GenerationNotifications *GenerationNotificationRepository
 	GenerationTasks         *GenerationTaskRepository
+	GenerationBatches       *GenerationBatchRepository
+	PromptOptimizations     *GenerationPromptOptimizationRepository
 	UpscaleJobs             *UpscaleJobRepository
 	MediaAssets             *MediaAssetRepository
 	ProjectAssets           *ProjectAssetRepository
@@ -51,6 +53,8 @@ func OpenWorkspaceRepositories(dbPath string) (WorkspaceRepositories, error) {
 		Billing:                 NewBillingRepositoryFromDB(db),
 		GenerationNotifications: NewGenerationNotificationRepositoryFromDB(db),
 		GenerationTasks:         NewGenerationTaskRepositoryFromDB(db),
+		GenerationBatches:       NewGenerationBatchRepositoryFromDB(db),
+		PromptOptimizations:     NewGenerationPromptOptimizationRepositoryFromDB(db),
 		UpscaleJobs:             NewUpscaleJobRepositoryFromDB(db),
 		MediaAssets:             NewMediaAssetRepositoryFromDB(db),
 		ProjectAssets:           NewProjectAssetRepositoryFromDB(db),
@@ -72,6 +76,7 @@ type SettingsRepositories struct {
 	GenerationPreferences *GenerationPreferenceRepository
 	GenerationPresets     *GenerationPresetRepository
 	Instructions          *InstructionTemplateRepository
+	InstructionVersions   *InstructionTemplateVersionRepository
 	Packs                 *PackRepository
 	PromptLibrary         *PromptLibraryRepository
 }
@@ -105,6 +110,7 @@ func OpenSettingsRepositories(dbPath string) (SettingsRepositories, error) {
 		GenerationPreferences: NewGenerationPreferenceRepositoryFromDB(db),
 		GenerationPresets:     NewGenerationPresetRepositoryFromDB(db),
 		Instructions:          NewInstructionTemplateRepositoryFromDB(db),
+		InstructionVersions:   NewInstructionTemplateVersionRepositoryFromDB(db),
 		Packs:                 NewPackRepositoryFromDB(db),
 		PromptLibrary:         NewPromptLibraryRepositoryFromDB(db),
 	}, nil

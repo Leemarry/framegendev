@@ -19,7 +19,10 @@ import (
 	httproutes "github.com/mediago-dev/mediago-drama/services/server/internal/http/routes"
 	"github.com/mediago-dev/mediago-drama/services/server/internal/platform/timestamp"
 	"github.com/mediago-dev/mediago-drama/services/server/internal/repository"
+	servicedirectorstage "github.com/mediago-dev/mediago-drama/services/server/internal/service/directorstage"
 	servicedocument "github.com/mediago-dev/mediago-drama/services/server/internal/service/document"
+	servicegeneration "github.com/mediago-dev/mediago-drama/services/server/internal/service/generation"
+	servicetextcompletion "github.com/mediago-dev/mediago-drama/services/server/internal/service/textcompletion"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -44,17 +47,21 @@ type UpscaleSettings struct {
 
 // Config controls local server persistence and runtime behavior.
 type Config struct {
-	Host                       string
-	Port                       int
-	SettingsDBPath             string
-	MediaDir                   string
-	WorkspaceDir               string
-	ACPCommand                 string
-	AgentID                    string
-	AgentBinDir                string
-	DSHCommand                 string
-	DSHProfile                 string
-	DSHHome                    string
+	Host           string
+	Port           int
+	SettingsDBPath string
+	MediaDir       string
+	WorkspaceDir   string
+	ACPCommand     string
+	AgentID        string
+	AgentBinDir    string
+	DSHCommand     string
+	DSHProfile     string
+	DSHHome        string
+	// DSHProviderSync mirrors the DSH app's providers into the app on startup and
+	// before every provider listing. Production turns it on; tests keep it off so
+	// they never read the developer's own ~/.dsh.
+	DSHProviderSync            bool
 	ModelPlatforms             []string
 	GenerationCLIs             []string
 	MediagoBaseURL             string
@@ -191,6 +198,7 @@ func NewHandlerWithConfig(staticFS fs.FS, config Config) http.Handler {
 	projectBriefHandler := httphandlers.NewProjectBriefs(api.workspaceState, api.publishProjectBriefUpdated)
 	workspaceHandler := httphandlers.NewWorkspace(api.workspaceState, repository.IsRecordNotFound, servicedocument.IsWorkspaceVersionConflict, api.projectAssets)
 	episodePreviewHandler := httphandlers.NewEpisodePreview(api.workspaceState, api.mediaAssets, api.previewStreamer)
+	episodeExportHandler := httphandlers.NewEpisodeExport(api.episodeExport)
 	jianyingDraftHandler := httphandlers.NewJianyingDraft(api.jianyingDraft)
 	workspaceEventHandler := httphandlers.NewWorkspaceEvents(api)
 	promptPackHandler := httphandlers.NewPromptPacks(api.promptPack)
@@ -206,8 +214,24 @@ func NewHandlerWithConfig(staticFS fs.FS, config Config) http.Handler {
 	messageHandler := httphandlers.NewAgentMessages(api)
 	documentOperationsHandler := httphandlers.NewDocumentOperations(api)
 	generationTaskHandler := httphandlers.NewGenerationTasks(api.generation)
+	generationTextHandler := httphandlers.NewGenerationText(api.generation)
 	generationPreferenceHandler := httphandlers.NewGenerationPreferences(api.generation)
 	generationPresetHandler := httphandlers.NewGenerationPresets(api.generationPresets)
+	directorStageHandler := httphandlers.NewDirectorStage(servicedirectorstage.NewService(
+		func(ctx context.Context, request servicedirectorstage.CompletionRequest) (string, error) {
+			executor := servicetextcompletion.ExecutorType(strings.TrimSpace(request.Executor))
+			if executor == "" {
+				executor = servicetextcompletion.ExecutorAuto
+			}
+			return api.generation.CompleteText(ctx, servicegeneration.TextCompletionRequest{
+				Prompt:            request.Prompt,
+				SystemInstruction: request.SystemInstruction,
+				Executor:          executor,
+				RouteID:           request.RouteID,
+				Model:             request.Model,
+			})
+		},
+	))
 	workflowHandler := httphandlers.NewWorkflows(api.workflows)
 	workflowExecutionHandler := httphandlers.NewWorkflowExecutionHandler(api.workflowExecution)
 	internalEventHandler := httphandlers.NewInternalEvents(api.agentBridgeToken, api)
@@ -267,6 +291,7 @@ func NewHandlerWithConfig(staticFS fs.FS, config Config) http.Handler {
 		ProjectBriefs:         projectBriefHandler,
 		Workspace:             workspaceHandler,
 		EpisodePreview:        episodePreviewHandler,
+		EpisodeExport:         episodeExportHandler,
 		JianyingDraft:         jianyingDraftHandler,
 		WorkspaceEvents:       workspaceEventHandler,
 		PromptPacks:           promptPackHandler,
@@ -282,8 +307,10 @@ func NewHandlerWithConfig(staticFS fs.FS, config Config) http.Handler {
 		AgentMessages:         messageHandler,
 		DocumentOperations:    documentOperationsHandler,
 		GenerationTasks:       generationTaskHandler,
+		GenerationText:        generationTextHandler,
 		GenerationPreferences: generationPreferenceHandler,
 		GenerationPresets:     generationPresetHandler,
+		DirectorStage:         directorStageHandler,
 		Workflows:             workflowHandler,
 		WorkflowExecution:     workflowExecutionHandler,
 		WorkflowRun:           httphandlers.NewWorkflowRunHandler(api.workflowRuns),

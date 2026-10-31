@@ -212,6 +212,9 @@ func (workflow *GenerationService) RetryGenerationTask(ctx context.Context, id s
 	if upgraded, err := coregeneration.UpgradeLegacyRouteParams(route, payload.Params); err == nil {
 		payload.Params = upgraded
 	}
+	if err := validateGenerationStoryboardTiming(payload, route); err != nil {
+		return generationMessageResponse{}, http.StatusBadRequest, err
+	}
 	if err := workflow.requireGenerationRouteConfigured(route); err != nil {
 		_ = workflow.generationTasks.RecordAttempt(task.ID, "retry", task.Status, "重试所需供应商未配置。", err)
 		return generationMessageResponse{}, http.StatusServiceUnavailable, err

@@ -141,3 +141,13 @@ func (repo *fakeTemplateRepo) Delete(_ context.Context, id string) error {
 	delete(repo.models, id)
 	return nil
 }
+
+func (repo *fakeTemplateRepo) ClearAppliedVersionID(_ context.Context, id string) error {
+	model, ok := repo.models[id]
+	if !ok {
+		return nil
+	}
+	model.AppliedVersionID = ""
+	repo.models[id] = model
+	return nil
+}

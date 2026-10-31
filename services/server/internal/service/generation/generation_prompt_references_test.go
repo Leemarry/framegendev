@@ -147,6 +147,32 @@ func TestProviderPromptForGenerationNumbersSlotsByReferenceKind(t *testing.T) {
 	}
 }
 
+func TestProviderPromptForGenerationNumbersSlotsInReferenceMediaOrder(t *testing.T) {
+	mediaAssets := newTestMediaAssets(t, filepath.Join(t.TempDir(), "settings.db"), t.TempDir())
+	roleAsset := saveNamedPNGReferenceAsset(t, mediaAssets, "沈言角色.png")
+	firstFrameAsset := saveNamedPNGReferenceAsset(t, mediaAssets, "上一镜尾帧.png")
+	workflow := NewGenerationService(nil, nil, mediaAssets)
+	route, ok := coregeneration.FindRoute(coregeneration.RouteJimengSeedance20Fast)
+	if !ok {
+		t.Fatal("jimeng seedance route is missing")
+	}
+
+	// 软首帧把上一镜尾帧排到了第 1 位：编号必须跟着上游真正收到的顺序，
+	// 否则提示词里的 @图片N 指向的是另一张图。
+	prompt := workflow.providerPromptForGeneration(route, generationMessageRequest{
+		Prompt:            "沈言 @沈言角色 参考图，@上一镜尾帧 接着拍。",
+		ReferenceAssetIDs: []string{roleAsset.ID, firstFrameAsset.ID},
+		ReferenceMedia: []coregeneration.ReferenceMedia{
+			{Kind: coregeneration.KindImage, Role: coregeneration.ReferenceRoleReference, URL: firstFrameAsset.URL},
+			{Kind: coregeneration.KindImage, Role: coregeneration.ReferenceRoleReference, URL: roleAsset.URL},
+		},
+	})
+
+	if prompt != "沈言 @图片2 参考图，@图片1 接着拍。" {
+		t.Fatalf("provider prompt = %q", prompt)
+	}
+}
+
 func TestCreateVideoGenerationKeepsStoredPromptAndRewritesProviderPrompt(t *testing.T) {
 	dbPath := filepath.Join(t.TempDir(), "settings.db")
 	repo, err := newTestGenerationTaskRepository(t, dbPath)

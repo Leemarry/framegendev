@@ -16,6 +16,7 @@ import (
 	servicecapability "github.com/mediago-dev/mediago-drama/services/server/internal/service/capability"
 	servicecodexskill "github.com/mediago-dev/mediago-drama/services/server/internal/service/codexskill"
 	servicedocument "github.com/mediago-dev/mediago-drama/services/server/internal/service/document"
+	serviceepisodeexport "github.com/mediago-dev/mediago-drama/services/server/internal/service/episodeexport"
 	servicegeneration "github.com/mediago-dev/mediago-drama/services/server/internal/service/generation"
 	servicejianyingdraft "github.com/mediago-dev/mediago-drama/services/server/internal/service/jianyingdraft"
 	servicemedia "github.com/mediago-dev/mediago-drama/services/server/internal/service/media"
@@ -59,6 +60,7 @@ type apiHandler struct {
 	workflowExecution *serviceworkflow.ExecutionService
 	workflowRuns      *serviceworkflow.RunService
 	jianyingDraft     *servicejianyingdraft.Service
+	episodeExport     *serviceepisodeexport.Service
 	mediaAssets       *servicemedia.MediaAssets
 	upscale           *serviceupscale.Service
 	previewStreamer   *servicemedia.FFmpegPreviewStreamer

@@ -109,16 +109,28 @@ func (workflow *GenerationService) applyGenerationDocumentContext(payload *gener
 	}
 
 	markdown := document.Content
+	var section generationDocumentSection
 	if sectionID != "" {
-		section, ok := generationDocumentSectionByBlockID(document, sectionID)
+		var ok bool
+		section, ok = generationDocumentSectionByBlockID(document, sectionID)
 		if !ok {
 			return fmt.Errorf("文档 section 不存在：%s", sectionID)
 		}
 		markdown = section.Markdown
+		payload.DocumentSectionHeading = generationDocumentSectionHeadingLineText(section.Markdown)
+	}
+	// Agent 批次只带 documentId/sectionId，不会自己填 notificationTarget；
+	// 这里按文档上下文补一个，让批量里的每一张都走既有的单张完成通知。
+	if sectionID != "" && (payload.NotificationTarget == nil || strings.TrimSpace(payload.NotificationTarget.Kind) == "") {
+		payload.NotificationTarget = generationNotificationTargetForDocumentSection(payload.ProjectID, document, section)
 	}
 
 	if payload.Prompt == "" {
 		payload.Prompt = strings.TrimSpace(stripGenerationDocumentImageLines(stripGenerationSectionIDCommentLines(markdown)))
+	} else {
+		// 显式提示词里夹带的图片语法既不是参考声明，也不该出现在给模型的
+		// 提示词里：文档上下文下统一剥掉，参考图由下面的 mention/section 解析决定。
+		payload.Prompt = strings.TrimSpace(stripGenerationDocumentImageLines(payload.Prompt))
 	}
 
 	if generationUsesCurrentSectionImageReferences(payload, sectionID) {
@@ -141,12 +153,24 @@ func (workflow *GenerationService) applyGenerationDocumentContext(payload *gener
 	if payload.Prompt != "" {
 		sourceMarkdown += "\n\n" + payload.Prompt
 	}
-	assetIDs, referenceURLs, resolveErr := workflow.resolveDocumentMentionImages(payload.ProjectID, sourceMarkdown, payload.Kind == "image" || payload.Kind == "video")
+	mentionBindings, resolveErr := workflow.resolveDocumentMentionBindings(
+		payload.ProjectID,
+		sourceMarkdown,
+		payload.Kind == "image" || payload.Kind == "video",
+	)
 	if resolveErr != nil {
 		return resolveErr
 	}
-	payload.ReferenceAssetIDs = uniqueCompactStrings(append(payload.ReferenceAssetIDs, assetIDs...))
-	payload.ReferenceURLs = uniqueCompactStrings(append(payload.ReferenceURLs, referenceURLs...))
+	// mention 解析结果只产出一份绑定，资产 id、直链和带标签的参考素材
+	// 都由这份绑定派生，避免三个字段各自算一遍又互相不一致。
+	payload.ReferenceBindings = normalizeGenerationReferenceBindings(append(
+		payload.ReferenceBindings,
+		mentionBindings...,
+	))
+	mentionAssetIDs, mentionURLs, mentionMedia := generationMentionReferencesFromBindings(mentionBindings)
+	payload.ReferenceAssetIDs = uniqueCompactStrings(append(payload.ReferenceAssetIDs, mentionAssetIDs...))
+	payload.ReferenceURLs = uniqueCompactStrings(append(payload.ReferenceURLs, mentionURLs...))
+	payload.ReferenceMedia = append(payload.ReferenceMedia, mentionMedia...)
 	return nil
 }
 
@@ -343,7 +367,11 @@ func generationDocumentSectionByBlockID(document mediamcp.WorkspaceDocument, blo
 	}
 
 	endIndex := len(lines)
+	fenced := generationFencedCodeLineMask(lines)
 	for index := headingIndex + 1; index < len(lines); index++ {
+		if fenced[index] {
+			continue
+		}
 		match := generationDocumentHeadingPattern.FindStringSubmatch(lines[index])
 		if len(match) == 0 || len(match[1]) > headingLevel {
 			continue
@@ -393,11 +421,15 @@ func generationSingleDocumentSection(document mediamcp.WorkspaceDocument) (gener
 
 func generationDocumentSections(document mediamcp.WorkspaceDocument) []generationDocumentSection {
 	lines := strings.Split(document.Content, "\n")
+	fenced := generationFencedCodeLineMask(lines)
 	occurrenceByHeading := map[string]int{}
 	seenSectionIDs := map[string]bool{}
 	sections := []generationDocumentSection{}
 
 	for index, line := range lines {
+		if fenced[index] {
+			continue
+		}
 		title := generationDocumentSectionHeadingText(line)
 		if title == "" {
 			continue
@@ -432,10 +464,14 @@ func generationDocumentSections(document mediamcp.WorkspaceDocument) []generatio
 }
 
 func generationDocumentSectionHeadingLine(document mediamcp.WorkspaceDocument, lines []string, blockID string) (int, int) {
+	fenced := generationFencedCodeLineMask(lines)
 	occurrenceByHeading := map[string]int{}
 	seenSectionIDs := map[string]bool{}
 
 	for index, line := range lines {
+		if fenced[index] {
+			continue
+		}
 		title := generationDocumentSectionHeadingText(line)
 		if title == "" {
 			continue
@@ -472,6 +508,66 @@ func generationDocumentSectionHeadingText(line string) string {
 		return ""
 	}
 	return normalizeGenerationDocumentHeadingText(match[1])
+}
+
+// generationDocumentSectionHeadingLineText returns the raw heading line a
+// section starts with, for example "## 镜01 4s｜檐雨·上弦". Section text starts
+// at its heading, so the first non-blank line is the heading; anything else
+// means the section has no level-2 heading to hand downstream.
+func generationDocumentSectionHeadingLineText(markdown string) string {
+	for _, line := range strings.Split(markdown, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" {
+			continue
+		}
+		if generationDocumentSectionHeadingText(trimmed) == "" {
+			return ""
+		}
+		return trimmed
+	}
+	return ""
+}
+
+// generationFencedCodeLineMask marks the lines that belong to a fenced code
+// block, fence markers included. Section scanning uses it so an example heading
+// written inside a fence is not mistaken for a real section boundary.
+func generationFencedCodeLineMask(lines []string) []bool {
+	mask := make([]bool, len(lines))
+	fenceChar := byte(0)
+	fenceLength := 0
+	for index, line := range lines {
+		char, count := generationFenceMarker(strings.TrimSpace(line))
+		if fenceChar == 0 {
+			if count < 3 {
+				continue
+			}
+			fenceChar = char
+			fenceLength = count
+			mask[index] = true
+			continue
+		}
+		mask[index] = true
+		if char == fenceChar && count >= fenceLength {
+			fenceChar = 0
+			fenceLength = 0
+		}
+	}
+	return mask
+}
+
+func generationFenceMarker(trimmed string) (byte, int) {
+	if trimmed == "" {
+		return 0, 0
+	}
+	char := trimmed[0]
+	if char != '`' && char != '~' {
+		return 0, 0
+	}
+	count := 0
+	for count < len(trimmed) && trimmed[count] == char {
+		count++
+	}
+	return char, count
 }
 
 func generationSectionIDBeforeHeadingLine(lines []string, headingIndex int) string {
@@ -538,6 +634,65 @@ func generationJSHashBase36(value string) string {
 
 func normalizeGenerationDocumentHeadingText(value string) string {
 	return strings.Join(strings.Fields(strings.TrimSpace(value)), " ")
+}
+
+// generationNotificationTargetForDocumentSection derives the click-through
+// target for a generation submitted from document context. Agent plans only
+// carry documentId/sectionId, so without this the batch children complete with
+// no notification record at all.
+func generationNotificationTargetForDocumentSection(
+	projectID string,
+	document mediamcp.WorkspaceDocument,
+	section generationDocumentSection,
+) *GenerationNotificationTarget {
+	blockID := strings.TrimSpace(section.BlockID)
+	if blockID == "" {
+		return nil
+	}
+	markdown := section.Markdown
+	title := strings.TrimSpace(section.Title)
+	if title == "" {
+		for _, line := range strings.Split(markdown, "\n") {
+			if heading := generationDocumentSectionHeadingText(line); heading != "" {
+				title = heading
+				break
+			}
+		}
+	}
+	plainText := strings.TrimSpace(stripGenerationDocumentImageLines(stripGenerationSectionIDCommentLines(markdown)))
+	return &GenerationNotificationTarget{
+		Kind:          "document-section",
+		ProjectID:     projectID,
+		DocumentID:    document.ID,
+		DocumentTitle: document.Title,
+		Section: GenerationNotificationSectionTarget{
+			BlockID:           blockID,
+			DocumentID:        document.ID,
+			HeadingLevel:      generationDocumentSectionHeadingLevel,
+			HeadingOccurrence: generationDocumentSectionOccurrence(document, blockID, title),
+			HeadingText:       title,
+			Markdown:          markdown,
+			PlainText:         plainText,
+			Prompt:            plainText,
+		},
+	}
+}
+
+func generationDocumentSectionOccurrence(document mediamcp.WorkspaceDocument, blockID string, title string) int {
+	title = normalizeGenerationDocumentHeadingText(title)
+	occurrence := 0
+	for _, candidate := range generationDocumentSections(document) {
+		if normalizeGenerationDocumentHeadingText(candidate.Title) == title {
+			occurrence++
+		}
+		if candidate.BlockID == blockID {
+			if occurrence > 0 {
+				return occurrence
+			}
+			return 1
+		}
+	}
+	return 1
 }
 
 func decodeGenerationURLPart(value string) string {

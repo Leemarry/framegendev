@@ -298,6 +298,7 @@ func TestGenerationToolsEndVisualMediaRunAfterSubmission(t *testing.T) {
 				"不得等待最终结果、展示结果选片或回写文档",
 				"后台服务会继续执行任务、同步状态、落库并发送完成通知",
 				"后续查询、重试和选片由通知与生成工作台承接",
+				"结束当前回合前必须先给用户一句自然语言回执",
 			},
 		},
 		"GenerationTools.Generate": {
@@ -305,13 +306,16 @@ func TestGenerationToolsEndVisualMediaRunAfterSubmission(t *testing.T) {
 			fragments: []string{
 				"图片或视频请求返回 taskId 后必须结束当前回合",
 				"后续状态与操作由通知和生成工作台承接",
+				"结束回合前必须先用一句自然语言回执用户",
 			},
 		},
 		"GenerationTools.GenerateBatch": {
 			value: GenerationTools.GenerateBatch.Description,
 			fragments: []string{
-				"图片或视频批次返回各子项 taskId 后必须结束当前回合",
-				"不得继续查询或轮询等待图片或视频完成",
+				"图片或视频批次拿到 batch id 后必须结束当前回合",
+				"不得继续查询或轮询等待 taskId 或图片完成",
+				"子项 taskId 由服务端后台逐项优化并提交后产生",
+				"结束回合前必须先用一句自然语言回执用户",
 			},
 		},
 	} {

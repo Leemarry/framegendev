@@ -50,20 +50,50 @@ func (workflow *GenerationService) providerPromptForGeneration(
 	return replaceGenerationPromptReferenceNames(prompt, slots)
 }
 
+// generationReferenceSlots numbers the references in the order the provider reads
+// them: NormalizeReferences lays out ReferenceMedia first and only then appends the
+// legacy URL / asset lists. Numbering off any other order makes "@图片N" point at a
+// different image than the model receives (the soft first frame moves one image to
+// the front on purpose, so this has to follow the payload).
 func (workflow *GenerationService) generationReferenceSlots(payload generationMessageRequest) []generationReferenceSlot {
 	directURLs, referenceAssetIDsFromURLs := splitReferenceURLs(payload.ReferenceURLs)
-	references := make([]generationReferenceSlot, 0, len(directURLs)+len(referenceAssetIDsFromURLs)+len(payload.ReferenceAssetIDs))
+	legacyAssetIDs := uniqueCompactStrings(append(referenceAssetIDsFromURLs, payload.ReferenceAssetIDs...))
+	references := make([]generationReferenceSlot, 0, len(payload.ReferenceMedia)+len(directURLs)+len(legacyAssetIDs))
+
+	covered := map[string]struct{}{}
+	seen := map[string]struct{}{}
+	for _, media := range payload.ReferenceMedia {
+		slot, ok := workflow.generationReferenceSlotFromMedia(media)
+		if !ok {
+			continue
+		}
+		if slot.SourceKey != "" {
+			if _, duplicated := seen[slot.SourceKey]; duplicated {
+				continue
+			}
+			seen[slot.SourceKey] = struct{}{}
+			covered[slot.SourceKey] = struct{}{}
+		}
+		references = append(references, slot)
+	}
 
 	for _, referenceURL := range directURLs {
-		names := generationReferenceNamesFromURL(referenceURL)
+		sourceKey := "url:" + referenceURL
+		if _, ok := covered[sourceKey]; ok {
+			continue
+		}
 		references = append(references, generationReferenceSlot{
 			Kind:      generationReferenceKindFromURL(referenceURL),
-			Names:     names,
-			SourceKey: "url:" + referenceURL,
+			Names:     generationReferenceNamesFromURL(referenceURL),
+			SourceKey: sourceKey,
 		})
 	}
 
-	for _, assetID := range uniqueCompactStrings(append(referenceAssetIDsFromURLs, payload.ReferenceAssetIDs...)) {
+	for _, assetID := range legacyAssetIDs {
+		sourceKey := "asset:" + assetID
+		if _, ok := covered[sourceKey]; ok {
+			continue
+		}
 		if workflow == nil || workflow.mediaAssets == nil {
 			continue
 		}
@@ -79,7 +109,7 @@ func (workflow *GenerationService) generationReferenceSlots(payload generationMe
 		references = append(references, generationReferenceSlot{
 			Kind:      kind,
 			Names:     generationReferenceNamesFromFilename(asset.Filename),
-			SourceKey: "asset:" + asset.ID,
+			SourceKey: sourceKey,
 		})
 	}
 
@@ -97,6 +127,44 @@ func (workflow *GenerationService) generationReferenceSlots(payload generationMe
 		slots = append(slots, reference)
 	}
 	return slots
+}
+
+// generationReferenceSlotFromMedia maps one typed reference onto the slot that names
+// it. Entries whose source is unknown (inline data URIs) still consume a number: they
+// take a position in the request, so later references must not shift up.
+func (workflow *GenerationService) generationReferenceSlotFromMedia(media coregeneration.ReferenceMedia) (generationReferenceSlot, bool) {
+	kind := normalizedGenerationReferenceKind(string(media.Kind))
+	if kind == "" {
+		// NormalizeReferences 也把没写类型的参考当图片处理。
+		kind = string(coregeneration.KindImage)
+	}
+	if assetID := libraryAssetIDFromGenerationAssetURL(media.URL); assetID != "" {
+		if workflow == nil || workflow.mediaAssets == nil {
+			return generationReferenceSlot{}, false
+		}
+		asset, ok, err := workflow.mediaAssets.Get(assetID)
+		if err != nil || !ok {
+			return generationReferenceSlot{}, false
+		}
+		if assetKind := normalizedGenerationReferenceKind(asset.Kind); assetKind != "" {
+			kind = assetKind
+		}
+		return generationReferenceSlot{
+			Kind:      kind,
+			Names:     generationReferenceNamesFromFilename(asset.Filename),
+			SourceKey: "asset:" + asset.ID,
+		}, true
+	}
+
+	referenceURL := strings.TrimSpace(media.URL)
+	if referenceURL == "" || strings.HasPrefix(strings.ToLower(referenceURL), "data:") {
+		return generationReferenceSlot{Kind: kind}, true
+	}
+	return generationReferenceSlot{
+		Kind:      kind,
+		Names:     generationReferenceNamesFromURL(referenceURL),
+		SourceKey: "url:" + referenceURL,
+	}, true
 }
 
 func (workflow *GenerationService) generationPromptMentionAliases(projectID string, prompt string) map[string][]string {

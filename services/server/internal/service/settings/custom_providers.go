@@ -191,6 +191,9 @@ func newCustomRevision() (string, error) {
 
 // ListCustomProviders returns definitions without exposing credentials.
 func (service *Settings) ListCustomProviders(ctx context.Context) ([]CustomProvider, error) {
+	// 目录、选择器都从这里取供应商，顺手对齐 DSH 配置：用户改完 DSH 之后，
+	// 任何一次读取都能看到最新结果，不需要先进设置页点同步。
+	service.syncDSHProvidersIfChanged(ctx)
 	result := []CustomProvider{}
 	store, ok := service.appSettings.(customProviderStore)
 	if !ok {

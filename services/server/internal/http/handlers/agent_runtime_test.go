@@ -64,7 +64,7 @@ func TestHandleAgentRuntimeConfig(t *testing.T) {
 				return serviceagent.AgentRuntimeConfigResponse{}, &serviceacp.RuntimeProbeError{Stage: "session_new", Err: context.DeadlineExceeded}
 			},
 			wantStatus:  http.StatusServiceUnavailable,
-			wantMessage: "Codex 运行配置读取超时，请检查当前渠道和本机运行环境后重试",
+			wantMessage: "Agent 运行配置读取超时，请重新检测本机运行环境",
 		},
 		{
 			name: "missing executable is actionable",
@@ -72,7 +72,7 @@ func TestHandleAgentRuntimeConfig(t *testing.T) {
 				return serviceagent.AgentRuntimeConfigResponse{}, fmt.Errorf("starting ACP: %w", exec.ErrNotFound)
 			},
 			wantStatus:  http.StatusServiceUnavailable,
-			wantMessage: "未找到 Agent 运行程序，请配置 agent.bin_dir 或安装 codex-acp 后重启服务",
+			wantMessage: "未找到 Agent 运行程序，请在高级设置检查程序路径或安装对应本机 Agent",
 		},
 		{
 			name: "success",

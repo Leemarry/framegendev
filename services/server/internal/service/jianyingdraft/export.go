@@ -247,9 +247,25 @@ func (service *Service) shotsForClips(ctx context.Context, projectID string, cli
 		}
 		shot := draftlib.Shot{Path: filePath}
 		if edited || clip.Edit != nil {
-			edit := model.TimelineClipEditRecord{Speed: 1, Volume: 1, Scale: 1, Opacity: 1}
+			edit := model.TimelineClipEditRecord{Speed: 1, Volume: 1, Scale: 1, Opacity: 1, Brightness: 1, Contrast: 1, Saturation: 1, Temperature: 1}
 			if clip.Edit != nil {
 				edit = *clip.Edit
+			}
+			brightness := edit.Brightness
+			if brightness == 0 {
+				brightness = 1
+			}
+			contrast := edit.Contrast
+			if contrast == 0 {
+				contrast = 1
+			}
+			saturation := edit.Saturation
+			if saturation == 0 {
+				saturation = 1
+			}
+			temperature := edit.Temperature
+			if temperature == 0 {
+				temperature = 1
 			}
 			start := int64(math.Round(clip.Start*30)) * 1_000_000 / 30
 			targetDuration := int64(math.Round((clip.End-clip.Start)*30)) * 1_000_000 / 30
@@ -259,7 +275,10 @@ func (service *Service) shotsForClips(ctx context.Context, projectID string, cli
 			shot.TargetDuration = targetDuration
 			shot.Speed = edit.Speed
 			shot.Volume = &edit.Volume
+			shot.FadeIn = int64(math.Round(edit.FadeIn * 1_000_000))
+			shot.FadeOut = int64(math.Round(edit.FadeOut * 1_000_000))
 			shot.Transform = &draftlib.Transform{X: edit.X, Y: edit.Y, Scale: edit.Scale, Rotation: edit.Rotation, Opacity: edit.Opacity}
+			shot.Color = &draftlib.ColorAdjust{Brightness: brightness - 1, Contrast: contrast - 1, Saturation: saturation - 1, Temperature: temperature - 1}
 		}
 		shots = append(shots, shot)
 		if metadata, ok := metadataFromAsset(asset); ok {
@@ -277,20 +296,20 @@ func exportableVideoClips(episode model.EpisodeRecord) ([]model.TimelineClipReco
 			continue
 		}
 		candidates := append([]model.TimelineClipRecord(nil), track.Clips...)
-		sort.SliceStable(candidates, func(first, second int) bool {
-			return candidates[first].Start < candidates[second].Start ||
-				(candidates[first].Start == candidates[second].Start &&
-					candidates[first].End < candidates[second].End)
-		})
-		total = len(candidates)
+		total += len(candidates)
 		for _, clip := range candidates {
 			if strings.TrimSpace(clip.Status) != "ready" || strings.TrimSpace(clip.VideoURL) == "" {
 				continue
 			}
 			clips = append(clips, clip)
 		}
-		break
 	}
+	sort.SliceStable(clips, func(first, second int) bool {
+		if clips[first].Start == clips[second].Start {
+			return clips[first].End < clips[second].End
+		}
+		return clips[first].Start < clips[second].Start
+	})
 	return clips, total - len(clips)
 }
 

@@ -17,10 +17,10 @@ func TestAgentBackendServiceDefaultsToCodex(t *testing.T) {
 	if len(payload.Backends) != 3 {
 		t.Fatalf("len(Backends) = %d, want 3", len(payload.Backends))
 	}
-	if command := store.ActiveCommand(); command != "codex-acp" {
-		t.Fatalf("ActiveCommand() = %q, want codex-acp", command)
+	if command := store.ActiveCommand(); command != "codex app-server" {
+		t.Fatalf("ActiveCommand() = %q, want codex app-server", command)
 	}
-	assertArgv(t, store.ActiveArgv(), []string{"codex-acp"})
+	assertArgv(t, store.ActiveArgv(), []string{"codex", "app-server"})
 }
 
 func TestAgentBackendServiceMatchesInitialBuiltinCommand(t *testing.T) {
@@ -133,88 +133,17 @@ func TestAgentBackendServiceReadsManifestWithUTF8BOM(t *testing.T) {
 	assertArgv(t, store.ActiveArgv(), []string{filepath.Join(binDir, "dsh", "dsh-acp.exe")})
 }
 
-func TestAgentBackendServiceKeepsSpacesInsideVendoredExecutablePath(t *testing.T) {
-	binDir := filepath.Join(t.TempDir(), "MediaGo Drama Resources")
+func TestAgentBackendServiceIgnoresLegacyCodexManifest(t *testing.T) {
+	binDir := filepath.Join(t.TempDir(), "agent dist")
 	agentDir := filepath.Join(binDir, "codex")
-	if err := os.MkdirAll(agentDir, 0o755); err != nil {
-		t.Fatalf("MkdirAll() error = %v", err)
+	if err := os.MkdirAll(agentDir, 0755); err != nil {
+		t.Fatal(err)
 	}
-	manifest := `{"id":"codex","bin":"codex-acp","args":[],"version":"1.1.2"}`
-	if err := os.WriteFile(filepath.Join(agentDir, "agent.json"), []byte(manifest), 0o644); err != nil {
-		t.Fatalf("WriteFile() error = %v", err)
+	if err := os.WriteFile(filepath.Join(agentDir, "agent.json"), []byte("{\"id\":\"codex\",\"bin\":\"old-codex-acp\",\"args\":[],\"version\":\"0.144\"}"), 0600); err != nil {
+		t.Fatal(err)
 	}
-
-	store := NewAgentBackendServiceWithBinDir("", binDir, "codex")
-	argv := store.ActiveArgv()
-
-	assertArgv(t, argv, []string{filepath.Join(binDir, "codex", "codex-acp")})
-	if len(argv) != 1 {
-		t.Fatalf("len(ActiveArgv()) = %d, want 1", len(argv))
-	}
-}
-
-func TestAgentBackendServiceResolvesVendoredCodexEnvironment(t *testing.T) {
-	binDir := filepath.Join(t.TempDir(), "MediaGo Drama Resources")
-	agentDir := filepath.Join(binDir, "codex")
-	if err := os.MkdirAll(agentDir, 0o755); err != nil {
-		t.Fatalf("MkdirAll() error = %v", err)
-	}
-	manifest := `{"id":"codex","bin":"codex-acp","args":[],"version":"1.1.2","codexBin":"codex/vendor/aarch64-apple-darwin/bin/codex","codexVersion":"0.144.0"}`
-	if err := os.WriteFile(filepath.Join(agentDir, "agent.json"), []byte(manifest), 0o644); err != nil {
-		t.Fatalf("WriteFile() error = %v", err)
-	}
-
-	store := NewAgentBackendServiceWithBinDir("", binDir, "codex")
-	env := store.ActiveEnv()
-	want := filepath.Join(agentDir, "codex", "vendor", "aarch64-apple-darwin", "bin", "codex")
-	if env["CODEX_PATH"] != want {
-		t.Fatalf("CODEX_PATH = %q, want %q", env["CODEX_PATH"], want)
-	}
-	if _, ok := env["DEFAULT_AUTH_REQUEST"]; ok {
-		t.Fatalf("vendored backend env should not force an authentication method: %#v", env)
-	}
-}
-
-func TestAgentBackendServiceCodexExecutable(t *testing.T) {
-	binDir := t.TempDir()
-	agentDir := filepath.Join(binDir, "codex")
-	codexPath := filepath.Join(agentDir, "vendor", "bin", "codex")
-	if err := os.MkdirAll(filepath.Dir(codexPath), 0o755); err != nil {
-		t.Fatalf("MkdirAll() error = %v", err)
-	}
-	manifest := `{"id":"codex","bin":"codex-acp","args":[],"version":"1.1.2","codexBin":"vendor/bin/codex"}`
-	if err := os.WriteFile(filepath.Join(agentDir, "agent.json"), []byte(manifest), 0o644); err != nil {
-		t.Fatalf("WriteFile(agent.json) error = %v", err)
-	}
-	if err := os.WriteFile(codexPath, []byte("binary"), 0o755); err != nil {
-		t.Fatalf("WriteFile(codex) error = %v", err)
-	}
-
-	store := NewAgentBackendServiceWithBinDir("", binDir, "opencode")
-	got, err := store.CodexExecutable()
-	if err != nil {
-		t.Fatalf("CodexExecutable() error = %v", err)
-	}
-	if got != codexPath {
-		t.Fatalf("CodexExecutable() = %q, want %q", got, codexPath)
-	}
-}
-
-func TestAgentBackendServiceCodexExecutableRejectsMissingBinary(t *testing.T) {
-	binDir := t.TempDir()
-	agentDir := filepath.Join(binDir, "codex")
-	if err := os.MkdirAll(agentDir, 0o755); err != nil {
-		t.Fatalf("MkdirAll() error = %v", err)
-	}
-	manifest := `{"id":"codex","bin":"codex-acp","args":[],"version":"1.1.2","codexBin":"vendor/bin/codex"}`
-	if err := os.WriteFile(filepath.Join(agentDir, "agent.json"), []byte(manifest), 0o644); err != nil {
-		t.Fatalf("WriteFile(agent.json) error = %v", err)
-	}
-
-	store := NewAgentBackendServiceWithBinDir("", binDir, "codex")
-	if _, err := store.CodexExecutable(); err == nil {
-		t.Fatal("CodexExecutable() error = nil, want missing binary error")
-	}
+	store := NewAgentBackendServiceWithBinDir("codex-acp", binDir, "codex")
+	assertArgv(t, store.ActiveArgv(), []string{"codex", "app-server"})
 }
 
 func TestLoadAgentManifestRejectsEscapingCodexPath(t *testing.T) {

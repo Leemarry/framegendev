@@ -16,6 +16,8 @@ const (
 	ExecutorRoute ExecutorType = "route"
 	// ExecutorCodex selects the signed-in Codex runtime.
 	ExecutorCodex ExecutorType = "codex"
+	// ExecutorDSH selects the local DeepSeek Harness agent.
+	ExecutorDSH ExecutorType = "dsh"
 )
 
 // ErrUnavailable reports that the selected text executor cannot be used.

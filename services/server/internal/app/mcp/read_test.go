@@ -43,7 +43,7 @@ func TestLoadSkillReadsWorkspaceSettingsDB(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LoadSkill() error = %v", err)
 	}
-	if output.Name != skillName || !strings.Contains(output.Content, skillBody) {
+	if output.Name != skillName || output.PackID != localPack.ID || !strings.Contains(output.Content, skillBody) {
 		t.Fatalf("LoadSkill() = %#v, want workspace skill body", output)
 	}
 	if output.Template != nil || strings.Contains(output.Content, "系统内置文档结构规则") {

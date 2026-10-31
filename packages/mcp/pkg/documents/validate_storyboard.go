@@ -31,18 +31,18 @@ type StoryboardValidateOptions struct {
 }
 
 // DefaultStoryboardValidateOptions returns the project-wide storyboard thresholds
-// taken from AGENTS.md「爆款内核」: one segment per H2, 25–60 shots, 4s segment floor,
-// 12s usual segment ceiling, 120–150 seconds per episode and a hard 30s cap.
+// aligned with the Plus contract: one segment per H2, 4–15 seconds;
+// the number and total duration of segments are project decisions.
 func DefaultStoryboardValidateOptions() StoryboardValidateOptions {
 	return StoryboardValidateOptions{
-		MinShots:          25,
-		MaxShots:          60,
-		MinSeconds:        4,
-		MaxSeconds:        12,
-		LongShotSeconds:   12,
-		HardMaxSeconds:    30,
-		MinEpisodeSeconds: 120,
-		MaxEpisodeSeconds: 150,
+		MinShots:          0,
+		MaxShots:          0,
+		MinSeconds:        PlusSegmentMinSeconds,
+		MaxSeconds:        PlusSegmentMaxSeconds,
+		LongShotSeconds:   PlusSegmentMaxSeconds,
+		HardMaxSeconds:    PlusSegmentMaxSeconds,
+		MinEpisodeSeconds: 0,
+		MaxEpisodeSeconds: 0,
 	}
 }
 
@@ -50,7 +50,9 @@ var (
 	storyboardHeadingPattern = regexp.MustCompile(`^##\s+(.+)$`)
 	storyboardH3Pattern      = regexp.MustCompile(`^###\s+`)
 	storyboardShotTitle      = regexp.MustCompile(`^(?:镜|段)(\d{2,3})\s+(\d+(?:\.\d+)?)s(?:\s*｜\s*(.*))?$`)
-	storyboardFieldPattern   = regexp.MustCompile(`^(景别|视角|运镜|时长|动作|台词)\s*[：:]\s*(.*)$`)
+	// The optional list marker keeps Markdown bullet style ("- 景别：近景")
+	// equivalent to the plain form ("景别：近景"); both are natural for agents.
+	storyboardFieldPattern   = regexp.MustCompile(`^(?:[-*+]\s+)?(景别|视角|运镜|时长|动作|台词)\s*[：:]\s*(.*)$`)
 	storyboardSecondsPattern = regexp.MustCompile(`^(\d+(?:\.\d+)?)\s*秒?$`)
 )
 
@@ -58,8 +60,8 @@ var (
 var storyboardRequiredFields = []string{"景别", "视角", "运镜", "时长", "动作", "台词"}
 
 // ValidateStoryboardDocument checks a storyboard document that follows the
-// "one shot per H2" contract: no H3, no tables, six fields per shot, a real
-// @mention per shot, and per-shot / per-episode duration limits.
+// "one shot per H2" contract: no H3, no tables, six fields per shot,
+// and per-shot / per-episode duration limits. Missing references are reviewed separately.
 func ValidateStoryboardDocument(content string, opts StoryboardValidateOptions) []StoryboardIssue {
 	if opts.MinShots == 0 && opts.MaxShots == 0 {
 		opts = DefaultStoryboardValidateOptions()
@@ -86,7 +88,7 @@ func ValidateStoryboardDocument(content string, opts StoryboardValidateOptions) 
 			issues = append(issues, StoryboardIssue{
 				Severity: "error",
 				Code:     "storyboard.h3",
-				Message:  "出现三级标题：分镜是一镜一个 H2，H3 会被后端丢弃，这一镜等于不存在",
+				Message:  "三级标题不是独立生成段；请使用普通正文描述段内镜头",
 				Line:     lineNumber,
 			})
 			continue
@@ -107,6 +109,8 @@ func ValidateStoryboardDocument(content string, opts StoryboardValidateOptions) 
 		if current < 0 {
 			continue
 		}
+
+		shots[current].raw = append(shots[current].raw, raw)
 
 		if strings.HasPrefix(trimmed, "|") {
 			issues = append(issues, StoryboardIssue{
@@ -156,20 +160,20 @@ func ValidateStoryboardDocument(content string, opts StoryboardValidateOptions) 
 		totalSeconds += shot.seconds
 	}
 
-	if len(shots) < opts.MinShots || len(shots) > opts.MaxShots {
+	if opts.MaxShots > 0 && (len(shots) < opts.MinShots || len(shots) > opts.MaxShots) {
 		issues = append(issues, StoryboardIssue{
 			Severity: "warning",
 			Code:     "storyboard.shot_count",
-			Message: fmt.Sprintf("镜头数 %d，建议 %d–%d 个", len(shots), opts.MinShots, opts.MaxShots),
+			Message:  fmt.Sprintf("镜头数 %d，建议 %d–%d 个", len(shots), opts.MinShots, opts.MaxShots),
 			Line:     0,
 		})
 	}
 
-	if totalSeconds < opts.MinEpisodeSeconds || totalSeconds > opts.MaxEpisodeSeconds {
+	if opts.MaxEpisodeSeconds > 0 && (totalSeconds < opts.MinEpisodeSeconds || totalSeconds > opts.MaxEpisodeSeconds) {
 		issues = append(issues, StoryboardIssue{
 			Severity: "warning",
 			Code:     "storyboard.episode_duration",
-			Message: fmt.Sprintf("全集合计 %.1f 秒，建议 %.0f–%.0f 秒", totalSeconds, opts.MinEpisodeSeconds, opts.MaxEpisodeSeconds),
+			Message:  fmt.Sprintf("全集合计 %.1f 秒，建议 %.0f–%.0f 秒", totalSeconds, opts.MinEpisodeSeconds, opts.MaxEpisodeSeconds),
 			Line:     0,
 		})
 	}
@@ -179,6 +183,7 @@ func ValidateStoryboardDocument(content string, opts StoryboardValidateOptions) 
 
 type storyboardShot struct {
 	title           string
+	raw             []string
 	line            int
 	fields          map[string]string
 	seconds         float64
@@ -287,11 +292,17 @@ func validateStoryboardShot(shot storyboardShot, opts StoryboardValidateOptions)
 		}
 	}
 
+	if shot.hasDeclared && shot.hasSeconds {
+		if err := ValidateStoryboardSegmentTiming(StoryboardSegmentText(shot.title, shot.raw), opts.MinSeconds, opts.HardMaxSeconds, nil); err != nil {
+			issues = append(issues, StoryboardIssue{Severity: "error", Code: "storyboard.timing", Message: err.Error(), Line: shot.line, Shot: shot.title})
+		}
+	}
+
 	if shot.mentions == 0 {
 		issues = append(issues, StoryboardIssue{
-			Severity: "error",
+			Severity: "warning",
 			Code:     "storyboard.no_mention",
-			Message:  "这一镜没有 @引用：必须引用本镜出现的角色/场景/道具，锚点要真实存在",
+			Message:  "这一段没有 @引用，请核对是否需要使用角色、场景或道具作为参考",
 			Line:     shot.line,
 			Shot:     shot.title,
 		})

@@ -876,6 +876,55 @@ func TestServeFilePathRejectsPathsOutsideAllowedRoots(t *testing.T) {
 	}
 }
 
+func TestPathWithinRootOnDifferentWindowsVolumes(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("Windows volume names are required")
+	}
+	for _, test := range []struct {
+		path string
+		root string
+		want bool
+	}{
+		{`E:\project\library\image.png`, `C:\workspace\library`, false},
+		{`E:\project\library\image.png`, `e:\project\library`, true},
+		{`E:\project\other\image.png`, `E:\project\library`, false},
+	} {
+		got, err := pathWithinRoot(test.path, test.root)
+		if err != nil || got != test.want {
+			t.Fatalf("pathWithinRoot(%q, %q) = %v, %v; want %v", test.path, test.root, got, err, test.want)
+		}
+	}
+}
+
+func TestServeProjectAssetOnDifferentWindowsVolume(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("Windows volume names are required")
+	}
+	repos, err := repository.OpenWorkspaceRepositories(filepath.Join(t.TempDir(), "workspace.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	testutil.CloseDB(t, repos.DB)
+	if err := repos.Workspace.UpsertProject(domain.WorkspaceProjectModel{
+		ID: "cross-drive", Name: "cross-drive", ProjectDir: `E:\project`, RelativeDir: `E:\project`,
+		CreatedAt: time.Now(), UpdatedAt: time.Now(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	store := NewMediaAssetsFromRepository(repos.MediaAssets, `C:\workspace\library`, `C:\workspace`, repos.Workspace, nil)
+	asset := MediaAsset{ID: "asset", ProjectID: "cross-drive", FilePath: `E:\project\library\image.png`, PosterPath: `E:\project\library\poster.jpg`}
+	if got, err := store.ServeFilePath(asset); err != nil || got != asset.FilePath {
+		t.Fatalf("project asset = %q, %v", got, err)
+	}
+	if got, err := store.ServePosterFilePath(asset); err != nil || got != asset.PosterPath {
+		t.Fatalf("project poster = %q, %v", got, err)
+	}
+	asset.FilePath = `E:\outside\secret.png`
+	if _, err := store.ServeFilePath(asset); err == nil {
+		t.Fatal("path outside the project was accepted")
+	}
+}
+
 func TestServePosterFilePathRejectsPathsOutsideAllowedRoots(t *testing.T) {
 	workspaceRoot := t.TempDir()
 	globalDir := filepath.Join(workspaceRoot, "library")

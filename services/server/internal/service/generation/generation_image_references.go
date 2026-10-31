@@ -94,7 +94,12 @@ func stripGenerationDocumentImageLines(markdown string) string {
 	for _, line := range lines {
 		cleaned := generationMarkdownInlineImagePattern.ReplaceAllString(line, "")
 		cleaned = generationMarkdownReferenceImagePattern.ReplaceAllString(cleaned, "")
+		// 只在图片语法被剥掉后丢弃残行，避免改动用户原本的空白排版；
+		// 剥完只剩引用标记（"> "）的行同样丢弃，否则模型会看到孤立引号。
 		if strings.TrimSpace(cleaned) == "" && strings.TrimSpace(line) != "" {
+			continue
+		}
+		if cleaned != line && strings.Trim(strings.TrimSpace(cleaned), ">") == "" {
 			continue
 		}
 		result = append(result, cleaned)

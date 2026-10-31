@@ -43,37 +43,48 @@ type GenerationStylePreset struct {
 
 // GenerationMessageRequest creates or retries a generation request.
 type GenerationMessageRequest struct {
-	BatchID            string                               `json:"-"`
-	BatchItemID        string                               `json:"-"`
-	BatchIndex         int                                  `json:"-"`
-	Kind               string                               `json:"kind" ts:"Kind"`
-	ConversationID     string                               `json:"sessionId,omitempty"`
-	ScopeID            string                               `json:"-"`
-	ProjectID          string                               `json:"projectId,omitempty"`
-	ProjectName        string                               `json:"-"`
-	DocumentID         string                               `json:"documentId,omitempty"`
-	SectionID          string                               `json:"sectionId,omitempty"`
-	DocumentContext    *GenerationDocumentContext           `json:"documentContext,omitempty"`
-	CapabilityID       string                               `json:"capabilityId,omitempty"`
-	ResourceType       string                               `json:"resourceType,omitempty"`
-	NotificationTarget *GenerationNotificationTarget        `json:"notificationTarget,omitempty"`
-	RouteID            string                               `json:"routeId"`
-	FamilyID           string                               `json:"familyId,omitempty"`
-	VersionID          string                               `json:"versionId,omitempty"`
-	Provider           string                               `json:"provider,omitempty"`
-	TextExecutor       string                               `json:"textExecutor,omitempty"`
-	ModelID            string                               `json:"modelId"`
-	Model              string                               `json:"model"`
-	Prompt             string                               `json:"prompt"`
-	PromptSupplements  []GenerationPromptSupplementRequest  `json:"promptSupplements,omitempty"`
-	AssetTitle         string                               `json:"assetTitle,omitempty"`
-	ReferenceURLs      []string                             `json:"referenceUrls"`
-	ReferenceMedia     []coregeneration.ReferenceMedia      `json:"referenceMedia,omitempty"`
-	ReferenceAssetIDs  []string                             `json:"referenceAssetIds"`
-	ReferenceBindings  []GenerationReferenceBinding         `json:"referenceBindings,omitempty"`
-	Params             map[string]any                       `json:"params"`
-	PromptOptimization *GenerationPromptOptimizationRequest `json:"promptOptimization,omitempty"`
-	SourceRefs         []ContentSourceRef                   `json:"sourceRefs,omitempty"`
+	BatchID         string                     `json:"-"`
+	BatchItemID     string                     `json:"-"`
+	BatchIndex      int                        `json:"-"`
+	Kind            string                     `json:"kind" ts:"Kind"`
+	ConversationID  string                     `json:"sessionId,omitempty"`
+	ScopeID         string                     `json:"-"`
+	ProjectID       string                     `json:"projectId,omitempty"`
+	ProjectName     string                     `json:"-"`
+	DocumentID      string                     `json:"documentId,omitempty"`
+	SectionID       string                     `json:"sectionId,omitempty"`
+	DocumentContext *GenerationDocumentContext `json:"documentContext,omitempty"`
+	// DocumentSectionHeading is the raw heading line of the document section the
+	// request resolved to, for example "## 镜01 4s｜檐雨·上弦". The segment
+	// contract (段内时长、镜头时间) lives on that line, so validation reads it
+	// from the document instead of requiring the caller to repeat it inside the
+	// editable prompt body. Server-filled, never accepted from a client.
+	DocumentSectionHeading string                               `json:"-"`
+	CapabilityID           string                               `json:"capabilityId,omitempty"`
+	ResourceType           string                               `json:"resourceType,omitempty"`
+	NotificationTarget     *GenerationNotificationTarget        `json:"notificationTarget,omitempty"`
+	RouteID                string                               `json:"routeId"`
+	FamilyID               string                               `json:"familyId,omitempty"`
+	VersionID              string                               `json:"versionId,omitempty"`
+	Provider               string                               `json:"provider,omitempty"`
+	TextExecutor           string                               `json:"textExecutor,omitempty"`
+	ModelID                string                               `json:"modelId"`
+	Model                  string                               `json:"model"`
+	Prompt                 string                               `json:"prompt"`
+	PromptSupplements      []GenerationPromptSupplementRequest  `json:"promptSupplements,omitempty"`
+	AssetTitle             string                               `json:"assetTitle,omitempty"`
+	ReferenceURLs          []string                             `json:"referenceUrls"`
+	ReferenceMedia         []coregeneration.ReferenceMedia      `json:"referenceMedia,omitempty"`
+	ReferenceAssetIDs      []string                             `json:"referenceAssetIds"`
+	ReferenceBindings      []GenerationReferenceBinding         `json:"referenceBindings,omitempty"`
+	Params                 map[string]any                       `json:"params"`
+	PromptOptimization     *GenerationPromptOptimizationRequest `json:"promptOptimization,omitempty"`
+	// PromptOptimizationMeta is filled by the server once it has identified a
+	// storyboard optimization. It carries the original segment, the previous
+	// shot context and the snapshot metadata through the text task; it is never
+	// serialized to the client.
+	PromptOptimizationMeta *GenerationPromptOptimizationMeta `json:"-"`
+	SourceRefs             []ContentSourceRef                `json:"sourceRefs,omitempty"`
 }
 
 // ContentSourceRef identifies formal content inserted from an installed pack.
@@ -98,6 +109,10 @@ type GenerationBatchRequest struct {
 	ProjectID         string                       `json:"projectId,omitempty"`
 	ScopeID           string                       `json:"scopeId,omitempty"`
 	Items             []GenerationBatchItemRequest `json:"items"`
+	// PromptOptimization is the batch-wide optimization configuration. It is
+	// stored once on the batch header and applied per item by the runner, so a
+	// batch never carries N divergent copies of the same settings.
+	PromptOptimization *GenerationPromptOptimizationRequest `json:"promptOptimization,omitempty"`
 }
 
 // GenerationBatchItemRequest is one ordered child request in a generation batch.
@@ -110,6 +125,8 @@ type GenerationBatchItemRequest struct {
 }
 
 // GenerationBatchItemResponse reports one child submission without failing its siblings.
+// Async batches return every accepted item as "queued" with no taskId: the task
+// only exists once the background runner has optimized and submitted that item.
 type GenerationBatchItemResponse struct {
 	ID              string `json:"id"`
 	Index           int    `json:"index"`
@@ -120,7 +137,9 @@ type GenerationBatchItemResponse struct {
 	Error           string `json:"error,omitempty"`
 }
 
-// GenerationBatchResponse reports the ordered result of a batch submission.
+// GenerationBatchResponse reports the ordered result of a batch acceptance.
+// Status is queued (all items accepted), partial (some rejected up front) or
+// failed (nothing accepted). It never means the images exist.
 type GenerationBatchResponse struct {
 	ID       string                        `json:"id"`
 	Status   string                        `json:"status"`
@@ -130,15 +149,39 @@ type GenerationBatchResponse struct {
 	Items    []GenerationBatchItemResponse `json:"items"`
 }
 
+// GenerationBatchItemRecord is one durable child slot of an async batch,
+// including the phases that precede owning a generation task.
+type GenerationBatchItemRecord struct {
+	ID                 string `json:"id"`
+	Index              int    `json:"index"`
+	Status             string `json:"status"`
+	TaskID             string `json:"taskId,omitempty"`
+	OptimizationTaskID string `json:"optimizationTaskId,omitempty"`
+	OptimizedPrompt    string `json:"optimizedPrompt,omitempty"`
+	// OptimizationError records a degraded run: the item was still generated,
+	// but with the original prompt because optimization failed. It is not a
+	// generation error and must not be shown as one.
+	OptimizationError string `json:"optimizationError,omitempty"`
+	Message           string `json:"message,omitempty"`
+	Error             string `json:"error,omitempty"`
+	ErrorCode         string `json:"errorCode,omitempty"`
+	Retryable         bool   `json:"retryable,omitempty"`
+	Attempts          int    `json:"attempts,omitempty"`
+	UpdatedAt         string `json:"updatedAt,omitempty"`
+}
+
 // GenerationBatchTasksResponse returns the current persisted state of a batch's child tasks.
 type GenerationBatchTasksResponse struct {
-	ID        string                 `json:"id"`
-	Status    string                 `json:"status"`
-	Total     int                    `json:"total"`
-	Active    int                    `json:"active"`
-	Completed int                    `json:"completed"`
-	Failed    int                    `json:"failed"`
-	Tasks     []GenerationTaskRecord `json:"tasks"`
+	ID         string                      `json:"id"`
+	Status     string                      `json:"status"`
+	Total      int                         `json:"total"`
+	Queued     int                         `json:"queued"`
+	Optimizing int                         `json:"optimizing"`
+	Active     int                         `json:"active"`
+	Completed  int                         `json:"completed"`
+	Failed     int                         `json:"failed"`
+	Items      []GenerationBatchItemRecord `json:"items"`
+	Tasks      []GenerationTaskRecord      `json:"tasks"`
 }
 
 // GenerationReferenceBinding maps a document mention to a concrete reference.
@@ -164,7 +207,58 @@ type GenerationPromptOptimizationRequest struct {
 	ReferenceID       string         `json:"referenceId,omitempty"`
 	ReferenceName     string         `json:"referenceName,omitempty"`
 	ReferencePrompt   string         `json:"referencePrompt"`
+	Instructions      string         `json:"instructions,omitempty"`
 	Params            map[string]any `json:"params,omitempty"`
+	// TargetKind is the media kind the optimized prompt is meant for. It decides
+	// whether the server applies the video optimizer and the storyboard contract.
+	TargetKind string `json:"targetKind,omitempty"`
+	// ReferencePreviousShot controls whether a storyboard optimization reads the
+	// previous shot. Nil means enabled, matching the UI default.
+	ReferencePreviousShot *bool `json:"referencePreviousShot,omitempty"`
+	// HistorySessionID identifies the originating generation session when there is no document section.
+	HistorySessionID string `json:"historySessionId,omitempty"`
+}
+
+// GenerationPromptOptimizationMeta is the server-only carrier for one storyboard
+// optimization: the segment as it was before the run, the section heading used
+// for persistence, and the previous-shot context that was actually sent to the
+// model. It is never accepted from or returned to clients.
+type GenerationPromptOptimizationMeta struct {
+	Storyboard        bool
+	Source            string
+	Original          string
+	SectionHeading    string
+	ProjectID         string
+	DocumentID        string
+	SectionID         string
+	HistorySessionID  string
+	TargetKind        string
+	SectionTitle      string
+	PreviousSectionID string
+	PreviousContext   string
+	ContextError      error `json:"-"`
+	ReferenceID       string
+	ReferenceName     string
+	Model             string
+	RouteID           string
+	Origin            string
+}
+
+// GenerationPromptOptimizationSnapshot is one saved optimization for a section.
+type GenerationPromptOptimizationSnapshot struct {
+	ID                string `json:"id"`
+	SectionTitle      string `json:"sectionTitle,omitempty"`
+	OriginalMarkdown  string `json:"originalMarkdown"`
+	SourcePrompt      string `json:"sourcePrompt,omitempty"`
+	OptimizedMarkdown string `json:"optimizedMarkdown"`
+	Model             string `json:"model,omitempty"`
+	ReferenceName     string `json:"referenceName,omitempty"`
+	CreatedAt         string `json:"createdAt"`
+}
+
+// GenerationPromptOptimizationHistoryResponse lists saved section optimizations.
+type GenerationPromptOptimizationHistoryResponse struct {
+	Snapshots []GenerationPromptOptimizationSnapshot `json:"snapshots"`
 }
 
 // GenerationOptimizeAndGenerateResponse returns both persisted steps of an optimized generation.
@@ -287,12 +381,23 @@ type GenerationNotificationsResponse struct {
 
 // GenerationNotificationEvent is one SSE payload for generation notifications.
 type GenerationNotificationEvent struct {
-	ID           string                           `json:"id"`
-	Type         string                           `json:"type"`
-	ProjectID    string                           `json:"projectId,omitempty"`
-	Notification GenerationNotificationRecord     `json:"notification"`
-	Task         *GenerationNotificationEventTask `json:"task,omitempty"`
-	CreatedAt    string                           `json:"createdAt"`
+	ID           string                            `json:"id"`
+	Type         string                            `json:"type"`
+	ProjectID    string                            `json:"projectId,omitempty"`
+	Notification GenerationNotificationRecord      `json:"notification"`
+	Task         *GenerationNotificationEventTask  `json:"task,omitempty"`
+	Batch        *GenerationNotificationEventBatch `json:"batch,omitempty"`
+	CreatedAt    string                            `json:"createdAt"`
+}
+
+// GenerationNotificationEventBatch identifies an async batch whose phase just
+// changed. Clients refetch the batch detail instead of reading state from the
+// event, so per-item state never travels over the stream.
+type GenerationNotificationEventBatch struct {
+	ID     string `json:"id"`
+	Kind   string `json:"kind,omitempty"`
+	Status string `json:"status"`
+	Total  int    `json:"total,omitempty"`
 }
 
 // GenerationNotificationEventTask summarizes the task behind a terminal

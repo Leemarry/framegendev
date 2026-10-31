@@ -8,15 +8,25 @@ import (
 	"strings"
 
 	"github.com/mediago-dev/mediago-drama/services/server/internal/platform/codexapp"
+	"github.com/mediago-dev/mediago-drama/services/server/internal/service/prompttemplates"
 )
 
 const codexUtilityInstructions = `You are running a text-only utility task inside MediaGo Drama.
 Do not inspect files, execute commands, call tools, access the network, or modify the workspace.
 Follow the supplied text instructions and return only the requested final text.`
 
+// utilityTemplateID is the editable template that owns the shared text-executor
+// contract; Codex and DeepSeek Harness both read it.
+const utilityTemplateID = "TEXT_UTILITY"
+
+// utilityInstructions returns the applied text-executor contract.
+func utilityInstructions() string {
+	return prompttemplates.ResolveContent(context.Background(), utilityTemplateID, codexUtilityInstructions)
+}
+
 type codexSessionFactory func(context.Context, string) (codexapp.Client, error)
 
-// CodexBackend runs isolated text-only turns through a signed-in Codex runtime.
+// CodexBackend runs isolated text-only turns through the selected native Codex runtime.
 type CodexBackend struct {
 	binPath        string
 	workingDir     string
@@ -32,6 +42,11 @@ func NewCodexBackend(binPath string, workingDir string) *CodexBackend {
 			return codexapp.Start(ctx, binPath)
 		},
 	}
+}
+
+// NewResolvedCodexBackend uses the shared native runtime source for every text turn.
+func NewResolvedCodexBackend(workingDir string, factory func(context.Context) (codexapp.Client, error)) *CodexBackend {
+	return &CodexBackend{binPath: "native", workingDir: workingDir, sessionFactory: func(ctx context.Context, _ string) (codexapp.Client, error) { return factory(ctx) }}
 }
 
 // Complete executes one ephemeral Codex turn and returns its final agent message.
@@ -54,7 +69,7 @@ func (backend *CodexBackend) Complete(ctx context.Context, request Request) (Res
 		defer os.RemoveAll(tempDir)
 	}
 
-	developerInstructions := codexUtilityInstructions
+	developerInstructions := utilityInstructions()
 	if instruction := strings.TrimSpace(request.SystemInstruction); instruction != "" {
 		developerInstructions += "\n\n" + instruction
 	}
@@ -67,7 +82,7 @@ func (backend *CodexBackend) Complete(ctx context.Context, request Request) (Res
 	if workingDir != "" {
 		threadParams["cwd"] = workingDir
 	}
-	if model := strings.TrimSpace(request.Model); model != "" {
+	if model := codexapp.SelectionOverride(request.Model); model != "" {
 		threadParams["model"] = model
 	}
 	var threadResponse struct {
@@ -152,7 +167,7 @@ func (backend *CodexBackend) Complete(ctx context.Context, request Request) (Res
 			if event.Turn.Status != "completed" {
 				message := "Codex text turn did not complete"
 				if event.Turn.Error != nil && strings.TrimSpace(event.Turn.Error.Message) != "" {
-					message = strings.TrimSpace(event.Turn.Error.Message)
+					message = codexapp.SafeMessage(event.Turn.Error.Message)
 				}
 				return Result{}, fmt.Errorf("Codex text turn %s: %s", event.Turn.Status, message)
 			}
@@ -165,7 +180,7 @@ func (backend *CodexBackend) Complete(ctx context.Context, request Request) (Res
 			}
 			model := strings.TrimSpace(threadResponse.Model)
 			if model == "" {
-				model = strings.TrimSpace(request.Model)
+				model = codexapp.SelectionOverride(request.Model)
 			}
 			return Result{Text: text, Executor: ExecutorCodex, Model: model}, nil
 		}

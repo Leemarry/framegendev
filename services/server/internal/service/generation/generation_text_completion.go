@@ -71,10 +71,43 @@ func (workflow *GenerationService) SetCodexTextBackend(
 	workflow.SetTextCompletionService(textcompletion.NewService(routeBackend, backend, routeAvailable, available))
 }
 
+// SetDSHTextBackend registers the local DeepSeek Harness as a text executor.
+// It must run after SetCodexTextBackend, which creates the completion service;
+// DSH is only reached when neither a text route nor Codex is available, so
+// registering it never changes an existing setup's choice.
+func (workflow *GenerationService) SetDSHTextBackend(
+	backend textcompletion.Backend,
+	available textcompletion.AvailabilityFunc,
+) {
+	if workflow == nil || workflow.textCompletion == nil {
+		return
+	}
+	workflow.textCompletion.UseDSH(backend, available)
+}
+
+// TextExecutors reports which internal text executors can run right now. It
+// mirrors the picker in the UI so an option is only offered when it will work.
+func (workflow *GenerationService) TextExecutors(ctx context.Context) map[string]bool {
+	if workflow == nil || workflow.textCompletion == nil {
+		return map[string]bool{}
+	}
+	available := workflow.textCompletion.AvailableExecutors(ctx)
+	executors := make(map[string]bool, len(available))
+	for executor, ok := range available {
+		executors[string(executor)] = ok
+	}
+	return executors
+}
+
 func (workflow *GenerationService) completeTextWithRoute(ctx context.Context, request TextCompletionRequest) (string, error) {
 	prompt := strings.TrimSpace(request.Prompt)
 	if prompt == "" {
 		return "", fmt.Errorf("prompt is required")
+	}
+	if system := strings.TrimSpace(request.SystemInstruction); system != "" {
+		// The generation route only carries one prompt field; keep the planner's
+		// output contract in front of the user/storyboard data.
+		prompt = system + "\n\n" + prompt
 	}
 	route, err := workflow.resolveConfiguredTextRoute(request.RouteID)
 	if err != nil {

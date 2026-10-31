@@ -2,19 +2,19 @@ package agent
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"sync"
 )
 
 const (
 	defaultAgentBackendID      = "codex"
-	defaultAgentBackendCommand = "codex-acp"
+	defaultAgentBackendCommand = "codex app-server"
 	customAgentBackendID       = "custom"
 	dshAgentBackendID          = "dsh"
 	dshAgentBackendCommand     = "dsh-acp"
@@ -46,11 +46,12 @@ type AgentBackendsPayload struct {
 
 // AgentBackendService keeps the configured ACP backends and active backend in memory.
 type AgentBackendService struct {
-	mu        sync.RWMutex
-	backends  []AgentBackend
-	activeID  string
-	binDir    string
-	persister func(string) error
+	codexHealthCheck func(context.Context) AgentBackendHealth
+	mu               sync.RWMutex
+	backends         []AgentBackend
+	activeID         string
+	binDir           string
+	persister        func(string) error
 
 	// DeepSeek Harness location, mirrored from server config so the backend can
 	// be self-checked with exactly the values handed to the adapter process.
@@ -78,6 +79,9 @@ func NewAgentBackendServiceWithBinDir(initialCommand string, binDir string, acti
 	backends := builtinAgentBackends()
 	activeID := defaultAgentBackendID
 	command := normalizeAgentBackendCommand(initialCommand)
+	if command == "codex-acp" {
+		command = defaultAgentBackendCommand
+	}
 	if command != "" {
 		for _, backend := range backends {
 			if normalizeAgentBackendCommand(backend.Command) == command {
@@ -220,7 +224,7 @@ func (store *AgentBackendService) ActiveArgv() []string {
 	command := store.activeCommandLocked()
 	store.mu.RUnlock()
 
-	if strings.TrimSpace(binDir) != "" && strings.TrimSpace(activeID) != "" {
+	if activeID != defaultAgentBackendID && strings.TrimSpace(binDir) != "" && strings.TrimSpace(activeID) != "" {
 		if manifest, err := loadAgentManifest(binDir, activeID); err == nil {
 			if argv := manifestArgv(binDir, activeID, manifest); len(argv) > 0 {
 				return argv
@@ -229,59 +233,6 @@ func (store *AgentBackendService) ActiveArgv() []string {
 	}
 
 	return splitAgentBackendCommand(command)
-}
-
-// ActiveEnv returns environment variables required by the active vendored backend.
-func (store *AgentBackendService) ActiveEnv() map[string]string {
-	if store == nil {
-		return map[string]string{}
-	}
-
-	store.mu.RLock()
-	activeID := store.activeID
-	binDir := store.binDir
-	store.mu.RUnlock()
-	if strings.TrimSpace(binDir) == "" || strings.TrimSpace(activeID) == "" {
-		return map[string]string{}
-	}
-	manifest, err := loadAgentManifest(binDir, activeID)
-	if err != nil || manifest.CodexBin == "" {
-		return map[string]string{}
-	}
-	return map[string]string{
-		"CODEX_PATH": filepath.Join(binDir, activeID, manifest.CodexBin),
-	}
-}
-
-// CodexExecutable returns the vendored Codex executable for the built-in Codex backend.
-func (store *AgentBackendService) CodexExecutable() (string, error) {
-	if store == nil {
-		return "", fmt.Errorf("agent backend service is unavailable")
-	}
-
-	store.mu.RLock()
-	binDir := store.binDir
-	store.mu.RUnlock()
-	if strings.TrimSpace(binDir) == "" {
-		return "", fmt.Errorf("agent bin dir is empty")
-	}
-
-	manifest, err := loadAgentManifest(binDir, defaultAgentBackendID)
-	if err != nil {
-		return "", err
-	}
-	if manifest.CodexBin == "" {
-		return "", fmt.Errorf("codex executable is missing from the agent manifest")
-	}
-	path := filepath.Join(binDir, defaultAgentBackendID, manifest.CodexBin)
-	info, err := os.Stat(path)
-	if err != nil {
-		return "", fmt.Errorf("checking codex executable %s: %w", path, err)
-	}
-	if info.IsDir() || (runtime.GOOS != "windows" && info.Mode()&0o111 == 0) {
-		return "", fmt.Errorf("codex executable %s is not executable", path)
-	}
-	return path, nil
 }
 
 func (store *AgentBackendService) activeCommandLocked() string {
@@ -303,7 +254,7 @@ func builtinAgentBackends() []AgentBackend {
 			ID:          defaultAgentBackendID,
 			Name:        "Codex",
 			Command:     defaultAgentBackendCommand,
-			Description: "默认 Codex ACP 后端。",
+			Description: "使用本机 Codex Agent，默认跟随本机配置。",
 			IsBuiltin:   true,
 		},
 		{

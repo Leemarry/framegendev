@@ -37,7 +37,7 @@ func (workflow *GenerationService) StreamGenerationText(
 	payload.ModelID = strings.TrimSpace(payload.ModelID)
 	payload.Model = strings.TrimSpace(payload.Model)
 	switch textcompletion.ExecutorType(payload.TextExecutor) {
-	case "", textcompletion.ExecutorAuto, textcompletion.ExecutorRoute, textcompletion.ExecutorCodex:
+	case "", textcompletion.ExecutorAuto, textcompletion.ExecutorRoute, textcompletion.ExecutorCodex, textcompletion.ExecutorDSH:
 	default:
 		return http.StatusBadRequest, fmt.Errorf("unknown text executor %q", payload.TextExecutor)
 	}
@@ -145,6 +145,7 @@ func (workflow *GenerationService) StreamGenerationText(
 			generationRequest,
 			task,
 			conversation,
+			payload.PromptOptimizationMeta,
 			emit,
 		)
 	}
@@ -157,6 +158,7 @@ func (workflow *GenerationService) StreamGenerationText(
 				generationRequest,
 				task,
 				conversation,
+				payload.PromptOptimizationMeta,
 				emit,
 			)
 		}
@@ -181,7 +183,7 @@ func (workflow *GenerationService) StreamGenerationText(
 		}
 		if err != nil {
 			partialText := builder.String()
-			message := workflow.persistTextStreamFailure(task, partialText, err)
+			message := workflow.persistTextStreamFailure(task, partialText, err, usage)
 			workflow.appendStudioAssistantTranscript(conversation, message)
 			return http.StatusOK, emit(GenerationTextStreamEvent{
 				Type:           "error",
@@ -217,7 +219,14 @@ func (workflow *GenerationService) StreamGenerationText(
 		}
 	}
 
-	text := builder.String()
+	validated, err := mergeStoryboardChanges(payload.PromptOptimizationMeta, builder.String())
+	if err != nil {
+		return workflow.failStoryboardOptimization(task, conversation, err, emit)
+	}
+	text, err := workflow.finalizeStoryboardOptimization(ctx, payload.PromptOptimizationMeta, task.ID, validated)
+	if err != nil {
+		return workflow.failStoryboardOptimization(task, conversation, err, emit)
+	}
 	message := "文本生成已完成。"
 	if strings.TrimSpace(text) == "" {
 		message = "文本生成已完成，但未返回文本。"
@@ -236,7 +245,7 @@ func (workflow *GenerationService) StreamGenerationText(
 
 func (workflow *GenerationService) shouldUseExecutorText(payload GenerationMessageRequest) bool {
 	switch textcompletion.ExecutorType(payload.TextExecutor) {
-	case textcompletion.ExecutorCodex:
+	case textcompletion.ExecutorCodex, textcompletion.ExecutorDSH:
 		return true
 	case textcompletion.ExecutorRoute:
 		return false
@@ -261,7 +270,7 @@ func (workflow *GenerationService) streamGenerationTextWithExecutor(
 	if executor == "" {
 		executor = textcompletion.ExecutorAuto
 	}
-	if executor != textcompletion.ExecutorAuto && executor != textcompletion.ExecutorCodex {
+	if executor != textcompletion.ExecutorAuto && executor != textcompletion.ExecutorCodex && executor != textcompletion.ExecutorDSH {
 		return http.StatusBadRequest, fmt.Errorf("unknown text executor %q", payload.TextExecutor)
 	}
 
@@ -341,6 +350,14 @@ func (workflow *GenerationService) streamGenerationTextWithExecutor(
 			Error:          err.Error(),
 		})
 	}
+	text, err = mergeStoryboardChanges(payload.PromptOptimizationMeta, text)
+	if err != nil {
+		return workflow.failStoryboardOptimization(task, conversation, err, emit)
+	}
+	text, err = workflow.finalizeStoryboardOptimization(ctx, payload.PromptOptimizationMeta, task.ID, text)
+	if err != nil {
+		return workflow.failStoryboardOptimization(task, conversation, err, emit)
+	}
 	completedResponse := GenerationMessageResponse{
 		ID:      task.ID,
 		Role:    "assistant",
@@ -375,14 +392,32 @@ func (workflow *GenerationService) prepareTextPromptOptimization(
 	if err := workflow.validatePromptOptimization(optimization); err != nil {
 		return http.StatusBadRequest, err
 	}
-	payload.Prompt = promptOptimizationUserPrompt(optimization, payload.Prompt)
+	source := payload.Prompt
+	meta := workflow.buildPromptOptimizationMeta(ctx, payload, optimization, source, promptOptimizationOriginPanel)
+	if meta != nil && meta.ContextError != nil {
+		return http.StatusInternalServerError, meta.ContextError
+	}
+	previousContext := ""
+	if meta != nil {
+		payload.PromptOptimizationMeta = meta
+		previousContext = meta.PreviousContext
+	}
+	// Video optimization always takes its base instruction from the backend
+	// VIDEO_PROMPT_OPTIMIZE entry; the client no longer sends a competing copy.
+	if strings.EqualFold(optimization.TargetKind, "video") || isVideoGenerationRequest(*payload) {
+		payload.Params = withSystemInstruction(payload.Params, videoPromptOptimizationSystemInstruction())
+	}
+	payload.Prompt = storyboardOptimizationPrompt(promptOptimizationUserPrompt(optimization, source, previousContext), meta)
 	payload.PromptOptimization = nil
 	return http.StatusOK, nil
 }
 
-func (workflow *GenerationService) persistTextStreamFailure(task GenerationTaskRecord, partialText string, failure error) GenerationMessageResponse {
+func (workflow *GenerationService) persistTextStreamFailure(task GenerationTaskRecord, partialText string, failure error, usage ...GenerationUsage) GenerationMessageResponse {
 	messageResponse := FailedGenerationResponse(task.ID, failure)
 	messageResponse.Text = partialText
+	if len(usage) > 0 {
+		messageResponse.Usage = usage[0]
+	}
 	failedTask := GenerationTaskWithMessage(task, messageResponse)
 	if err := workflow.generationTasks.Upsert(failedTask); err != nil {
 		slog.Error("generation text stream failure could not be saved", "task_id", task.ID, "error", err)
@@ -398,6 +433,7 @@ func (workflow *GenerationService) generateGenerationTextWithoutStream(
 	request coregeneration.Request,
 	task GenerationTaskRecord,
 	conversation GenerationConversationRecord,
+	meta *GenerationPromptOptimizationMeta,
 	emit func(GenerationTextStreamEvent) error,
 ) (int, error) {
 	response, err := workflow.generateWithProvider(
@@ -421,7 +457,29 @@ func (workflow *GenerationService) generateGenerationTextWithoutStream(
 	response.ID = task.ID
 	completedResponse := GenerationResponseFromCore(response, string(coregeneration.KindText))
 	completedResponse.ID = task.ID
+	completedResponse.Text, err = mergeStoryboardChanges(meta, completedResponse.Text)
+	if err != nil {
+		return workflow.failStoryboardOptimization(task, conversation, err, emit)
+	}
+	completedResponse.Text, err = workflow.finalizeStoryboardOptimization(ctx, meta, task.ID, completedResponse.Text)
+	if err != nil {
+		return workflow.failStoryboardOptimization(task, conversation, err, emit)
+	}
 	return workflow.finishGenerationTextTask(task, conversation, completedResponse, emit)
+}
+
+func (workflow *GenerationService) failStoryboardOptimization(
+	task GenerationTaskRecord,
+	conversation GenerationConversationRecord,
+	failure error,
+	emit func(GenerationTextStreamEvent) error,
+) (int, error) {
+	message := workflow.persistTextStreamFailure(task, "", failure)
+	workflow.appendStudioAssistantTranscript(conversation, message)
+	return http.StatusOK, emit(GenerationTextStreamEvent{
+		Type: "error", TaskID: task.ID, ConversationID: conversation.ID,
+		Status: "failed", Error: failure.Error(),
+	})
 }
 
 func (workflow *GenerationService) finishGenerationTextTask(

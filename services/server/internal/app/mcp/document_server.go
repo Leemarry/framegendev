@@ -59,7 +59,7 @@ func NewDocumentServerWithSkillRegistry(
 		projectID:     domain.CleanProjectID(projectID),
 		skillRegistry: skillRegistry,
 	}
-	toolServer.config.RolePersona = serviceagent.DefaultAgentPersona
+	toolServer.config.RolePersona = serviceagent.DefaultAgentPersona()
 	toolServer.config.AgentTag = firstNonEmpty(toolServer.config.AgentTag, serviceagent.DefaultAgentName)
 	slog.Debug(
 		"document mcp server starting",

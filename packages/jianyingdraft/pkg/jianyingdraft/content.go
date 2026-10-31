@@ -1,10 +1,13 @@
 package jianyingdraft
 
 import (
+	"crypto/sha1"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"math"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 )
@@ -286,7 +289,7 @@ func segmentObject(id string, materialID string, speedID string, shot normalized
 			"start":    targetStart,
 			"duration": shot.targetDuration,
 		},
-		"common_keyframes": []any{},
+		"common_keyframes": commonKeyframes(id, shot),
 		"keyframe_refs":    []any{},
 		"source_timerange": map[string]any{
 			"start":    shot.in,
@@ -323,6 +326,97 @@ func segmentObject(id string, materialID string, speedID string, shot normalized
 		},
 		"render_index": 0,
 	}
+}
+
+func commonKeyframes(segmentID string, shot normalizedShot) []any {
+	properties := []struct {
+		name  string
+		value float64
+	}{
+		{name: "Brightness", value: shot.color.Brightness},
+		{name: "Contrast", value: shot.color.Contrast},
+		{name: "Saturation", value: shot.color.Saturation},
+		{name: "Temperature", value: shot.color.Temperature},
+	}
+	lists := make([]any, 0, len(properties)+1)
+	for _, property := range properties {
+		if math.Abs(property.value) < 0.000001 {
+			continue
+		}
+		keyframes := []any{keyframeAt(segmentID, property.name, 0, 0, property.value)}
+		if shot.targetDuration > 0 {
+			keyframes = append(keyframes, keyframeAt(segmentID, property.name, 1, shot.targetDuration, property.value))
+		}
+		lists = append(lists, map[string]any{
+			"id":            keyframeListID(segmentID, property.name),
+			"keyframe_list": keyframes,
+			"material_id":   "",
+			"property_type": "KFType" + property.name,
+		})
+	}
+	if keyframes := volumeKeyframes(segmentID, shot); len(keyframes) > 0 {
+		lists = append(lists, map[string]any{
+			"id":            keyframeListID(segmentID, "Volume"),
+			"keyframe_list": keyframes,
+			"material_id":   "",
+			"property_type": "KFTypeVolume",
+		})
+	}
+	return lists
+}
+
+func volumeKeyframes(segmentID string, shot normalizedShot) []any {
+	if (shot.fadeIn <= 0 && shot.fadeOut <= 0) || shot.targetDuration <= 0 {
+		return nil
+	}
+	points := map[int64]float64{0: shot.volume}
+	if shot.fadeIn > 0 {
+		points[0] = 0
+		points[shot.fadeIn] = shot.volume
+	}
+	if shot.fadeOut > 0 {
+		points[shot.targetDuration-shot.fadeOut] = shot.volume
+		points[shot.targetDuration] = 0
+	} else {
+		points[shot.targetDuration] = shot.volume
+	}
+	offsets := make([]int64, 0, len(points))
+	for offset := range points {
+		offsets = append(offsets, offset)
+	}
+	sort.Slice(offsets, func(first, second int) bool { return offsets[first] < offsets[second] })
+	keyframes := make([]any, 0, len(offsets))
+	for index, offset := range offsets {
+		keyframes = append(keyframes, keyframeAt(segmentID, "Volume", index, offset, points[offset]))
+	}
+	return keyframes
+}
+
+func keyframeAt(segmentID string, property string, index int, offset int64, value float64) map[string]any {
+	return map[string]any{
+		"curveType": "Line",
+		"graphID":   "",
+		"left_control": map[string]any{
+			"x": jsonFloatZero,
+			"y": jsonFloatZero,
+		},
+		"right_control": map[string]any{
+			"x": jsonFloatZero,
+			"y": jsonFloatZero,
+		},
+		"id":          keyframeID(segmentID, property, index),
+		"time_offset": offset,
+		"values":      []any{jsonFloat(value)},
+	}
+}
+
+func keyframeListID(segmentID string, property string) string {
+	return keyframeID(segmentID, property, -1)
+}
+
+func keyframeID(segmentID string, property string, index int) string {
+	sum := sha1.Sum([]byte(segmentID + ":" + property + ":" + strconv.Itoa(index)))
+	return hex.EncodeToString(sum[:16])
 }
 
 func trackObject(id string, segments []map[string]any) map[string]any {

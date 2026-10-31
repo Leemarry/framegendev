@@ -121,9 +121,21 @@ func (draft *Draft) AddShotsContext(ctx context.Context, shots []Shot) error {
 				return fmt.Errorf("shot %d has non-finite transform", shotNumber)
 			}
 		}
+		color := ColorAdjust{}
+		if shot.Color != nil {
+			color = *shot.Color
+		}
+		for _, value := range []float64{color.Brightness, color.Contrast, color.Saturation, color.Temperature} {
+			if math.IsNaN(value) || math.IsInf(value, 0) || math.Abs(value) > 1.000001 {
+				return fmt.Errorf("shot %d has invalid color adjustment", shotNumber)
+			}
+		}
 		targetDuration := shot.TargetDuration
 		if targetDuration == 0 {
 			targetDuration = int64(math.Round(float64(duration) / speed))
+		}
+		if shot.FadeIn < 0 || shot.FadeOut < 0 || shot.FadeIn+shot.FadeOut > targetDuration {
+			return fmt.Errorf("shot %d has invalid fade range", shotNumber)
 		}
 		if math.IsNaN(speed) || math.IsInf(speed, 0) || speed < .25 || speed > 4 || volume < 0 || volume > 2 || math.IsNaN(volume) || math.IsInf(volume, 0) || targetDuration <= 0 || transform.Scale < .1 || transform.Scale > 3 || math.Abs(transform.X) > 1 || math.Abs(transform.Y) > 1 || math.Abs(transform.Rotation) > 180 || transform.Opacity < 0 || transform.Opacity > 1 || shot.TargetStart != nil && *shot.TargetStart < 0 {
 			return fmt.Errorf("shot %d has invalid edit parameters", shotNumber)
@@ -136,7 +148,7 @@ func (draft *Draft) AddShotsContext(ctx context.Context, shots []Shot) error {
 			in:          shot.In,
 			path:        absolutePath,
 			metadata:    metadata,
-			targetStart: shot.TargetStart, targetDuration: targetDuration, speed: speed, volume: volume, transform: transform,
+			targetStart: shot.TargetStart, targetDuration: targetDuration, speed: speed, volume: volume, fadeIn: shot.FadeIn, fadeOut: shot.FadeOut, transform: transform, color: color,
 		})
 	}
 

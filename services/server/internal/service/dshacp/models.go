@@ -16,12 +16,21 @@ const modelConfigID = "model"
 type Model struct {
 	ID   string
 	Name string
+	// Efforts are the reasoning levels this model accepts, in profile order.
+	// The levels are per-model, not global: the profile can offer high/max on
+	// one relay's model and add xhigh on another's, so a flat list would let
+	// the picker send a level the selected model rejects.
+	Efforts []string
 }
 
 // ModelDefaults is what the profile uses when nothing is overridden.
 type ModelDefaults struct {
 	Provider string
 	Model    string
+	// Reasoning is the profile's own default reasoning level. It matters for
+	// display: a picker that started on the first declared level would claim
+	// the run is on "off" while the profile actually runs "high".
+	Reasoning string
 }
 
 // ProfileCatalog reports the composed profile config of the DSH CLI.
@@ -29,8 +38,11 @@ type ProfileCatalog interface {
 	DumpConfig(context.Context) (string, error)
 }
 
-// DumpConfig runs `dsh --profile X --dump-config` and returns the composed YAML.
-// The result is cached: the dump is the single source of truth for models and
+// DumpConfig runs `dsh --profile X --patch <providers> --dump-config` and
+// returns the composed YAML. The provider overlay is the DSH app's own list, so
+// the dump — and everything derived from it: routes, credential names, models —
+// describes the configuration the user actually edits, not a stale copy. The
+// result is cached: the dump is the single source of truth for models and
 // required credential names, and it must not be re-run for every turn.
 func (runner *CLIRunner) DumpConfig(ctx context.Context) (string, error) {
 	runner.dumpOnce.Do(func() {
@@ -49,7 +61,22 @@ func (runner *CLIRunner) dumpConfigOnce(ctx context.Context) (string, error) {
 		profile = "headless"
 	}
 
-	cmd := newDSHCommand(ctx, command, []string{"--profile", profile, "--dump-config"})
+	overlay, err := runner.providerOverlay()
+	if err != nil {
+		return "", err
+	}
+	patchPath, cleanupPatch, err := writeProviderOverlayPatch(overlay)
+	if err != nil {
+		return "", err
+	}
+	defer cleanupPatch()
+	args := []string{"--profile", profile}
+	if patchPath != "" {
+		args = append(args, "--patch", patchPath)
+	}
+	args = append(args, "--dump-config")
+
+	cmd := newDSHCommand(ctx, command, args)
 	cmd.Env = runner.environ()
 	var stdout bytes.Buffer
 	var stderr bytes.Buffer
@@ -108,6 +135,10 @@ func findModelDefaults(lines []string) ModelDefaults {
 		}
 		if strings.HasPrefix(trimmed, "model:") {
 			defaults.Model = unquoteYAML(strings.TrimSpace(strings.TrimPrefix(trimmed, "model:")))
+			continue
+		}
+		if strings.HasPrefix(trimmed, "reasoningEffort:") {
+			defaults.Reasoning = unquoteYAML(strings.TrimSpace(strings.TrimPrefix(trimmed, "reasoningEffort:")))
 		}
 	}
 	return defaults
@@ -159,19 +190,23 @@ func unquoteYAML(value string) string {
 // `provider` is required by the plugin's config schema, so it always travels
 // with the model; omitting it makes the plugin fail validation and the whole
 // harness refuses to start.
-func modelPatch(provider, model string) string {
-	return fmt.Sprintf(
-		"- id: agent-default-model\n  config:\n    provider: %s\n    model: %s\n",
+func modelPatch(provider, model, reasoning string) string {
+	var builder strings.Builder
+	fmt.Fprintf(&builder, "- id: agent-default-model\n  config:\n    provider: %s\n    model: %s\n",
 		strings.TrimSpace(provider),
 		strings.TrimSpace(model),
 	)
+	if effort := strings.TrimSpace(reasoning); effort != "" {
+		fmt.Fprintf(&builder, "    reasoningEffort: %s\n", effort)
+	}
+	return builder.String()
 }
 
 // writeModelPatch materialises the overlay file and returns its path plus a
 // cleanup function. An empty model, or a model without a known provider, means
 // "use the profile default" — we refuse to write a patch that would fail
 // validation and break every run.
-func writeModelPatch(provider, model string) (string, func(), error) {
+func writeModelPatch(provider, model, reasoning string) (string, func(), error) {
 	model = strings.TrimSpace(model)
 	provider = strings.TrimSpace(provider)
 	if model == "" || provider == "" {
@@ -183,7 +218,8 @@ func writeModelPatch(provider, model string) (string, func(), error) {
 	}
 	cleanup := func() { _ = os.RemoveAll(dir) }
 	path := filepath.Join(dir, "model.yml")
-	if err := os.WriteFile(path, []byte(modelPatch(provider, model)), 0o600); err != nil {
+	patch := modelPatch(provider, model, reasoning)
+	if err := os.WriteFile(path, []byte(patch), 0o600); err != nil {
 		cleanup()
 		return "", func() {}, fmt.Errorf("writing model patch: %w", err)
 	}

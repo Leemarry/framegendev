@@ -23,7 +23,7 @@ func TestMain(m *testing.M) {
 		panic(err)
 	}
 	store := promptpack.NewServiceFromRepository(repos.Packs, repos.PromptLibrary, nil)
-	SetPromptTemplateStore(prompttemplates.NewServiceFromRepository(repos.Instructions, nil))
+	SetPromptTemplateStore(prompttemplates.NewServiceFromRepository(repos.Instructions, repos.InstructionVersions, nil))
 	serviceskill.SetPromptPackStore(store)
 	code := m.Run()
 	sqlDB, err := repos.DB.DB()

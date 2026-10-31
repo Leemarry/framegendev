@@ -22,7 +22,19 @@ func (service *Service) addAudioAndCaptions(ctx context.Context, projectID strin
 			duration := int64(math.Round(clip.End*30))*1_000_000/30 - start
 			switch track.Type {
 			case "caption":
-				captions = append(captions, draftlib.Caption{Text: clip.Content, Start: start, Duration: duration})
+				var style *draftlib.CaptionStyle
+				if clip.CaptionStyle != nil {
+					style = &draftlib.CaptionStyle{
+						FontSize:          clip.CaptionStyle.FontSize,
+						Color:             clip.CaptionStyle.Color,
+						Position:          clip.CaptionStyle.Position,
+						StrokeWidth:       clip.CaptionStyle.StrokeWidth,
+						StrokeColor:       clip.CaptionStyle.StrokeColor,
+						BackgroundColor:   clip.CaptionStyle.BackgroundColor,
+						BackgroundOpacity: clip.CaptionStyle.BackgroundOpacity,
+					}
+				}
+				captions = append(captions, draftlib.Caption{Text: clip.Content, Start: start, Duration: duration, Style: style})
 			case "voiceover", "music":
 				if clip.AudioURL == "" && clip.Status != "ready" {
 					continue
@@ -49,7 +61,7 @@ func (service *Service) addAudioAndCaptions(ctx context.Context, projectID strin
 				if clip.Edit != nil {
 					edit = *clip.Edit
 				}
-				audios = append(audios, draftlib.Audio{Track: track.ID, Shot: draftlib.Shot{Path: path, In: int64(math.Round(edit.SourceIn * 1_000_000)), Duration: int64(math.Round(float64(duration) * edit.Speed)), TargetStart: &start, TargetDuration: duration, Speed: edit.Speed, Volume: &edit.Volume}})
+				audios = append(audios, draftlib.Audio{Track: track.ID, Shot: draftlib.Shot{Path: path, In: int64(math.Round(edit.SourceIn * 1_000_000)), Duration: int64(math.Round(float64(duration) * edit.Speed)), TargetStart: &start, TargetDuration: duration, Speed: edit.Speed, Volume: &edit.Volume, FadeIn: int64(math.Round(edit.FadeIn * 1_000_000)), FadeOut: int64(math.Round(edit.FadeOut * 1_000_000))}})
 			case "asset":
 				if clip.VideoURL != "" || clip.AudioURL != "" {
 					return fmt.Errorf("%w: asset layers require conversion to an editable media track", ErrMediaAssetInvalid)

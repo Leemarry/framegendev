@@ -174,6 +174,8 @@ type SkillMeta struct {
 // LoadSkillOutput returns the requested skill body.
 type LoadSkillOutput struct {
 	Name      string            `json:"name"`
+	PackID    string            `json:"packId,omitempty"`
+	Title     string            `json:"title,omitempty"`
 	Content   string            `json:"content"`
 	Template  *DocumentTemplate `json:"template,omitempty"`
 	Available []SkillMeta       `json:"available,omitempty"`

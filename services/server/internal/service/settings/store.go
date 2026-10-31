@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/mediago-dev/mediago-drama/packages/core/pkg/generation"
@@ -126,6 +127,8 @@ type JianyingDraftSettings struct {
 
 // Settings provides settings workflows.
 type Settings struct {
+	codexWorkspaceDir        string
+	codexRelayBaseURL        string
 	apiKeys                  APIKeyStore
 	agentProfiles            AgentModelProfileStore
 	appSettings              AppSettingStore
@@ -146,6 +149,12 @@ type Settings struct {
 	providerLoginFailures    map[string]string
 	codexAccount             *CodexAccountManager
 	customProviderTaskUsage  CustomProviderTaskUsageChecker
+	// dshHomeDir overrides the DSH profile directory; empty means ~/.dsh.
+	dshHomeDir     string
+	dshSyncEnabled bool
+	dshSyncMu      sync.Mutex
+	dshSyncing     atomic.Bool
+	dshSignature   string
 }
 
 // NewSettings creates a settings service.

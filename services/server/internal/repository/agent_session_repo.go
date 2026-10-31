@@ -36,7 +36,8 @@ func (repo *AgentSessionRepository) ReconcileInterruptedRuns(statuses []string, 
 	return nil
 }
 
-// UpsertAgentSession inserts or updates an agent session.
+// UpsertAgentSession updates the session index. Native binding updates belong only
+// to SetCodexSessionState so transcript index writers cannot overwrite them.
 func (repo *AgentSessionRepository) UpsertAgentSession(model domain.AgentSessionModel) error {
 	result := repo.db.Clauses(clause.OnConflict{
 		Columns: []clause.Column{{Name: "session_id"}},

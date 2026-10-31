@@ -71,6 +71,8 @@ var defaultPromptPackPolicy = "marketplace"
 // @tag.description Classified local storage usage and generated poster-cache cleanup APIs.
 // @tag.name Episodes
 // @tag.description Episode timeline state and preview APIs.
+// @tag.name Director Stage
+// @tag.description AI scene-plan generation for the 3D director stage.
 // @tag.name Agent
 // @tag.description Agent chat, permissions, sessions, events, and document operation APIs.
 // @tag.name Internal
@@ -183,6 +185,7 @@ func run(args []string) error {
 		DSHCommand:                 config.DSH.Path,
 		DSHProfile:                 config.DSH.Profile,
 		DSHHome:                    config.DSH.Home,
+		DSHProviderSync:            true,
 		ModelPlatforms:             config.ModelPlatforms,
 		GenerationCLIs:             config.GenerationCLIs,
 		MediagoBaseURL:             config.MediagoBaseURL,

@@ -53,10 +53,14 @@ func (store *AgentBackendService) Health(ctx context.Context, id string) AgentBa
 		}
 	}
 	command, profile, home := store.dshCommand, store.dshProfile, store.dshHome
+	codexCheck := store.codexHealthCheck
 	store.mu.RUnlock()
 
 	if !known {
 		return AgentBackendHealth{ID: id, State: "error", Summary: "未配置该后端"}
+	}
+	if id == "codex" && codexCheck != nil {
+		return codexCheck(ctx)
 	}
 	if id != dshAgentBackendID {
 		return AgentBackendHealth{ID: id, State: "unsupported", Summary: "该后端暂不支持自检"}

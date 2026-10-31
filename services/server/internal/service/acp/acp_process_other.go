@@ -2,8 +2,9 @@
 
 package acp
 
-import "os/exec"
+import (
+	"github.com/mediago-dev/mediago-drama/services/server/internal/platform/childprocess"
+	"os/exec"
+)
 
-func startACPProcess(cmd *exec.Cmd) (func() error, error) {
-	return nil, cmd.Start()
-}
+func startACPProcess(cmd *exec.Cmd) (func() error, error) { return childprocess.Start(cmd) }

@@ -31,6 +31,10 @@ type RunRequest struct {
 	// ModelProvider is the provider the profile pairs with Model. The DSH
 	// plugin schema requires it alongside the model id.
 	ModelProvider string
+	// Reasoning is the reasoning level for this turn, e.g. "high". It is
+	// written into the same agent-default-model overlay as the model, because
+	// the level is a property of that plugin's config, not a CLI flag.
+	Reasoning string
 	// MCPServers are the client-provided MCP servers for this session. They are
 	// re-mounted through a second --patch overlay of dsh-mcp-client entries.
 	MCPServers []acp.McpServer
@@ -62,6 +66,22 @@ type CLIRunner struct {
 	dumpOnce sync.Once
 	dump     string
 	dumpErr  error
+
+	overlayOnce sync.Once
+	overlay     ProviderOverlay
+	overlayErr  error
+}
+
+// providerOverlay caches the provider list the DSH application owns for this
+// process, the same way the profile dump is cached: one process serves one
+// session, so an edit in the app applies to the next session or probe instead of
+// half of one turn. Both the dump and the runs read it, which is what keeps the
+// picker and the turn on the same list.
+func (runner *CLIRunner) providerOverlay() (ProviderOverlay, error) {
+	runner.overlayOnce.Do(func() {
+		runner.overlay, runner.overlayErr = ReadProviderOverlay(runner.Home)
+	})
+	return runner.overlay, runner.overlayErr
 }
 
 // Run executes one headless turn, retrying once without a session id when the
@@ -105,7 +125,22 @@ func (runner *CLIRunner) runOnce(ctx context.Context, request RunRequest, handle
 	// task): dsh parses everything after the app boundary as app arguments and
 	// rejects an unknown --patch with a bare "exit status 1".
 	args := []string{"--profile", profile}
-	patchPath, cleanupPatch, err := writeModelPatch(request.ModelProvider, request.Model)
+	// The provider overlay comes first: it is the list the DSH app owns, and
+	// the model overlay below overrides only the default route/model on top of
+	// it. Both are launcher flags and must precede the app args.
+	overlay, err := runner.providerOverlay()
+	if err != nil {
+		return RunOutcome{}, err
+	}
+	providerPatchPath, cleanupProviderPatch, err := writeProviderOverlayPatch(overlay)
+	if err != nil {
+		return RunOutcome{}, err
+	}
+	defer cleanupProviderPatch()
+	if providerPatchPath != "" {
+		args = append(args, "--patch", providerPatchPath)
+	}
+	patchPath, cleanupPatch, err := writeModelPatch(request.ModelProvider, request.Model, request.Reasoning)
 	if err != nil {
 		return RunOutcome{}, err
 	}

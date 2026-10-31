@@ -25,11 +25,20 @@ var instructionDirs = []string{
 // ErrInstructionNotFound reports a missing official instruction template.
 var ErrInstructionNotFound = errors.New("official instruction not found")
 
+// CategoryAgent marks instructions that are assembled into the agent system prompt.
+const CategoryAgent = "agent"
+
+// CategoryAssistant marks single-purpose system prompts for helper features
+// (prompt optimization, text rewrite, caption translation…). They are never
+// injected into the agent system prompt.
+const CategoryAssistant = "assistant"
+
 // Instruction describes one official system instruction template.
 type Instruction struct {
 	ID          string
 	Name        string
 	Description string
+	Category    string
 	Body        string
 	Order       int
 	Editable    bool
@@ -40,6 +49,7 @@ type instructionFrontmatter struct {
 	Slug        string `yaml:"slug"`
 	Title       string `yaml:"title"`
 	Description string `yaml:"description"`
+	Category    string `yaml:"category"`
 	Order       int    `yaml:"order"`
 	Editable    bool   `yaml:"editable"`
 	Injectable  *bool  `yaml:"injectable"`
@@ -169,10 +179,18 @@ func parseInstruction(filePath string, data []byte) (Instruction, error) {
 	if meta.Injectable != nil {
 		injectable = *meta.Injectable
 	}
+	category := strings.TrimSpace(meta.Category)
+	if category == "" {
+		category = CategoryAgent
+	}
+	if category != CategoryAgent && category != CategoryAssistant {
+		return Instruction{}, fmt.Errorf("official instruction %q category %q is invalid", id, category)
+	}
 	return Instruction{
 		ID:          id,
 		Name:        name,
 		Description: strings.TrimSpace(meta.Description),
+		Category:    category,
 		Body:        normalizeBody(body),
 		Order:       meta.Order,
 		Editable:    meta.Editable,

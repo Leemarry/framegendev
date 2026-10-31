@@ -6,7 +6,7 @@ package mcp
 type CheckDocumentInput struct {
 	DocumentID string `json:"documentId,omitempty" jsonschema:"要校验的文档 ID；与 content 二选一，content 为空时按此 ID 读取。"`
 	Content    string `json:"content,omitempty" jsonschema:"直接给 markdown 正文；非空时优先校验这段文本。"`
-	Category   string `json:"category,omitempty" jsonschema:"文档类型；目前支持 storyboard，缺省按 storyboard 处理。"`
+	Category   string `json:"category,omitempty" jsonschema:"文档类型；支持 storyboard（分镜）与 progress（制作进度），缺省按 storyboard 处理。"`
 }
 
 // DocumentIssue is one problem reported by check_document.

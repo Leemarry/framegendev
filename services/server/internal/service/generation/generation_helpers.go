@@ -30,7 +30,13 @@ func GenerationResponseFromCore(response coregeneration.Response, kind string) G
 			continue
 		}
 		assets = append(assets, GenerationAsset{
-			AssetID:      libraryAssetIDFromGenerationAssetURL(asset.URL),
+			// 缓存阶段会把本地素材 ID 写进 metadata["asset_id"]。下载失败退回远程
+			// URL 时 URL 是 CDN 地址，反推不出 ID；只按 URL 取值会让任务资产行为空，
+			// 结果是生成成功却写不进任务，卡片永远停在「生成中」。优先用 metadata。
+			AssetID: firstNonEmpty(
+				firstNonEmptyMetadataString(asset.Metadata, "asset_id", "assetId"),
+				libraryAssetIDFromGenerationAssetURL(asset.URL),
+			),
 			Kind:         string(asset.Kind),
 			URL:          asset.URL,
 			PosterURL:    firstNonEmptyMetadataString(asset.Metadata, "poster_url", "posterUrl"),

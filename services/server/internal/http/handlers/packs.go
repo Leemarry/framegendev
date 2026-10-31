@@ -96,6 +96,45 @@ type deletePromptPackResponse struct {
 	Deleted bool `json:"deleted"`
 }
 
+type builtinSkillEnabledRequest struct {
+	Enabled *bool `json:"enabled"`
+}
+
+// HandleSetBuiltinSkillEnabled godoc
+// @Summary 设置默认包单项技能启用状态
+// @Description 只影响默认包中指定技能，不删除技能正文；外置包的同名能力独立解析。
+// @Tags Skill Packs
+// @Accept json
+// @Produce json
+// @Param id path string true "Pack ID (builtin)"
+// @Param slug path string true "Skill name"
+// @Param payload body SwaggerObject true "enabled boolean"
+// @Success 200 {object} SwaggerEnvelope
+// @Failure 400 {object} SwaggerEnvelope
+// @Failure 404 {object} SwaggerEnvelope
+// @Router /api/v1/packs/{id}/skills/{slug}/enabled [put]
+func (handler PromptPacks) HandleSetBuiltinSkillEnabled(context *gin.Context) {
+	if context.Param("id") != promptpack.DefaultPackID {
+		httpresponse.Error(context, http.StatusBadRequest, "仅支持默认技能包的单项开关")
+		return
+	}
+	payload, err := decodeJSON[builtinSkillEnabledRequest](context)
+	if err != nil {
+		httpresponse.ErrorFromStatus(context, http.StatusBadRequest, err)
+		return
+	}
+	if payload.Enabled == nil {
+		httpresponse.Error(context, http.StatusBadRequest, "enabled 必须是布尔值")
+		return
+	}
+	pack, err := handler.store.SetBuiltinSkillEnabled(context.Request.Context(), context.Param("slug"), *payload.Enabled)
+	if err != nil {
+		writePromptPackError(context, err)
+		return
+	}
+	httpresponse.OK(context, pack)
+}
+
 // HandleCreatePack godoc
 // @Summary 创建本地技能包
 // @Description 创建一个可编辑、可导出的本地技能包。

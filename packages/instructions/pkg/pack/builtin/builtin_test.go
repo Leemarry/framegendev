@@ -19,8 +19,8 @@ func TestBuiltinPackParses(t *testing.T) {
 	}
 	if bundle.Manifest.ID != "builtin" ||
 		bundle.Manifest.Name != "默认技能包" ||
-		counts[pack.KindSkill] != 14 ||
-		counts[pack.KindPrompt] != 11 {
+		counts[pack.KindSkill] != 15 ||
+		counts[pack.KindPrompt] != 14 {
 		t.Fatalf("builtin manifest=%#v counts=%#v", bundle.Manifest, counts)
 	}
 	foundNovelWriter := false
@@ -58,6 +58,32 @@ func TestBuiltinPackParses(t *testing.T) {
 	}
 	if !foundAutoMentionResolver {
 		t.Fatal("builtin skills missing auto-mention-resolver")
+	}
+}
+
+func TestBuiltinScenePromptFormats(t *testing.T) {
+	bundle, err := Builtin(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	prompts := map[string]string{}
+	for _, entry := range bundle.Entries {
+		if entry.Kind == pack.KindPrompt {
+			prompts[entry.Slug] = entry.Body
+		}
+	}
+	for id, want := range map[string]string{
+		"image-scene-atmosphere": "不分格",
+		"scene-four-view":         "逐格机位",
+		"scene-panorama":          "2:1等距柱状投影",
+		"scene-overhead":          "垂直顶视",
+	} {
+		if !strings.Contains(prompts[id], want) {
+			t.Errorf("prompt %s missing %q", id, want)
+		}
+	}
+	if strings.Contains(prompts["scene-four-view"], "不拼贴") {
+		t.Fatal("multiview prompt contains single-image restriction")
 	}
 }
 
@@ -394,9 +420,9 @@ func TestAutoMentionResolverOwnsAutomaticMentionRules(t *testing.T) {
 
 	for _, fragment := range []string{
 		"不要求字面精确匹配",
-		"场景资源和角色资源同等优先",
+		"@ 仅用于当前任务实际需要使用的参考或依赖",
 		"地点名、空间名、室内外环境、场次标题、镜头发生地、动作发生地",
-		"场景标题、动作描写、镜头环境描述是场景自动 @ 的高优先级位置",
+		"具体类别和格式遵循当前启用的业务技能",
 		"保留正文原词并复制索引里的完整链接",
 		"原文实体名 + 紧跟 @ 链接",
 		"资源类别｜资源标题｜完整 Markdown @ 链接",

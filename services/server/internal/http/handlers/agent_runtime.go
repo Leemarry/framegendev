@@ -3,6 +3,7 @@ package handlers
 import (
 	stdcontext "context"
 	"errors"
+	"github.com/mediago-dev/mediago-drama/services/server/internal/platform/codexapp"
 	"net/http"
 	"os"
 	"os/exec"
@@ -63,14 +64,17 @@ func (handler AgentRuntime) HandleAgentRuntimeConfig(context *gin.Context) {
 	if err != nil {
 		publicMessage := agentRuntimeUnavailableMessage
 		var probeErr *serviceacp.RuntimeProbeError
-		if serviceacp.IsAuthenticationRequiredError(err) {
+		var nativeErr *codexapp.RuntimeError
+		if errors.As(err, &nativeErr) {
+			publicMessage = nativeErr.Error()
+		} else if serviceacp.IsAuthenticationRequiredError(err) {
 			publicMessage = agentRuntimeAuthenticationRequiredMessage
 		} else if errors.Is(err, exec.ErrNotFound) || errors.Is(err, os.ErrNotExist) {
-			publicMessage = "未找到 Agent 运行程序，请配置 agent.bin_dir 或安装 codex-acp 后重启服务"
+			publicMessage = "未找到 Agent 运行程序，请在高级设置检查程序路径或安装对应本机 Agent"
 		} else if errors.Is(err, servicesettings.ErrCodexRelayNotConfigured) {
 			publicMessage = "当前 Codex 中转缺少可用配置或 API Key，请在模型接入中检查当前渠道"
 		} else if errors.Is(err, stdcontext.DeadlineExceeded) {
-			publicMessage = "Codex 运行配置读取超时，请检查当前渠道和本机运行环境后重试"
+			publicMessage = "Agent 运行配置读取超时，请重新检测本机运行环境"
 		} else if errors.As(err, &probeErr) {
 			switch probeErr.Stage {
 			case "prepare":

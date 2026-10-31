@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"math"
 	"os"
 	"path/filepath"
 	"testing"
@@ -21,7 +22,7 @@ func TestEditedEpisodeExportUsesTimelineAndRealSourceBounds(t *testing.T) {
 	video := writeServiceTestFile(t, dir, "source.mp4")
 	episode := model.EpisodeRecord{EditVersion: 1, Title: "manual", AspectRatio: "16:9", Tracks: []model.TimelineTrackRecord{
 		{Type: "video", Clips: []model.TimelineClipRecord{
-			{ID: "a", Start: 0, End: 1.7, Status: "ready", VideoURL: "/api/v1/media-assets/a/content", Edit: &model.TimelineClipEditRecord{SourceIn: .5, Speed: 1.5, Volume: 0, Scale: 1.2, Opacity: 0}},
+			{ID: "a", Start: 0, End: 1.7, Status: "ready", VideoURL: "/api/v1/media-assets/a/content", Edit: &model.TimelineClipEditRecord{SourceIn: .5, Speed: 1.5, Volume: 0, Scale: 1.2, Opacity: 0, Brightness: 1.4, Contrast: .8, Saturation: 1.2, Temperature: 1.2, FadeIn: .2, FadeOut: .1}},
 			{ID: "b", Start: 1.7, End: 4.2, Status: "ready", VideoURL: "/api/v1/media-assets/a/content"},
 		}},
 	}}
@@ -38,6 +39,12 @@ func TestEditedEpisodeExportUsesTimelineAndRealSourceBounds(t *testing.T) {
 	}
 	if shots[0].In != 500_000 || shots[0].Duration != 2_550_000 || shots[0].TargetDuration != 1_700_000 || *shots[0].Volume != 0 || shots[0].Transform.Opacity != 0 || *shots[1].TargetStart != 1_700_000 || shots[1].TargetDuration != 2_500_000 || shots[1].Speed != 1 {
 		t.Fatalf("shots: %+v", shots)
+	}
+	if shots[0].Color == nil || math.Abs(shots[0].Color.Brightness-.4) > 1e-9 || math.Abs(shots[0].Color.Contrast+.2) > 1e-9 || math.Abs(shots[0].Color.Saturation-.2) > 1e-9 || math.Abs(shots[0].Color.Temperature-.2) > 1e-9 {
+		t.Fatalf("shot color: %+v", shots[0].Color)
+	}
+	if shots[0].FadeIn != 200_000 || shots[0].FadeOut != 100_000 {
+		t.Fatalf("shot fade: %+v", shots[0])
 	}
 	result, err := service.ExportEpisode(context.Background(), "project-a", "doc", ExportRequest{DraftsRoot: dir, DraftName: "edited", CopyMedia: true})
 	if err != nil || result.DurationMicros != 4_200_000 {
@@ -232,6 +239,24 @@ func TestAssetMetadataReaderPrefersProbedVideoStreamMetadata(t *testing.T) {
 	}
 	if metadata.Duration != 5_016_667 {
 		t.Fatalf("duration = %d, want probed video stream duration", metadata.Duration)
+	}
+}
+
+func TestExportableVideoClipsMergesMultipleVideoTracks(t *testing.T) {
+	episode := model.EpisodeRecord{Tracks: []model.TimelineTrackRecord{
+		{Type: "video", Clips: []model.TimelineClipRecord{
+			{ID: "a", Start: 0, End: 10, Status: "ready", VideoURL: "/api/v1/media-assets/a/content"},
+		}},
+		{Type: "video", Clips: []model.TimelineClipRecord{
+			{ID: "b", Start: 10, End: 20, Status: "ready", VideoURL: "/api/v1/media-assets/b/content"},
+		}},
+	}}
+	clips, skipped := exportableVideoClips(episode)
+	if len(clips) != 2 || skipped != 0 {
+		t.Fatalf("clips = %d, skipped = %d, want 2 and 0", len(clips), skipped)
+	}
+	if clips[0].ID != "a" || clips[1].ID != "b" {
+		t.Fatalf("clip order = %q, %q, want a, b", clips[0].ID, clips[1].ID)
 	}
 }
 

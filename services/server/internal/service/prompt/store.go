@@ -3,20 +3,11 @@ package prompt
 import (
 	"context"
 	"errors"
-	"sync"
 
 	"github.com/mediago-dev/mediago-drama/services/server/internal/service/prompttemplates"
 )
 
-type promptTemplateStore interface {
-	Load(ctx context.Context) (map[string]prompttemplates.PromptTemplate, error)
-	Get(ctx context.Context, id string) (prompttemplates.PromptTemplate, error)
-}
-
-var (
-	promptTemplateStoreMu sync.RWMutex
-	activePromptTemplate  promptTemplateStore
-)
+type promptTemplateStore = prompttemplates.Store
 
 var errPromptTemplateStoreNotConfigured = errors.New("prompt template store is not configured")
 
@@ -35,16 +26,11 @@ func SetPromptTemplateStore(store promptTemplateStore) {
 	if store == nil {
 		return
 	}
-	promptTemplateStoreMu.Lock()
-	defer promptTemplateStoreMu.Unlock()
-	activePromptTemplate = store
+	prompttemplates.SetActiveStore(store)
 }
 
 func currentPromptTemplateStore() promptTemplateStore {
-	promptTemplateStoreMu.RLock()
-	store := activePromptTemplate
-	promptTemplateStoreMu.RUnlock()
-	if store != nil {
+	if store := prompttemplates.ActiveStore(); store != nil {
 		return store
 	}
 	return unconfiguredPromptTemplateStore{}

@@ -75,6 +75,18 @@ func (repo *PackRepository) UpsertPack(model domain.PackModel) error {
 	return nil
 }
 
+// SetPackRuntimePolicy updates only the runtime policy of one existing pack.
+func (repo *PackRepository) SetPackRuntimePolicy(id string, policy string) error {
+	result := repo.db.Model(&domain.PackModel{}).Where("id = ?", strings.TrimSpace(id)).Update("runtime_policy", policy)
+	if result.Error != nil {
+		return fmt.Errorf("updating pack runtime policy: %w", result.Error)
+	}
+	if result.RowsAffected == 0 {
+		return ErrRecordNotFound
+	}
+	return nil
+}
+
 // SetPackEnabled updates one pack enabled flag.
 func (repo *PackRepository) SetPackEnabled(id string, enabled bool) error {
 	err := repo.db.Model(&domain.PackModel{}).

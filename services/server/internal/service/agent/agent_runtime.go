@@ -566,7 +566,12 @@ func (runtime *AgentRuntime) runAgent(
 		return
 	}
 
+	nativeThread, nativeFingerprint := runtime.sessions.CodexSessionState(payload.SessionID)
 	result, err := runtime.runner.Run(ctx, AgentRunRequest{
+		CodexThreadID: nativeThread, CodexFingerprint: nativeFingerprint,
+		BindCodexThread: func(threadID, fingerprint string) error {
+			return runtime.sessions.SetCodexSessionState(ctx, payload.SessionID, threadID, fingerprint)
+		},
 		SessionID:             payload.SessionID,
 		RunID:                 runID,
 		ACPSessionID:          acpSessionState.SessionID,

@@ -125,6 +125,53 @@ func TestApplyGenerationDocumentContextFillsPromptAndAssetMention(t *testing.T) 
 	}
 }
 
+// TestApplyGenerationDocumentContextFillsSectionHeadingLine 记录分镜段契约的
+// 来源：段标题行属于文档，客户端提示词只放正文，所以由文档上下文回填标题行。
+func TestApplyGenerationDocumentContextFillsSectionHeadingLine(t *testing.T) {
+	workflow := NewGenerationService(nil, nil, nil)
+	workflow.SetDocumentResolver(fakeGenerationDocumentResolver{
+		documents: map[string]mediamcp.WorkspaceDocument{
+			"storyboard-doc": {
+				ID:       "storyboard-doc",
+				Category: "storyboard",
+				Content: strings.Join([]string{
+					"# 第一集分镜",
+					"",
+					"<!-- section-id: section_shot_01 -->",
+					"## 镜01 4s｜檐雨·上弦",
+					"",
+					"景别：中近景",
+					"时长：4秒",
+					"",
+					"## 镜02 4s｜风铃响·她进门",
+					"",
+					"景别：近景",
+					"时长：4秒",
+				}, "\n"),
+			},
+		},
+	})
+
+	payload := generationMessageRequest{
+		ProjectID: "project-a",
+		Prompt:    "景别：中近景\n时长：4秒",
+		Params:    map[string]any{"duration": 4},
+		DocumentContext: &GenerationDocumentContext{
+			DocumentID: "storyboard-doc",
+			SectionID:  "section_shot_01",
+		},
+	}
+	if err := workflow.applyGenerationDocumentContext(&payload); err != nil {
+		t.Fatalf("applyGenerationDocumentContext() error = %v", err)
+	}
+	if payload.DocumentSectionHeading != "## 镜01 4s｜檐雨·上弦" {
+		t.Fatalf("section heading = %q, want the document heading line", payload.DocumentSectionHeading)
+	}
+	if err := validateGenerationStoryboardTiming(payload, coregeneration.ModelRoute{Kind: coregeneration.KindVideo}); err != nil {
+		t.Fatalf("storyboard timing error = %v, want the document heading to satisfy it", err)
+	}
+}
+
 func TestApplyGenerationDocumentContextUsesCurrentSectionBodyImage(t *testing.T) {
 	workflow := NewGenerationService(nil, nil, nil)
 	workflow.SetDocumentResolver(fakeGenerationDocumentResolver{
@@ -490,5 +537,84 @@ func TestApplyGenerationDocumentContextInfersResourceTypeFromDocumentCategory(t 
 				t.Fatalf("resource type = %q, want %q", got, tt.want)
 			}
 		})
+	}
+}
+
+func TestApplyGenerationDocumentContextDerivesNotificationTarget(t *testing.T) {
+	workflow := NewGenerationService(nil, nil, nil)
+	workflow.SetDocumentResolver(fakeGenerationDocumentResolver{
+		documents: map[string]mediamcp.WorkspaceDocument{
+			"character-doc": {
+				ID:       "character-doc",
+				Title:    "角色册·杂役之首座",
+				Category: "character",
+				Content: strings.Join([]string{
+					"<!-- section-id: section_shenyan -->",
+					"## 沈砚（杂役期）",
+					"",
+					"杂役期外形锚点。",
+				}, "\n"),
+			},
+		},
+	})
+
+	payload := generationMessageRequest{
+		ProjectID: "project-a",
+		Prompt:    "角色合成板",
+		DocumentContext: &GenerationDocumentContext{
+			ProjectID:  "project-a",
+			DocumentID: "character-doc",
+			SectionID:  "section_shenyan",
+		},
+	}
+	if err := workflow.applyGenerationDocumentContext(&payload); err != nil {
+		t.Fatalf("applyGenerationDocumentContext() error = %v", err)
+	}
+	target := payload.NotificationTarget
+	if target == nil {
+		t.Fatal("notification target was not derived")
+	}
+	if target.Kind != "document-section" || target.DocumentID != "character-doc" ||
+		target.DocumentTitle != "角色册·杂役之首座" {
+		t.Fatalf("notification target = %#v", target)
+	}
+	if target.Section.BlockID != "section_shenyan" || target.Section.HeadingText != "沈砚（杂役期）" {
+		t.Fatalf("notification section = %#v", target.Section)
+	}
+	if target.Section.HeadingOccurrence != 1 {
+		t.Fatalf("heading occurrence = %d, want 1", target.Section.HeadingOccurrence)
+	}
+	if !strings.Contains(target.Section.Markdown, "杂役期外形锚点") {
+		t.Fatalf("notification markdown = %q", target.Section.Markdown)
+	}
+}
+
+func TestApplyGenerationDocumentContextKeepsExplicitNotificationTarget(t *testing.T) {
+	workflow := NewGenerationService(nil, nil, nil)
+	workflow.SetDocumentResolver(fakeGenerationDocumentResolver{
+		documents: map[string]mediamcp.WorkspaceDocument{
+			"character-doc": {
+				ID:      "character-doc",
+				Title:   "角色册",
+				Content: "<!-- section-id: section_shenyan -->\n## 沈砚（杂役期）\n\n杂役。",
+			},
+		},
+	})
+	explicit := &GenerationNotificationTarget{Kind: "custom", DocumentTitle: "调用方指定"}
+	payload := generationMessageRequest{
+		ProjectID:          "project-a",
+		Prompt:             "角色合成板",
+		NotificationTarget: explicit,
+		DocumentContext: &GenerationDocumentContext{
+			ProjectID:  "project-a",
+			DocumentID: "character-doc",
+			SectionID:  "section_shenyan",
+		},
+	}
+	if err := workflow.applyGenerationDocumentContext(&payload); err != nil {
+		t.Fatalf("applyGenerationDocumentContext() error = %v", err)
+	}
+	if payload.NotificationTarget != explicit {
+		t.Fatalf("explicit notification target was replaced: %#v", payload.NotificationTarget)
 	}
 }

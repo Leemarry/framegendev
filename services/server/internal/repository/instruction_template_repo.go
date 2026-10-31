@@ -48,11 +48,26 @@ func (repo *InstructionTemplateRepository) Upsert(ctx context.Context, model dom
 		Columns: []clause.Column{{Name: "id"}},
 		DoUpdates: clause.AssignmentColumns([]string{
 			"content",
+			"applied_version_id",
 			"updated_at",
 		}),
 	}).Create(&model).Error
 	if err != nil {
 		return fmt.Errorf("upserting instruction template override: %w", err)
+	}
+	return nil
+}
+
+// ClearAppliedVersionID detaches an override from a saved version while keeping
+// the content that is currently rendered.
+func (repo *InstructionTemplateRepository) ClearAppliedVersionID(ctx context.Context, id string) error {
+	err := repo.db.WithContext(ctx).
+		Model(&domain.InstructionTemplateModel{}).
+		Where("id = ?", strings.TrimSpace(id)).
+		Update("applied_version_id", "").
+		Error
+	if err != nil {
+		return fmt.Errorf("clearing instruction template applied version: %w", err)
 	}
 	return nil
 }

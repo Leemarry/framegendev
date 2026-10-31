@@ -113,6 +113,31 @@ func TestGenerationResponseFromCoreIncludesVideoPosterURL(t *testing.T) {
 	}
 }
 
+func TestGenerationResponseFromCoreKeepsAssetIDFromRemoteURLFallback(t *testing.T) {
+	// 本地缓存失败会退回远程 CDN 地址，此时 URL 反推不出素材 ID；
+	// 必须取缓存阶段写进 metadata 的 asset_id，否则任务资产行为空、卡片停在「生成中」。
+	response := GenerationResponseFromCore(coregeneration.Response{
+		ID:     "generation-remote-fallback",
+		Status: "completed",
+		Assets: []coregeneration.Asset{
+			{
+				Kind: coregeneration.KindImage,
+				URL:  "https://cdn.example.com/sha256/aa/bb.png.q95.jpg",
+				Metadata: map[string]any{
+					"asset_id": "asset-linked-remote",
+				},
+			},
+		},
+	}, string(coregeneration.KindImage))
+
+	if len(response.Assets) != 1 {
+		t.Fatalf("assets = %#v, want one asset", response.Assets)
+	}
+	if response.Assets[0].AssetID != "asset-linked-remote" {
+		t.Fatalf("asset id = %q, want asset-linked-remote", response.Assets[0].AssetID)
+	}
+}
+
 func TestGenerationResponseFromCoreFailsCompletedImageWithoutAssets(t *testing.T) {
 	response := GenerationResponseFromCore(coregeneration.Response{
 		ID:     "generation-empty-image",

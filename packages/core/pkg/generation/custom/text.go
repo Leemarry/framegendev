@@ -408,5 +408,9 @@ func decodeUsage(value map[string]any) multimodal.Usage {
 	if cached == 0 {
 		cached = number(value["cache_read_input_tokens"])
 	}
-	return multimodal.Usage{InputTokens: input, OutputTokens: output, TotalTokens: input + output, CachedTokens: cached, ReasoningTokens: number(object(value["output_tokens_details"])["reasoning_tokens"])}
+	reasoning := number(object(value["output_tokens_details"])["reasoning_tokens"])
+	if reasoning == 0 {
+		reasoning = number(object(value["completion_tokens_details"])["reasoning_tokens"])
+	}
+	return multimodal.Usage{InputTokens: input, OutputTokens: output, TotalTokens: input + output, CachedTokens: cached, ReasoningTokens: reasoning}
 }

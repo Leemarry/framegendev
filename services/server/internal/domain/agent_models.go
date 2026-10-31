@@ -4,6 +4,8 @@ import "time"
 
 // AgentSessionModel is the GORM model for persisted agent sessions.
 type AgentSessionModel struct {
+	CodexThreadID          string     `gorm:"column:codex_thread_id;not null;default:''"`
+	CodexFingerprint       string     `gorm:"column:codex_fingerprint;not null;default:''"`
 	SessionID              string     `gorm:"column:session_id;primaryKey"`
 	ProjectID              string     `gorm:"column:project_id;not null;default:'';index:agent_sessions_project_idx"`
 	Title                  string     `gorm:"column:title;not null;default:''"`

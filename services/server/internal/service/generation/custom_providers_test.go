@@ -196,3 +196,35 @@ func TestCustomComfyUITaskPollingPersistsResultAfterReload(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestCustomComfyUIInterruptedTaskStopsPolling(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/history/prompt-1" {
+			t.Errorf("unexpected request: %s", r.URL.Path)
+		}
+		_, _ = w.Write([]byte(`{"prompt-1":{"status":{"completed":false,"status_str":"error","messages":[["execution_interrupted",{"node_id":"11"}]]},"outputs":{}}}`))
+	}))
+	defer server.Close()
+	path := filepath.Join(t.TempDir(), "settings.db")
+	store, err := repository.NewAppSettingRepository(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	settingsSvc := settings.NewSettingsWithStores(repository.NewAPIKeyStore(path), nil, store)
+	m := custom.Model{ID: "local", Name: "Local", Protocol: custom.ComfyUI, Kind: core.KindVideo, Generation: true, Workflow: `{"1":{"class_type":"SaveVideo","inputs":{}}}`}
+	d := custom.Definition{SchemaVersion: 1, ID: "local", Name: "Local", BaseURL: server.URL, Enabled: true, Models: []custom.Model{m}}
+	if _, err := settingsSvc.SaveCustomProvider(context.Background(), "", settings.CustomProviderMutation{Definition: d}); err != nil {
+		t.Fatal(err)
+	}
+	tasks := newTestGenerationTaskService(t, path, nil)
+	task := GenerationTaskRecord{ID: "generation-local", RouteID: d.RouteID(m), Provider: d.ProviderID(), Model: m.ID, Kind: "video", Status: "running", ProviderTaskID: d.RouteID(m) + ":prompt-1"}
+	if err := tasks.Upsert(task); err != nil {
+		t.Fatal(err)
+	}
+	workflow := NewGenerationService(settingsSvc, tasks, nil)
+	workflow.PollGenerationTask(context.Background(), task)
+	stored, found, err := tasks.Get(task.ID)
+	if err != nil || !found || stored.Status != "failed" || !strings.Contains(stored.Error, "execution_interrupted") {
+		t.Fatalf("interruption not persisted: %+v, found=%v, err=%v", stored, found, err)
+	}
+}

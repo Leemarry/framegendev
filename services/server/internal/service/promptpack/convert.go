@@ -12,18 +12,19 @@ import (
 
 func packFromModel(model domain.PackModel) Pack {
 	return Pack{
-		ID:          model.ID,
-		Runtime:     runtimePolicyFromJSON(model.RuntimePolicy),
-		Name:        model.Name,
-		Version:     model.Version,
-		ReleaseID:   model.ReleaseID,
-		Author:      model.Author,
-		Description: model.Description,
-		Source:      normalizePackSource(model.Source, model.ID),
-		Origin:      model.Origin,
-		Enabled:     model.Enabled,
-		CreatedAt:   domain.StringFromTime(model.CreatedAt),
-		UpdatedAt:   domain.StringFromTime(model.UpdatedAt),
+		ID:                   model.ID,
+		SkillToggleSupported: model.ID == DefaultPackID,
+		Runtime:              runtimePolicyFromJSON(model.RuntimePolicy),
+		Name:                 model.Name,
+		Version:              model.Version,
+		ReleaseID:            model.ReleaseID,
+		Author:               model.Author,
+		Description:          model.Description,
+		Source:               normalizePackSource(model.Source, model.ID),
+		Origin:               model.Origin,
+		Enabled:              model.Enabled,
+		CreatedAt:            domain.StringFromTime(model.CreatedAt),
+		UpdatedAt:            domain.StringFromTime(model.UpdatedAt),
 	}
 }
 

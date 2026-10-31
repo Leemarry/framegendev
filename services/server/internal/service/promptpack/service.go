@@ -80,20 +80,21 @@ var localPackIDPattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]{2,63}$`)
 
 // Pack describes an installed prompt pack.
 type Pack struct {
-	Runtime     RuntimePolicy `json:"runtime,omitempty"`
-	ID          string        `json:"id"`
-	Name        string        `json:"name"`
-	Version     string        `json:"version"`
-	ReleaseID   string        `json:"releaseId,omitempty"`
-	Author      string        `json:"author,omitempty"`
-	Description string        `json:"description,omitempty"`
-	Source      string        `json:"source"`
-	Origin      string        `json:"origin,omitempty"`
-	Enabled     bool          `json:"enabled"`
-	CreatedAt   string        `json:"createdAt,omitempty"`
-	UpdatedAt   string        `json:"updatedAt,omitempty"`
-	SkillCount  int           `json:"skillCount"`
-	PromptCount int           `json:"promptCount"`
+	Runtime              RuntimePolicy `json:"runtime,omitempty"`
+	ID                   string        `json:"id"`
+	Name                 string        `json:"name"`
+	Version              string        `json:"version"`
+	ReleaseID            string        `json:"releaseId,omitempty"`
+	Author               string        `json:"author,omitempty"`
+	Description          string        `json:"description,omitempty"`
+	Source               string        `json:"source"`
+	Origin               string        `json:"origin,omitempty"`
+	Enabled              bool          `json:"enabled"`
+	SkillToggleSupported bool          `json:"skillToggleSupported,omitempty"`
+	CreatedAt            string        `json:"createdAt,omitempty"`
+	UpdatedAt            string        `json:"updatedAt,omitempty"`
+	SkillCount           int           `json:"skillCount"`
+	PromptCount          int           `json:"promptCount"`
 }
 
 // Entry describes one resolved prompt pack entry.
@@ -2337,20 +2338,25 @@ func (store *Service) installBundleWithProvenance(ctx context.Context, bundle in
 
 func (store *Service) upsertPackFromBundle(bundle instructionpack.Bundle, source string, origin string) (bool, error) {
 	enabled := true
+	runtimePolicy := ""
 	if existing, err := store.repo.GetPack(bundle.Manifest.ID); err == nil {
 		enabled = existing.Enabled
+		if bundle.Manifest.ID == DefaultPackID {
+			runtimePolicy = existing.RuntimePolicy
+		}
 	} else if err != nil && !repository.IsRecordNotFound(err) {
 		return false, err
 	}
 	if err := store.repo.UpsertPack(domain.PackModel{
-		ID:          bundle.Manifest.ID,
-		Name:        bundle.Manifest.Name,
-		Version:     bundle.Manifest.Version,
-		Author:      bundle.Manifest.Author,
-		Description: bundle.Manifest.Description,
-		Source:      source,
-		Origin:      origin,
-		Enabled:     enabled,
+		ID:            bundle.Manifest.ID,
+		RuntimePolicy: runtimePolicy,
+		Name:          bundle.Manifest.Name,
+		Version:       bundle.Manifest.Version,
+		Author:        bundle.Manifest.Author,
+		Description:   bundle.Manifest.Description,
+		Source:        source,
+		Origin:        origin,
+		Enabled:       enabled,
 	}); err != nil {
 		return false, err
 	}

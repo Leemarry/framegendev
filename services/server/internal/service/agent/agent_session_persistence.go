@@ -25,6 +25,8 @@ func (store *SessionService) persistSessionUnlocked(sessionID string, session *a
 	}
 	now := timestamp.NowRFC3339Nano()
 	model := agentSessionModel{
+		CodexThreadID:      session.CodexThreadID,
+		CodexFingerprint:   session.CodexFingerprint,
 		SessionID:          strings.TrimSpace(sessionID),
 		ProjectID:          strings.TrimSpace(session.projectID),
 		Title:              strings.TrimSpace(session.title),
@@ -58,6 +60,8 @@ func (store *SessionService) loadSessionUnlocked(sessionID string) (*agentSessio
 	}
 
 	session := &agentSession{
+		CodexThreadID:      sessionModel.CodexThreadID,
+		CodexFingerprint:   sessionModel.CodexFingerprint,
 		projectID:          sessionModel.ProjectID,
 		title:              sessionModel.Title,
 		ACPSessionID:       sessionModel.ACPSessionID,

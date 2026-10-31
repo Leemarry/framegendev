@@ -125,27 +125,42 @@ type EpisodeSectionRecord struct {
 
 // TimelineTrackRecord describes one workbench timeline track.
 type TimelineTrackRecord struct {
-	ID    string               `json:"id"`
-	Type  string               `json:"type"`
-	Label string               `json:"label"`
-	Clips []TimelineClipRecord `json:"clips"`
+	ID           string                      `json:"id"`
+	Type         string                      `json:"type"`
+	Label        string                      `json:"label"`
+	Language     string                      `json:"language,omitempty"`
+	CaptionStyle *TimelineCaptionStyleRecord `json:"captionStyle,omitempty"`
+	Clips        []TimelineClipRecord        `json:"clips"`
 }
 
 // TimelineClipRecord describes one clip on a timeline track.
 type TimelineClipRecord struct {
-	Edit         *TimelineClipEditRecord `json:"edit,omitempty"`
-	ID           string                  `json:"id"`
-	Title        string                  `json:"title"`
-	Start        float64                 `json:"start"`
-	End          float64                 `json:"end"`
-	Content      string                  `json:"content"`
-	Status       string                  `json:"status"`
-	Prompt       string                  `json:"prompt,omitempty"`
-	Source       string                  `json:"source,omitempty"`
-	VideoURL     string                  `json:"videoUrl,omitempty"`
-	AudioURL     string                  `json:"audioUrl,omitempty"`
-	PosterURL    string                  `json:"posterUrl,omitempty"`
-	ThumbnailURL string                  `json:"thumbnailUrl,omitempty"`
+	Edit         *TimelineClipEditRecord     `json:"edit,omitempty"`
+	CaptionStyle *TimelineCaptionStyleRecord `json:"captionStyle,omitempty"`
+	ID           string                      `json:"id"`
+	Title        string                      `json:"title"`
+	Start        float64                     `json:"start"`
+	End          float64                     `json:"end"`
+	Content      string                      `json:"content"`
+	Status       string                      `json:"status"`
+	Prompt       string                      `json:"prompt,omitempty"`
+	Source       string                      `json:"source,omitempty"`
+	VideoURL     string                      `json:"videoUrl,omitempty"`
+	AudioURL     string                      `json:"audioUrl,omitempty"`
+	PosterURL    string                      `json:"posterUrl,omitempty"`
+	ThumbnailURL string                      `json:"thumbnailUrl,omitempty"`
+}
+
+// TimelineCaptionStyleRecord stores optional burned-in caption styling.
+type TimelineCaptionStyleRecord struct {
+	FontSize          int    `json:"fontSize,omitempty"`
+	Color             string `json:"color,omitempty"`
+	Position          string `json:"position,omitempty"`
+	FontFamily        string `json:"fontFamily,omitempty"`
+	StrokeWidth       int    `json:"strokeWidth,omitempty"`
+	StrokeColor       string `json:"strokeColor,omitempty"`
+	BackgroundColor   string `json:"backgroundColor,omitempty"`
+	BackgroundOpacity int    `json:"backgroundOpacity,omitempty"`
 }
 
 // TimelineClipEditRecord stores explicit non-destructive NLE parameters.
@@ -153,11 +168,19 @@ type TimelineClipEditRecord struct {
 	SourceIn float64 `json:"sourceIn"`
 	Speed    float64 `json:"speed"`
 	Volume   float64 `json:"volume"`
+	FadeIn   float64 `json:"fadeIn,omitempty"`
+	FadeOut  float64 `json:"fadeOut,omitempty"`
 	X        float64 `json:"x"`
 	Y        float64 `json:"y"`
 	Scale    float64 `json:"scale"`
 	Rotation float64 `json:"rotation"`
 	Opacity  float64 `json:"opacity"`
+	// Color adjustment values are neutral at 1.0 and additive so old clips
+	// without these fields keep their original look.
+	Brightness  float64 `json:"brightness,omitempty"`
+	Contrast    float64 `json:"contrast,omitempty"`
+	Saturation  float64 `json:"saturation,omitempty"`
+	Temperature float64 `json:"temperature,omitempty"`
 }
 
 // SaveEpisodeTimelineStateRequest saves an editing timeline for a document.

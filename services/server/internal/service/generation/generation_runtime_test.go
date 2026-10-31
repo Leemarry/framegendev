@@ -118,6 +118,34 @@ func TestCacheGenerationResponseAssetsSkipsLocalMediaAssetURLs(t *testing.T) {
 	}
 }
 
+func TestCacheGenerationResponseAssetsKeepsRemoteURLWhenDownloadFails(t *testing.T) {
+	mediaAssets := newTestMediaAssets(t, filepath.Join(t.TempDir(), "settings.db"), t.TempDir())
+	workflow := NewGenerationService(nil, nil, mediaAssets)
+	remoteURL := "http://127.0.0.1:1/generated-image.png"
+
+	response := workflow.CacheGenerationResponseAssets(context.Background(), coregeneration.Response{
+		ID:    "resp-test",
+		Model: "doubao-seedream-5.0-lite",
+		Assets: []coregeneration.Asset{
+			{
+				Kind: coregeneration.KindImage,
+				URL:  remoteURL,
+			},
+		},
+	})
+
+	warnings := StringSliceFromMetadata(response.Metadata, "asset_cache_warnings")
+	if len(warnings) != 1 || !strings.Contains(warnings[0], "已保留远程地址") {
+		t.Fatalf("warnings = %#v, want remote url fallback warning", warnings)
+	}
+	if response.Assets[0].URL != remoteURL {
+		t.Fatalf("asset url = %q, want %q", response.Assets[0].URL, remoteURL)
+	}
+	if assetID, _ := response.Assets[0].Metadata["asset_id"].(string); assetID == "" {
+		t.Fatalf("asset metadata = %#v, want fallback asset id", response.Assets[0].Metadata)
+	}
+}
+
 func TestResolveGenerationReferencesCompressesImageAssets(t *testing.T) {
 	mediaAssets := newTestMediaAssets(t, filepath.Join(t.TempDir(), "settings.db"), t.TempDir())
 	asset := savePNGReferenceAsset(t, mediaAssets, 1800, 900)
@@ -2236,6 +2264,28 @@ func TestStreamGenerationTextFallsBackToNonStreamingProvider(t *testing.T) {
 	}
 }
 
+func TestPersistTextStreamFailureKeepsUsage(t *testing.T) {
+	repo, err := newTestGenerationTaskRepository(t, filepath.Join(t.TempDir(), "settings.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := NewGenerationTaskServiceFromRepository(repo, nil, nil)
+	workflow := NewGenerationService(nil, store, nil)
+	task := GenerationTaskRecord{ID: "generation-length", Status: "running"}
+	if err := store.Upsert(task); err != nil {
+		t.Fatal(err)
+	}
+	usage := GenerationUsage{InputTokens: 2034, OutputTokens: 4096, TotalTokens: 6130, ReasoningTokens: 3526}
+	result := workflow.persistTextStreamFailure(task, "partial", fmt.Errorf("生成未完整结束: length"), usage)
+	if result.Status != "failed" || result.Text != "partial" || result.Usage != usage {
+		t.Fatalf("failed result = %+v", result)
+	}
+	saved, ok, err := store.Get(task.ID)
+	if err != nil || !ok || saved.Usage != usage {
+		t.Fatalf("saved = %+v, ok=%v, err=%v", saved, ok, err)
+	}
+}
+
 func TestStreamGenerationTextUsesCodexExecutorWithoutConfiguredRoute(t *testing.T) {
 	repo, err := newTestGenerationTaskRepository(t, filepath.Join(t.TempDir(), "settings.db"))
 	if err != nil {
@@ -2321,8 +2371,9 @@ func TestCompleteTextUsesConfiguredTextRoute(t *testing.T) {
 	}
 
 	text, err := workflow.CompleteText(context.Background(), TextCompletionRequest{
-		Prompt: "extract",
-		Params: map[string]any{"temperature": 0},
+		Prompt:            "extract",
+		SystemInstruction: "SYSTEM",
+		Params:            map[string]any{"temperature": 0},
 	})
 	if err != nil {
 		t.Fatalf("CompleteText() error = %v", err)
@@ -2334,6 +2385,9 @@ func TestCompleteTextUsesConfiguredTextRoute(t *testing.T) {
 		captured.Model != "gpt-5.5" ||
 		captured.Params["temperature"] != 0 {
 		t.Fatalf("captured request = %#v", captured)
+	}
+	if captured.Prompt != "SYSTEM\n\nextract" {
+		t.Fatalf("prompt = %q, want system instruction prepended", captured.Prompt)
 	}
 }
 

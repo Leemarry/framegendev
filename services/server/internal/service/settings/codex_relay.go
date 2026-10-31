@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/mediago-dev/mediago-drama/services/server/internal/platform/codexapp"
 	"io"
 	"net/http"
 	"net/url"
@@ -369,6 +370,14 @@ func (service *Settings) PrepareCodexRelayRuntimeConfig(ctx context.Context, wor
 
 // DescribeCodexRuntimeHome returns the isolated Codex home used by an active relay without writing files.
 func (service *Settings) DescribeCodexRuntimeHome(ctx context.Context, workspaceDir string) (CodexRuntimeHomeDescriptor, error) {
+	selection, selectionErr := service.GetCodexRuntimeSettings()
+	if selectionErr != nil {
+		return CodexRuntimeHomeDescriptor{}, selectionErr
+	}
+	if selection.Mode == "local" {
+		home, homeErr := codexapp.Home(selection.Home)
+		return CodexRuntimeHomeDescriptor{CodexHome: home, Isolated: false}, homeErr
+	}
 	_ = ctx
 	if _, _, err := service.activeCodexRelayProfile(); err != nil {
 		if errors.Is(err, ErrCodexRelayNotConfigured) {

@@ -139,14 +139,16 @@ func (p *ComfyUIProvider) Get(ctx context.Context, id string) (generation.Respon
 		return running, nil
 	}
 	if entry.Status.StatusStr == "error" {
-		return generation.Response{}, fmt.Errorf("ComfyUI 执行失败: %s", SafeError(comfyErrorMessage(entry.Status.Messages), ""))
+		return generation.Response{ID: running.ID, Status: "failed", Model: p.Model.ID,
+			Metadata: map[string]any{"error": "ComfyUI 执行失败: " + SafeError(comfyErrorMessage(entry.Status.Messages), "")}}, nil
 	}
 	if !entry.Status.Completed {
 		return running, nil
 	}
 	asset, ok := entry.asset(p.Model.Kind)
 	if !ok {
-		return generation.Response{}, fmt.Errorf("工作流已完成但没有输出，请确认工作流包含预览或保存节点")
+		return generation.Response{ID: running.ID, Status: "failed", Model: p.Model.ID,
+			Metadata: map[string]any{"error": "工作流已完成但没有输出，请确认工作流包含预览或保存节点"}}, nil
 	}
 	return generation.Response{
 		ID:     adapterutil.JoinTaskID("", taskID),

@@ -124,6 +124,7 @@ func TestOpenWorkspaceDBMigratesWorkspaceSchema(t *testing.T) {
 		&domain.GenerationTaskReferenceModel{},
 		&domain.GenerationTaskAssetModel{},
 		&domain.GenerationTaskDeletedSlotModel{},
+		&domain.GenerationPromptOptimizationModel{},
 		&domain.ProjectSelectedAssetModel{},
 		&domain.ProjectReferenceAssetModel{},
 		&domain.GenerationNotificationModel{},

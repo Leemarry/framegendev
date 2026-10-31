@@ -27,6 +27,7 @@ type Handlers struct {
 	ProjectBriefs         httphandlers.ProjectBriefs
 	Workspace             httphandlers.Workspace
 	EpisodePreview        httphandlers.EpisodePreview
+	EpisodeExport         httphandlers.EpisodeExport
 	JianyingDraft         httphandlers.JianyingDraft
 	WorkspaceEvents       httphandlers.WorkspaceEvents
 	PromptPacks           httphandlers.PromptPacks
@@ -42,8 +43,10 @@ type Handlers struct {
 	AgentMessages         httphandlers.AgentMessages
 	DocumentOperations    httphandlers.DocumentOperations
 	GenerationTasks       httphandlers.GenerationTasks
+	GenerationText        httphandlers.GenerationText
 	GenerationPreferences httphandlers.GenerationPreferences
 	GenerationPresets     httphandlers.GenerationPresets
+	DirectorStage         httphandlers.DirectorStage
 	Workflows             httphandlers.Workflows
 	WorkflowExecution     *httphandlers.WorkflowExecutionHandler
 	WorkflowRun           *httphandlers.WorkflowRunHandler
@@ -99,6 +102,7 @@ func registerCoreRoutes(apiRoutes *gin.RouterGroup, handlers Handlers) {
 	apiRoutes.POST("/packs/:id/entries/reset", handlers.PromptPacks.HandleResetPackEntry)
 	apiRoutes.POST("/packs/:id/entries/detach", handlers.PromptPacks.HandleDetachPackEntry)
 	apiRoutes.POST("/packs/:id/entries/remove", handlers.PromptPacks.HandleRemovePackEntry)
+	apiRoutes.PUT("/packs/:id/skills/:slug/enabled", handlers.PromptPacks.HandleSetBuiltinSkillEnabled)
 	apiRoutes.GET("/packs/:id/export", handlers.PromptPacks.HandleExportPack)
 	apiRoutes.POST("/packs/:id/reset", handlers.PromptPacks.HandleResetPack)
 	apiRoutes.PATCH("/packs/:id", handlers.PromptPacks.HandlePatchPack)
@@ -106,6 +110,16 @@ func registerCoreRoutes(apiRoutes *gin.RouterGroup, handlers Handlers) {
 	apiRoutes.GET("/prompt-templates", handlers.PromptTemplates.HandleListPromptTemplates)
 	apiRoutes.PUT("/prompt-templates/:id", handlers.PromptTemplates.HandlePutPromptTemplate)
 	apiRoutes.POST("/prompt-templates/:id/reset", handlers.PromptTemplates.HandleResetPromptTemplate)
+	apiRoutes.GET("/prompt-templates/:id/versions", handlers.PromptTemplates.HandleListPromptTemplateVersions)
+	apiRoutes.POST("/prompt-templates/:id/versions", handlers.PromptTemplates.HandlePostPromptTemplateVersion)
+	apiRoutes.POST(
+		"/prompt-templates/:id/versions/:versionId/apply",
+		handlers.PromptTemplates.HandleApplyPromptTemplateVersion,
+	)
+	apiRoutes.DELETE(
+		"/prompt-templates/:id/versions/:versionId",
+		handlers.PromptTemplates.HandleDeletePromptTemplateVersion,
+	)
 	apiRoutes.GET("/prompt-categories", handlers.PromptLibrary.HandleListCategories)
 	apiRoutes.POST("/prompt-categories", handlers.PromptLibrary.HandlePostCategory)
 	apiRoutes.GET("/prompt-presets", handlers.PromptLibrary.HandleListPrompts)
@@ -185,6 +199,8 @@ func registerSettingsRoutes(apiRoutes *gin.RouterGroup, handlers Handlers) {
 	apiRoutes.PUT("/settings/jianying-draft", handlers.Settings.HandlePutJianyingDraftSettings)
 	apiRoutes.GET("/settings/canvas-nodes", handlers.Settings.HandleCanvasNodeSettings)
 	apiRoutes.PUT("/settings/canvas-nodes", handlers.Settings.HandlePutCanvasNodeSettings)
+	apiRoutes.GET("/settings/codex-runtime", handlers.Settings.HandleCodexRuntime)
+	apiRoutes.PUT("/settings/codex-runtime", handlers.Settings.HandlePutCodexRuntime)
 	apiRoutes.GET("/settings/codex-account", handlers.Settings.HandleCodexAccount)
 	apiRoutes.POST("/settings/codex-account/import", handlers.Settings.HandleImportLocalCodex)
 	apiRoutes.POST("/settings/codex-account/login", handlers.Settings.HandlePostCodexAccountLogin)
@@ -231,6 +247,7 @@ func registerSettingsRoutes(apiRoutes *gin.RouterGroup, handlers Handlers) {
 	apiRoutes.POST("/settings/custom-providers", handlers.Settings.HandleSaveCustomProvider)
 	apiRoutes.POST("/settings/custom-providers/validate", handlers.Settings.HandleValidateCustomProvider)
 	apiRoutes.POST("/settings/custom-providers/discover-models", handlers.Settings.HandleDiscoverCustomModels)
+	apiRoutes.POST("/settings/custom-providers/dsh-sync", handlers.Settings.HandleSyncDSHProviders)
 	apiRoutes.PUT("/settings/custom-providers/:id", handlers.Settings.HandleSaveCustomProvider)
 	apiRoutes.DELETE("/settings/custom-providers/:id", handlers.Settings.HandleDeleteCustomProvider)
 	apiRoutes.PUT("/settings/custom-providers/:id/api-key", handlers.Settings.HandleCustomProviderKey)
@@ -280,7 +297,9 @@ func registerSettingsRoutes(apiRoutes *gin.RouterGroup, handlers Handlers) {
 }
 
 func registerGenerationRoutes(apiRoutes *gin.RouterGroup, handlers Handlers) {
+	apiRoutes.GET("/generation/prompt-optimizations", handlers.GenerationTasks.HandlePromptOptimizationHistory)
 	apiRoutes.GET("/generation/models", handlers.GenerationTasks.HandleGenerationModels)
+	apiRoutes.GET("/generation/text-executors", handlers.GenerationTasks.HandleTextExecutors)
 	apiRoutes.POST("/generation/voice-preview", handlers.GenerationTasks.HandleGenerationVoicePreview)
 	apiRoutes.GET(
 		"/generation/voice-previews/:routeId/:voiceId",
@@ -328,6 +347,7 @@ func registerGenerationRoutes(apiRoutes *gin.RouterGroup, handlers Handlers) {
 		"/generation/sessions/:sessionId/messages",
 		handlers.GenerationTasks.HandleGenerationMessage,
 	)
+	apiRoutes.POST("/generation/text/complete", handlers.GenerationText.HandleCompleteText)
 	apiRoutes.POST(
 		"/generation/sessions/:sessionId/messages/optimize-and-generate",
 		handlers.GenerationTasks.HandlePromptOptimizedGenerationMessage,
@@ -336,6 +356,10 @@ func registerGenerationRoutes(apiRoutes *gin.RouterGroup, handlers Handlers) {
 	apiRoutes.GET(
 		"/generation/batches/:batchId/tasks",
 		handlers.GenerationTasks.HandleGenerationBatchTasks,
+	)
+	apiRoutes.POST(
+		"/generation/batches/:batchId/cancel",
+		handlers.GenerationTasks.HandleCancelGenerationBatch,
 	)
 	apiRoutes.POST(
 		"/generation/sessions/:sessionId/messages/stream",
@@ -413,6 +437,7 @@ func registerWorkflowRoutes(apiRoutes *gin.RouterGroup, handlers Handlers) {
 func registerProjectRoutes(projectRoutes *gin.RouterGroup, handlers Handlers) {
 	projectRoutes.PATCH("", handlers.Projects.HandleUpdateProject)
 	projectRoutes.DELETE("", handlers.Projects.HandleDeleteProject)
+	projectRoutes.POST("/director-stage/plan", handlers.DirectorStage.HandleGeneratePlan)
 	projectRoutes.POST("/archive", handlers.Projects.HandleArchiveProject)
 	projectRoutes.POST("/restore", handlers.Projects.HandleRestoreProject)
 	projectRoutes.DELETE("/permanent", handlers.Projects.HandlePermanentlyDeleteProject)
@@ -539,6 +564,10 @@ func registerWorkspaceRoutes(projectRoutes *gin.RouterGroup, handlers Handlers) 
 	projectRoutes.GET(
 		"/workspace/episodes/:documentId/preview.mp4",
 		handlers.EpisodePreview.HandleEpisodePreviewStream,
+	)
+	projectRoutes.POST(
+		"/workspace/episodes/:documentId/export.mp4",
+		handlers.EpisodeExport.HandleEpisodeExportVideo,
 	)
 	projectRoutes.POST(
 		"/workspace/episodes/:documentId/jianying-draft",

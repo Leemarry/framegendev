@@ -53,6 +53,9 @@ func migrateLegacySettingsRows(source *gorm.DB, target *gorm.DB) error {
 	if err := migrateLegacySettingsModel[domain.InstructionTemplateModel](source, target); err != nil {
 		return err
 	}
+	if err := migrateLegacySettingsModel[domain.InstructionTemplateVersionModel](source, target); err != nil {
+		return err
+	}
 	if err := migrateLegacySettingsModel[domain.PromptCategoryModel](source, target); err != nil {
 		return err
 	}
