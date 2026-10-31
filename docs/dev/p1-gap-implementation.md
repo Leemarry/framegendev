@@ -18,7 +18,7 @@
 
 ## generation
 
-- 生成预设：`GenerationPresetPicker` + `generation-presets.ts`，保存当前模型/参数、应用、删除、同名覆盖；不可用路由显示“预设不可用”；按 image/video 分 key 存本机 localStorage。
+- 生成预设：`GenerationPresetPicker` + `generation-presets.ts`，保存当前模型/参数、应用、删除、同名覆盖；不可用路由显示“预设不可用”；按**项目 + image/video** 存服务端 `generation_presets`；旧 localStorage 不再自动导入。
 - 截帧：`MediaGenerationHistory` 视频卡片悬浮操作与右键菜单增加“截取画面”，复用 `FrameCaptureDialog` 写入素材库。
 
 ## 验证
@@ -47,4 +47,10 @@ pnpm -C apps/workspace build
 - 章节历史当前是“章节全文对比”，未做官方区块内逐行 diff；历史版本按整篇快照提取，尚无独立 section 历史接口。
 - 正文查找按文本节点匹配，跨格式节点（如一个词被拆成多个 mark 节点）不会命中。
 - 全局搜索仍是前端加载项目文档后检索，未建服务端全文索引；项目很多时首次打开需要等待。
-- 生成预设仅本机持久化，不跨设备同步。
+- 生成预设按项目存服务端，不跨项目共享；预设请求失败时保留现有数据并提示。
+
+## 2026-10-28 预设回灌修复
+
+- 根因：旧版本曾在“服务端预设列表为空”时从 localStorage 自动导入，每次打开项目或删掉最后一条都会重新写入；导入的旧路由 ID 已不在模型目录中，所以三个旧预设一直显示“预设不可用”。
+- 修复：删除自动导入路径；预设只从服务端读取。路由解析同时支持 `legacyModelId`，并对已重建的自定义供应商按稳定后缀匹配当前选中路由，避免历史预设因连接重建失效。
+- 数据：清理前已备份到 `.cache/backups/generation-presets-20261028-221658`；只清理重复的旧记录，保留其他项目的真实预设。

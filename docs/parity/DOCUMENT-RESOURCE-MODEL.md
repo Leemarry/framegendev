@@ -2179,3 +2179,39 @@ lint／format／build 通过。浏览器使用临时响应验证剧本与分镜 
 - 已选副图缩略图从 26px 起沿图片右缘纵向排列；超过可用高度时只在缩略图容器内滚动，不再横向铺满或占用主图宽度；点击缩略图仍走 `PhotoView`。
 - 弹窗内「主图」与「已选副图」预览统一为 `size-20`（80px），保持同样边框和圆角；素材库、上传、`×` 移除和保存副图流程不变。
 - 验证：`DocumentSectionReferenceManager` 6 项、`DocumentGenerationResult` 2 项、缓存刷新 1 项通过；浏览器确认主图/副图徽标同入口、副图缩略图沿右缘竖排且不横向铺开、弹窗主/副图预览同为 80px。
+
+### 2026-10-28：批量提交即占位
+
+用户反馈：勾选段落后点「批量生成」，右侧资源栏要立刻展开并给每个段落显示「生成中」占位，而不是先看到「还没有生成的资源」。
+
+- 新增 `domains/generation/lib/batch-generation-status.ts`：`markBatchGenerationSubmitting` / `applyBatchGenerationReceipt` / `markBatchGenerationSubmitFailed` / `pruneSettledOptimisticStatuses`。资源 key 统一用 `resource.id`；项目页批量弹窗原来内联的「提交前 markGenerating、回执后替换或 markFailed」收敛到这一份。
+- `useDocumentGeneration.submit` 在服务端批次返回前先给每个目标 section 种 `markGenerating` 占位；回执后按真实 `taskId` 替换，被拒子项标失败；请求已发出但无回执时保持占位并提示「提交结果未知，请核对创作台任务」，不误报失败；服务端任务状态到达后清掉同资源的乐观层。
+- 右栏展开本来就有：`DocumentBatchToolbar` 的 `onGenerate` 会调用 `openResources()`，`DocumentResourcePanel.autoOpen` 也会在出现新的 pending/版本时展开；缺的是提交期间的占位数据。卡片沿用 `DocumentGenerationResult` 既有的 `status.kind === "pending"` 转圈层，不新增卡片形态。
+- 批量工具栏角标改为「可提交 + 生成中」的选中总数，避免点完批量生成后计数掉成 0。
+- 验证：新增 `batch-generation-status` 5 项、`useDocumentGeneration` 5 项通过；`DocumentResourcePanel`、`WritingWorkspace` 通过；`tsc -b`、`oxlint`、`oxfmt` 通过。`ProjectOverview` 的批量 payload 断言仍失败（期望对象缺少 `notificationTarget`/`referenceBindings` 等既有字段，属工作区既有未完成改动，与本次无关）；未做真实浏览器与供应商出图验收。
+
+### 2026-10-28：Agent 批量逐张通知与跨文档进度
+
+问题（用户截图）：Drami 会话里一次确认 7 张，聊天只回一句就结束；右侧资源栏只显示当前文档的 3 张；通知中心没有这 7 张的任何记录。实测批次 `generation-batch-9a53455af308ee13` 7 项全部 `completed`，跨 4 个文档，其中 2 项因 `context deadline exceeded` 缓存失败、`completed` 却没有任何资产。
+
+- 通知目标：`applyGenerationDocumentContext` 在调用方未显式提供 `notificationTarget` 时，按 `documentId + sectionId` 合成 `document-section` 目标（标题、标题层级/序号、Markdown、纯文本、prompt）。Agent 的单张 `generate_media` 与 `generate_media_batch` 子项都只带 documentContext，因此现在每张完成都会像文档编辑器发起的一样写入 `generation_notifications` 并推送 SSE；批量不再是一批一条，而是逐张一条。
+- 进度可见：新增 `AgentGenerationBatchProgress`，挂在 `generate_media_batch` 的 `ToolCallCard` 下，轮询 `GET /generation/batches/:batchId/tasks`，按批次项列出资产标题、目标文档和状态；顶部显示总数、生成中/已完成计数，全部到终态弹一次汇总 toast。跨文档批次不再只看到当前文档的 3 张。
+- 回合不中断：`GenerateBatch` / `Generate` 的工具说明和 `GenerationMCPInstructions` 要求结束回合前先用自然语言回执「已接单，N 项生成中，完成后逐张通知、可继续其他工作」，不允许只调用工具不说话；后台继续执行，用户可以直接开下一件事。
+- 缓存兜底：生成结果落库改用 `context.WithoutCancel` 的 10 分钟上下文，HTTP(S) 素材失败再重试一次；仍失败时用 `SaveLinkedAssetWithOptions` 保留远程地址作为可见资产并写 `asset_cache_warnings`，避免任务 `completed` 但图片从任务资产里消失。已经丢失的旧任务无法恢复，需要重新生成。
+- 验证：`generation_document_context` 2 项、`generation_runtime_assets` 2 项、MCP 契约、`AgentGenerationBatchProgress` 2 项通过；`tsc -b`、`oxlint`、`oxfmt` 通过。`go test ./internal/service/generation` 仍有 4 项 `section_reference_completion_test.go` 失败；本次未改动 section 引用/解析逻辑，属工作区既有未完成改动，需另行处理。
+
+## 2026-10-31：资源卡与图片生成工作台
+
+角色、场景、道具资源栏按文档段落展示卡片，包含尚未生成图片的段落；批量选择位于卡片上，沿用文档批量选择状态。角色卡复用项目总览的角色音频选择及试听，图片生成从卡片打开已有生成弹窗。图片弹窗侧栏按当前文档切换对象，本次会话分别保留提示词草稿；按用户要求关闭时不再二次确认，关闭后会话草稿不持久化。结果仍按各自文档与段落关联。右栏版本计算按段落预分组，编辑器标题装饰只在活动范围变化时刷新。
+
+真实项目检查了角色六张卡、音频入口、图片工作台的角色切换；尚未完成完整性能基线对比、用户提供插画的去棋盘格处理及全链路真实音频／生成验收。生成中切换对象的后台任务持久化依赖既有任务链路，仍需端到端回归。资源与画布持久化结构未改。
+
+同日后续：图片工作台切换保留弹窗外壳，不再二次确认关闭；外部设为主图的结果按素材 ID 或任务与槽位匹配弹窗勾选，历史缩略图调小以适配结果区域。会话草稿仅在弹窗打开期间保留。
+
+图片与视频工作台共用素材侧栏；图片侧栏缩略图读取项目当前选中的主图，未选主图时显示占位。上方副图预览为 96px，下方图片结果为 160px 宽；真实项目检查顾晚主图和结果勾选一致，切换角色时弹窗实例保持不变。
+
+同日继续排查：图片工作台的草稿曾被当作不断变化的 `initialPrompt`，触发生成 hook 的重置 effect；现将草稿初始化与原文基准分开，生成请求仍用原文基准判断是否需要提交编辑后的文本。真实项目中输入临时草稿、切换两个角色后确认草稿保留，未提交生成。图片任务的乐观状态按段落资源和本次请求 ID 绑定，旧请求的完成或失败不会覆盖较新请求；明确的 queued/waiting 状态显示「排队中」。这不改变供应商并发限制或服务端队列策略，未进行真实供应商并发压力测试。
+
+数据保护检查：本次无持久化字段变更、无迁移、无文件移动或删除；未改画布节点或其双份内存状态。既有资源保存接口和错误提示继续使用，图片工作台草稿只在弹窗会话中保存；资源读取失败不会写空数据。
+
+图片工作台选入结果后，资源卡在选中的主图变化时切换到对应版本，并兼容素材 ID 与任务槽位关联。工作台附图区提供等尺寸的添加入口和直接移除按钮；移除沿用原有副图绑定接口，保存失败时保留原图并显示错误。

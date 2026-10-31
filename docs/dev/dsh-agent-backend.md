@@ -139,7 +139,9 @@ headless 模式没有 `--model` 参数，模型只能通过 profile / `--patch` 
 - 用户选模型后产品随消息下发 `model: {configId, value, source}`，`acp_runner` 调
   `SetSessionConfigOption`，适配器记到会话状态上，下一次 `Prompt` 用
   `--patch`（`provider` + `model`）落到 dsh；未知模型直接报错，不会静默忽略。
-- dump 只取一次并缓存（`sync.Once`），profile 改了要重启后端。
+- dump 只取一次并缓存（`sync.Once`），profile 改了要等下一个进程（新会话或新探针）。2026-10-31
+  起 provider 清单不再依赖 headless 那份，改为每次进程启动时读 DSH 应用的配置，见
+  「供应商跟随 DSH 应用」一节。
 
 ## 文件引用与读取
 
@@ -168,6 +170,179 @@ DSH 的 provider 用 `apiKeyEnv` 声明密钥来源。桌面端把中转密钥�
 `MEDIAGO_DSH_DEBUG` 控制，默认 `io.Discard` —— 产品会把适配器 stderr 当成红色「运行日志」卡片
 渲染在回复开头，所以正常路径必须静默。
 
+## provider 回退：一个 key 失效不再拖垮整个后端（2026-10-30）
+
+上面那套"注入缺的 key"只解决了**取不到**的问题，没解决**这条 route 已经不该用**的问题。
+两个 profile 是独立目录，各自硬编码 provider，DSH 自己也不做 failover：
+
+| profile | 配置目录 | 谁改它 |
+| --- | --- | --- |
+| desktop | `~/.dsh/profiles/desktop/cordis.patch.yml` | DSH 应用「Models」页面 |
+| **headless** | `~/.dsh/profiles/headless/cordis.patch.yml` | 只在需要时手工改，产品实际跑这份 |
+
+实测事故形态：用户在桌面端删掉 `sub2api`、换成 `token6688`，headless 那份仍写着
+`provider: sub2api` / `apiKeyEnv: SUB2API_API_KEY`。凭据库里对应 key 已不存在，于是
+
+- 设置页自检报 `不可用：凭据 未通过`（detail `SUB2API_API_KEY：缺失`）；
+- 发消息直接 `MISSING_CREDENTIAL`，整轮失败。
+
+`llm-retry` 只重试**同一个** route，不会换 route；适配器此前也只会注入 key、从不换 route，
+所以"自动换下一个"在任何一层都不存在。
+
+### 做法
+
+新增 `internal/service/dshacp/providers.go`，把 provider 拼装从"扫 apiKeyEnv 名字"升级为
+"解析 provider 清单"，并在 `--dump-config` 之上做一次**有 credential 意识的 route 选择**：
+
+1. `ParseProviders` 解析 `providers:` 下每个 route 的 `apiKeyEnv` / `displayName` /
+   **该 route 自己的 `models:` 清单**；`ParseCatalog` 在它之上补 `agent-default-model` 的默认
+   provider/model。
+2. `SelectProvider` 先看默认 route：凭据能解析就用它，行为与改动前完全一致，
+   **不会给已经正常的配置平白加 overlay**。默认 route 不可用时，取第一个凭据可用的 route。
+3. 选定 route 的模型清单成为模型下拉的唯一来源；默认模型落到**该 route 自己的第一个模型**。
+4. `agent.routeFor` 只在"这次 turn 需要的 route+model 与 profile 默认不同"时才写
+   `--patch`（provider + model 必须同时给，见下文踩坑 6）；默认配置下一个字节的 overlay 都不写。
+5. 自检 `checkCredentials` 改成 route 级：**任一 route 可用即通过**，detail 写明
+   `使用 token6688（TOKEN6688_API_KEY：DSH 凭据库）；跳过 sub2api`；只有全部 route 都缺凭据
+   才报 error，并在 detail 里逐条列 `sub2api：SUB2API_API_KEY 缺失`。
+
+凭据判定收敛到一处 `credentialResolver`，自检与真实运行共用同一份规则，
+避免"自检说可用、跑起来失败"这类两套口径。
+
+### 必须一起改 profile
+
+回退是**适配器**的能力，但候选 route 必须真的在 headless profile 里声明过。本轮已把桌面端的
+`token6688` / `kkrich` 同步进 `~/.dsh/profiles/headless/cordis.patch.yml`，默认改成可用的
+`token6688`，`sub2api` 保留为最后兜底。该文件在仓库外，**换机器/重装 DSH 后要重做这一步**，
+否则 headless 又只剩一条死 route。
+
+> 2026-10-31 起手工同步不再是常态：应用里的 provider 清单会被直接覆盖到 headless 上（见
+> 「供应商跟随 DSH 应用」），headless 只保留一份同样内容的兜底。本节记录的是当时的做法与坑。
+
+### 实测证据（2026-10-30，本机真实 DSH）
+
+- 自检（改 profile 后）：`state=ok`，`凭据：使用 token6688（TOKEN6688_API_KEY：DSH 凭据库）；跳过 sub2api`，
+  `模型：当前 deepseek-v4.1-flash，共 2 个可选（provider token6688）`。
+- 回退 e2e `TestEndToEndRoutesAroundDeadProviderWithRealDSH`：构造"默认 sub2api 无 key、
+  token6688 有 key"的 profile，真实 ACP turn 通过（6.89s，`end_turn`，回复「收到」），
+  适配器日志 `credentials taken from DSH credential store: DEEPSEEK_API_KEY, TOKEN6688_API_KEY`。
+  未修时同一路径报 `MISSING_CREDENTIAL`。
+- 单元测试：`ParseProviders` 的 route/models 归属与块边界、`SelectProvider` 三态
+  （默认可用 / 回退 / 全不可用）、`providerForModel` 反查 route、`routeFor` 的"默认不动 vs
+  回退必写 overlay"、自检回退与全缺两态，共 16 条，随包全绿。
+
+### 新踩的三个坑
+
+1. **模型名是 route 私有的，不能跨 route 复用**。实测 `deepseek-official` 只认
+   `deepseek-flash` / `deepseek-v4-pro`，给它 `deepseek-v4.1-flash` 直接
+   `INVALID_REQUEST`（400）。所以模型清单、默认模型都必须跟着**选中的 route** 走，
+   `Selection.Models` 不做全局并集。
+2. **`--patch` 只给 `provider` 不给 `model` 会被校验拒绝**（`ValidationError: invalid config`）。
+   provider 一换，model 必须同批给出，且得是该 route 声明过的 id。
+3. **headless 的 dump 里 provider 数量决定一切**。改 profile 前实测只有 `sub2api` 一条，
+   也就是说"自动换下一个"当时**没有候选**——候选必须先在 profile 里声明出来。
+
+## 聊天框模型菜单：按厂商分组（2026-10-30）
+
+上面那节解决的是"turn 别死"，这一节解决"用户能不能看见并换掉它"。用户原话：要像别的产品那样
+"厂商 → 该厂商模型"两级选，避免"不知道现在默认是哪一家"，某家坏了能立刻切。
+
+### 前端本来就是两级，问题在后端没给厂商
+
+`apps/workspace/.../AgentRuntimeConfigControls.tsx` 早就是两栏（`提供商` / `模型`），
+分栏依据是**选项值的 `provider/model` 形状**：`splitAgentProviderModel` 按第一个 `/` 拆，
+`agentRuntimeModelCategories` 按拆出的厂商聚合，拆不出来就全落进「默认提供方」一栏。
+`acp_runtime_config.go` 转换时也会把 ACP 的 grouped 选项**拍平**，所以分组信息只能靠这个命名约定带下来。
+
+而 `dshacp` 之前只发当前 route 的裸模型名，于是：厂商列只有一栏、看不出配了几家、也切不走。
+
+### 做法
+
+- `providers.go` 新增 `Catalog.Choices()`：按 profile 顺序列出**每个** provider，各带自己的
+  models 和 `Available`（凭据是否解析得到）；`Catalog.ChoiceForPickerValue()` 把
+  `route/model` 解析回那一家——**从值里读 route，不从模型名猜**，因为同一个 id 可能被多家声明。
+- `agent.go` 发出 ACP 的 `Grouped` 选项：一个 provider 一组，值统一是 `route/model`。
+  凭据缺失的组**照样列出**，其 option 带 `description: 不可用：缺少凭据`；前端据此显示「不可用」角标并禁用。
+- 选中即切 route：`routeFor` 认得 `route/model`，走哪家由用户点的那个值决定，不再拿模型名反查。
+- 关掉的触发器显示 `厂商 · 模型`（`triggerLabel`），一眼能看出当前是哪家。
+
+### 推理等级（同一批补上）
+
+用户说"四个等级"——那指的是推理强度。查下来 headless profile **原本完全没有**
+`reasoningEfforts`，桌面端有而 headless 没有，所以后端从来没发过这个控件。已补齐：
+
+- profile 的每个 model 下带 `reasoningEfforts`（token6688 五级 `off/low/medium/high/max`，
+  kkrich 另有 `xhigh`），`agent-default-model` 带 `reasoningEffort: high`。
+- `ParseProviders` 按缩进把 `reasoningEfforts` 归属到**声明它的那个 model**（等级是 per-model 的）。
+- `effortConfigOption` 发 `thought_level` 类目控件；当前值取会话选择，否则取 profile 默认，
+  再否则取第一个声明的等级——**不会**把 `high` 显示成 `off`。
+- 选择随 `RunRequest.Reasoning` 进 `agent-default-model` 的 patch（`reasoningEffort:` 键）。
+  换模型会清掉旧等级，因为等级是绑定模型的。
+
+### 实测（2026-10-30，真实 headless profile）
+
+```
+current = token6688/deepseek-v4.1-flash
+provider token6688    token6688          [token6688/deepseek-v4-pro-0813  token6688/deepseek-v4.1-flash]
+provider kkrich       kkrich             [kkrich/deepseek-v4.1-flash]
+provider sub2api      Sub2API DeepSeek   [sub2api/deepseek-v4-flash [不可用：缺少凭据] …]
+reasoning current = high  levels = [off=Off low=Low medium=Medium high=High max=Max]
+```
+
+- 回退 e2e `TestEndToEndRoutesAroundDeadProviderWithRealDSH` 通过（默认 route 无 key 时仍完成 turn）。
+- 推理 e2e `TestEndToEndReasoningOverrideWithRealDSH` 通过（5.13s，`reasoningEffort: max` 的 overlay 被 DSH 接受）。
+- 单测：分组归属、`不可用` 标记、`route/model` 往返、跨厂商切换、等级 per-model、拒绝模型未声明的等级。
+
+### 这一节新增的两个坑
+
+4. **`--profile` 只接受 profile 名，不接受路径**。传路径报
+   `dsh: invalid profile name "C:\\...\\probe"`。写 e2e 时把 `DSH_PROFILE_REASONING` 设成路径踩过。
+5. **`CLIRunner.environ()` 会剥掉所有 `DSH_*` 变量**（含 `DSH_HOME`），防止子进程被父会话带偏。
+   所以测试里必须用 `Home` 字段显式传 home，只设环境变量是无效的——症状是 shell 里跑得通、测试里 dump 失败。
+
+## 供应商跟随 DSH 应用（2026-10-31）
+
+用户反馈：在 DSH 应用「Models」页删掉已经死掉的中转、换上新的之后，项目里点「重新检测」还是
+旧的供应商和模型，Agent 用不上新配的那家。
+
+根因不是缓存，而是**两份配置**：应用写 `profiles/desktop/cordis.patch.yml`，项目跑
+`profiles/headless`，各有一份 provider 清单。上一节「必须一起改 profile」靠手工同步，同步一次
+就漂一次；自检读的是 headless，于是还会报「可用」，与实际能用的中转完全脱节。
+
+### 做法
+
+- 新增 `internal/service/dshacp/desktop_providers.go`：直接读应用那份 patch 的
+  `llm-pi-ai.providers` 与 `agent-default-model`，**原样**（保留 `!!js`、注释、相对缩进）
+  渲染成 `--patch` 覆盖层。
+- `CLIRunner.providerOverlay()` 在进程内缓存一次；`--dump-config` 与每一次 turn 都带上这个
+  覆盖层，所以目录、凭据名、模型、默认 route 全部来自应用那一份，provider 不再有第二处事实源。
+- 覆盖层对 `providers:` 是**替换**而不是深合并（实测 `dsh --patch` 如此），因此 headless 里
+  写什么都不会和它混在一起；没装应用或应用里没配 provider 时退回 headless 自带清单。
+- 默认模型只在该 route 确实被这份覆盖层声明时才写入，否则丢弃——DSH 校验 provider/model
+  成对，写错会让整棵树启动失败。
+- 自检的「配置」项写明来源：`profile 已加载（供应商跟随 DSH 应用：kkrich、lk888）`；没跟随时
+  写明用 profile 自带清单。
+- 设置页「重新检测」同时失效 `runtime-config` 缓存，聊天框的「提供商/模型」立即按最新配置重拉；
+  切换 Agent 后端后也重拉（不同后端的模型清单本来就不同）。
+
+### 生效范围
+
+`dsh-acp` 进程内缓存目录与覆盖层，所以：
+
+- 「重新检测」和聊天框模型菜单（各自是新探针进程）**立即**反映应用里的最新配置；
+- 已经开着的聊天会话沿用该会话进程启动时那份，**新建会话**即生效，不需要重启整个后端。
+
+### 验证（2026-10-31）
+
+- 真实 headless + 应用 patch：`go test -run TestModelPickerShapeAgainstInstalledHarness` 输出
+  `provider kkrich / lk888`，默认 `lk888/deepseek-v4.1-flash`、`reasoning current = max`。
+- 隔离 `DSH_HOME`（headless 保留 kkrich/lk888，desktop 只放 `probe888`）再跑同一用例，分组
+  只剩 `probe888`，证明清单确实取自应用那份，而不是 headless 副本。
+- 单测 9 条：入口定位、`!!js` 原样保留、默认 provider 未声明时丢弃、缩进归一、BOM、缺文件回落、
+  空覆盖层不落 temp 文件。
+- 前端：`AgentBackendSection.test.tsx` 8 条（新增「重新检测同时刷新 runtime-config」「切换后端
+  也刷新」）、`Settings.test.tsx` 35 条；oxlint / oxfmt / `pnpm build` 通过。
+
 ## 自检（设置页可见，不花 token）
 
 `GET /api/v1/agent/backends/:id/health` 返回四项检查：
@@ -175,9 +350,9 @@ DSH 的 provider 用 `apiKeyEnv` 声明密钥来源。桌面端把中转密钥�
 | 检查 | 通过条件 |
 | --- | --- |
 | 启动器 | `dsh.path` 指向的文件存在，或在 PATH 里能找到 dsh |
-| 配置 | `dsh --profile <p> --dump-config` 能跑通 |
-| 凭据 | 每个 `apiKeyEnv` 都能从环境变量或 DSH 凭据库解析到 |
-| 模型 | 能解析出当前模型和可选清单 |
+| 配置 | `dsh --profile <p> --patch <应用 providers> --dump-config` 能跑通；detail 写明供应商是跟随 DSH 应用还是用 profile 自带清单 |
+| 凭据 | **任一** route 的 `apiKeyEnv` 能从环境变量或 DSH 凭据库解析到（detail 写明用哪条、跳过哪条） |
+| 模型 | 能解析出选中 route 的当前模型和可选清单 |
 
 失败时每项带 `hint`（例如"在 DSH 应用的 Models 页面保存 SUB2API_API_KEY，或设置同名环境变量后
 重启后端"）。设置页「模型接入 → Agent 后端」在卡片下方展示 `自检：可用 / 不可用：凭据 未通过`，
