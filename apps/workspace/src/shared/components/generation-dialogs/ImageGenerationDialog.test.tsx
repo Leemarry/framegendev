@@ -3,6 +3,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { DocumentSectionGeneratorProps } from "@/domains/documents/components/DocumentSectionGenerator";
 import type { MarkdownSectionContext } from "@/domains/documents/components/MarkdownHybridEditor";
 import { ImageGenerationDialog } from "@/shared/components/generation-dialogs/ImageGenerationDialog";
+import { SWRConfig } from "swr";
+import * as workspaceApi from "@/domains/workspace/api/workspace";
 
 let capturedGeneratorProps: DocumentSectionGeneratorProps | null = null;
 let capturedGeneratorPropsList: DocumentSectionGeneratorProps[] = [];
@@ -29,8 +31,58 @@ const section: MarkdownSectionContext = {
 describe("ImageGenerationDialog", () => {
 	afterEach(() => {
 		cleanup();
+		vi.restoreAllMocks();
 		capturedGeneratorProps = null;
 		capturedGeneratorPropsList = [];
+	});
+
+	it("keeps each section's edited prompt when switching targets", async () => {
+		const resources = [
+			{
+				id: "one",
+				blockId: section.blockId,
+				sectionId: section.blockId,
+				documentId: section.documentId,
+				title: section.headingText,
+				markdown: section.markdown,
+				prompt: section.prompt,
+				headingLevel: 2,
+				headingOccurrence: 1,
+			},
+			{
+				id: "two",
+				blockId: "section_two",
+				sectionId: "section_two",
+				documentId: section.documentId,
+				title: "配角",
+				markdown: "## 配角",
+				prompt: "配角描述",
+				headingLevel: 2,
+				headingOccurrence: 1,
+			},
+		];
+		vi.spyOn(workspaceApi, "getWorkspaceDocumentResources").mockResolvedValue({
+			resources,
+		} as Awaited<ReturnType<typeof workspaceApi.getWorkspaceDocumentResources>>);
+		render(
+			<SWRConfig value={{ provider: () => new Map() }}>
+				<ImageGenerationDialog
+					open
+					projectId="project"
+					section={section}
+					onGenerationComplete={vi.fn()}
+					onGenerationError={vi.fn()}
+					onGenerationStart={vi.fn()}
+					onOpenChange={vi.fn()}
+				/>
+			</SWRConfig>,
+		);
+		await screen.findByRole("button", { name: "切换到素材：配角" });
+		act(() => capturedGeneratorProps?.onPromptDraftChange?.("编辑后的角色"));
+		fireEvent.click(screen.getByRole("button", { name: "切换到素材：配角" }));
+		await waitFor(() => expect(capturedGeneratorProps?.section.blockId).toBe("section_two"));
+		fireEvent.click(screen.getByRole("button", { name: `切换到素材：${section.headingText}` }));
+		await waitFor(() => expect(capturedGeneratorProps?.promptDraft).toBe("编辑后的角色"));
 	});
 
 	it("opens the material library picker from the title bar", async () => {

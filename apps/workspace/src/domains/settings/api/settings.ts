@@ -434,3 +434,27 @@ export const clearAPIKey = async (providerID: string) => {
 	);
 	return response.data;
 };
+
+// Native Codex runtime selection is independent of managed login and relay channels.
+export interface CodexRuntimeSettings {
+	mode: "local" | "managed";
+	executable?: string;
+	home?: string;
+}
+export interface CodexRuntimeStatus {
+	settings: CodexRuntimeSettings;
+	state: "ok" | "error";
+	stage: string;
+	detail: string;
+	executable?: string;
+	home?: string;
+	source?: string;
+	version?: string;
+	model?: string;
+	modelVerified: boolean;
+}
+export const codexRuntimeKey = "/settings/codex-runtime";
+export const getCodexRuntime = async () =>
+	(await httpClient.get<CodexRuntimeStatus>(codexRuntimeKey, { timeout: 30000 })).data;
+export const saveCodexRuntime = async (input: CodexRuntimeSettings) =>
+	(await httpClient.put<CodexRuntimeSettings>(codexRuntimeKey, input)).data;

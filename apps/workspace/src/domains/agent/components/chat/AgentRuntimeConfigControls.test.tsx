@@ -754,6 +754,65 @@ describe("AgentRuntimeConfigControls", () => {
 	});
 });
 
+describe("provider and unavailable markers", () => {
+	// Each case renders the same controls; without an explicit teardown the
+	// triggers from earlier cases stay mounted and the queries turn ambiguous.
+	afterEach(() => {
+		cleanup();
+	});
+
+	const groupedConfig: AgentRuntimeConfigPayload = {
+		model: {
+			configId: "model",
+			currentValue: "token6688/deepseek-v4.1-flash",
+			options: [
+				{ name: "deepseek-v4.1-flash", value: "token6688/deepseek-v4.1-flash" },
+				{ name: "deepseek-v4-pro", value: "sub2api/deepseek-v4-pro" },
+				{
+					name: "deepseek-v4-flash",
+					value: "sub2api/deepseek-v4-flash",
+					description: "不可用：缺少凭据",
+				},
+			],
+		},
+	};
+
+	it("names the provider on the closed trigger so the vendor is visible", () => {
+		renderControls(groupedConfig);
+
+		// "token6688 · deepseek-v4.1-flash": a bare model id would leave the
+		// user unable to tell which relay is running.
+		expect(screen.getByText("token6688 · deepseek-v4.1-flash")).toBeTruthy();
+	});
+
+	it("groups options under their provider and marks unusable ones", () => {
+		renderControls(groupedConfig);
+
+		fireEvent.click(screen.getByRole("button", { name: "模型" }));
+
+		expect(screen.getByRole("button", { name: "token6688" })).toBeTruthy();
+		expect(screen.getByRole("button", { name: "sub2api" })).toBeTruthy();
+
+		fireEvent.click(screen.getByRole("button", { name: "sub2api" }));
+
+		const blocked = screen.getByText("deepseek-v4-flash").closest("button");
+		expect(blocked).toBeTruthy();
+		// Listed but not selectable: hiding it would hide which relay broke.
+		expect((blocked as HTMLButtonElement).disabled).toBe(true);
+		expect(screen.getByText("不可用")).toBeTruthy();
+	});
+
+	it("leaves a usable model selectable", () => {
+		renderControls(groupedConfig);
+
+		fireEvent.click(screen.getByRole("button", { name: "模型" }));
+		fireEvent.click(screen.getByRole("button", { name: "sub2api" }));
+
+		const usable = screen.getByText("deepseek-v4-pro").closest("button");
+		expect((usable as HTMLButtonElement).disabled).toBe(false);
+	});
+});
+
 describe("getRuntimeConfigError", () => {
 	it("preserves the message from a plain ApiError object", () => {
 		expect(

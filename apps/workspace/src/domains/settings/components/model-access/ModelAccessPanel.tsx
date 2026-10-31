@@ -25,7 +25,7 @@ export const ModelAccessPanel: React.FC = () => {
 	const creds = useProviderCredentials();
 	const [advancedProviderID, setAdvancedProviderID] = useState<string>();
 	const { data: agentBackends } = useSWR(agentBackendsKey, getAgentBackends);
-	const isCodexBackend = (agentBackends?.activeId ?? "codex") === "codex";
+	const isCodexBackend = agentBackends?.activeId === "codex";
 	const { groups } = creds;
 	const officialProviders = [...groups.official, ...comingSoonProviders];
 	const allProviders: APIKeyProvider[] = [

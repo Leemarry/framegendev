@@ -1,4 +1,4 @@
-import { Loader2, Plus, RotateCcw, Save, Trash2, X } from "lucide-react";
+import { Copy, Loader2, Plus, RotateCcw, Save, Trash2, X } from "lucide-react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import type React from "react";
 import { useEffect, useMemo, useState } from "react";
@@ -39,6 +39,8 @@ import {
 } from "@/shared/components/ui/select";
 import { Textarea } from "@/shared/components/ui/textarea";
 import { useToast } from "@/hooks/useToast";
+import { writeClipboardText } from "@/shared/lib/clipboard";
+import { errorMessage } from "@/shared/lib/error-message";
 import { dialogContentMotion } from "@/shared/components/ui/dialog-motion";
 import { cn } from "@/shared/lib/utils";
 import { isPromptPackContentCacheKey } from "@/domains/settings/lib/prompt-pack-cache";
@@ -160,6 +162,20 @@ export const PromptLibraryEditorPanel: React.FC<{ showActions?: boolean }> = ({
 	);
 	const selectedPresetReadonly = selectedPresetPack?.source !== "local";
 	const canDeletePreset = Boolean(selectedPreset) && !selectedPresetReadonly;
+	const selectedPromptCopyable = Boolean(selectedPreset?.prompt.trim());
+	const copySelectedPrompt = async () => {
+		const prompt = selectedPreset?.prompt.trim() ?? "";
+		if (!prompt) {
+			toast.warning("没有可复制的提示词");
+			return;
+		}
+		try {
+			await writeClipboardText(prompt);
+			toast.copySuccess();
+		} catch (caught) {
+			toast.error("复制失败", { description: errorMessage(caught) });
+		}
+	};
 	const canResetPreset = Boolean(
 		!selectedPresetReadonly &&
 		selectedPreset &&
@@ -481,12 +497,26 @@ export const PromptLibraryEditorPanel: React.FC<{ showActions?: boolean }> = ({
 								</FieldRow>
 
 								<div className="grid gap-2">
-									<Label
-										id="prompt-preset-preview-label"
-										className="text-sm font-medium text-foreground"
-									>
-										提示词
-									</Label>
+									<div className="flex items-center justify-between gap-2">
+										<Label
+											id="prompt-preset-preview-label"
+											className="text-sm font-medium text-foreground"
+										>
+											提示词
+										</Label>
+										<Button
+											type="button"
+											variant="ghost"
+											size="icon"
+											className="size-7"
+											aria-label="复制提示词"
+											title="复制提示词"
+											disabled={!selectedPromptCopyable}
+											onClick={() => void copySelectedPrompt()}
+										>
+											<Copy className="size-4" />
+										</Button>
+									</div>
 									<SettingsMarkdownPreview
 										ariaLabelledBy="prompt-preset-preview-label"
 										cacheKey={selectedPreset.id}
@@ -889,13 +919,4 @@ const slugify = (value: string) => {
 		.replace(/[-_]+/g, "-")
 		.replace(/^[-_]+|[-_]+$/g, "");
 	return slug || `preset-${Date.now()}`;
-};
-
-const errorMessage = (error: unknown) => {
-	if (error instanceof Error) return error.message;
-	if (typeof error === "object" && error && "message" in error) {
-		const message = (error as { message?: unknown }).message;
-		if (typeof message === "string" && message.trim()) return message;
-	}
-	return "请检查后端服务是否可用。";
 };

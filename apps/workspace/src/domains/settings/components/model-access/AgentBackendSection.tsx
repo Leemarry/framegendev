@@ -1,11 +1,12 @@
 import { AlertCircle, Check, Loader2, RefreshCw, Server } from "lucide-react";
 import { useState } from "react";
-import useSWR from "swr";
+import useSWR, { mutate as mutateGlobal } from "swr";
 import {
 	agentBackendHealthKey,
 	agentBackendsKey,
 	getAgentBackendHealth,
 	getAgentBackends,
+	isAgentRuntimeConfigKey,
 	setActiveAgentBackend,
 } from "@/domains/agent/api/agent";
 import { useToast } from "@/hooks/useToast";
@@ -31,14 +32,27 @@ export const AgentBackendSection: React.FC = () => {
 	// 不调用模型也不产生费用；切换后端后自动重新检测。
 	const {
 		data: health,
+		error: healthError,
 		isLoading: isHealthLoading,
 		isValidating: isHealthChecking,
 		mutate: recheckHealth,
 	} = useSWR(
 		activeID ? agentBackendHealthKey(activeID) : null,
 		() => getAgentBackendHealth(activeID),
-		{ revalidateOnFocus: false, shouldRetryOnError: false },
+		{ revalidateOnFocus: true, refreshInterval: 60000, shouldRetryOnError: false },
 	);
+
+	// 自检通过只说明"后端能跑"，不代表聊天框的「提供商/模型」还是同一份：
+	// 那份列表来自 runtime-config，不主动失效就会一直显示上一版供应商。
+	// 用户点「重新检测」的真实期望是"按最新的配置再拉一遍"，所以两件事一起做。
+	const refreshRuntimeConfig = () => {
+		void mutateGlobal(isAgentRuntimeConfigKey, undefined, { revalidate: true });
+	};
+
+	const recheck = async () => {
+		await Promise.all([mutate(), recheckHealth()]);
+		refreshRuntimeConfig();
+	};
 
 	const select = async (id: string) => {
 		if (id === activeID || switchingID) return;
@@ -46,6 +60,7 @@ export const AgentBackendSection: React.FC = () => {
 		try {
 			const payload = await setActiveAgentBackend(id);
 			await mutate(payload, { revalidate: false });
+			refreshRuntimeConfig();
 			const label = payload.backends.find((backend) => backend.id === payload.activeId)?.name ?? id;
 			toast.success("已切换 Agent 后端", { description: label });
 		} catch (selectError) {
@@ -59,7 +74,7 @@ export const AgentBackendSection: React.FC = () => {
 
 	const description = error
 		? "读取后端列表失败，请确认本地服务已启动。"
-		: `选择对话使用的 Agent 运行时，切换后新会话生效${activeName ? `，当前为 ${activeName}` : ""}。`;
+		: `选择对话使用的 Agent 运行时，切换后下一轮对话生效${activeName ? `，当前为 ${activeName}` : ""}。`;
 
 	return (
 		<ProviderSection testid="agent-backend-section" title="Agent 后端" description={description}>
@@ -80,7 +95,7 @@ export const AgentBackendSection: React.FC = () => {
 							type="button"
 							data-testid={`agent-backend-option-${backend.id}`}
 							aria-pressed={isActive}
-							disabled={isSwitching || isActive}
+							disabled={!!error || isSwitching || isActive}
 							title={backend.command}
 							onClick={() => void select(backend.id)}
 							className={cn(
@@ -104,7 +119,7 @@ export const AgentBackendSection: React.FC = () => {
 								) : isActive ? (
 									<span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-primary/30 bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary">
 										<Check className="size-3" />
-										使用中
+										已选择
 									</span>
 								) : null}
 							</div>
@@ -126,7 +141,23 @@ export const AgentBackendSection: React.FC = () => {
 				})}
 			</ProviderCardsGrid>
 
-			{health && health.state !== "unsupported" ? (
+			{isHealthChecking ? (
+				<p role="status" className="text-xs text-muted-foreground">
+					正在检测，连接状态未知…
+				</p>
+			) : null}
+			{error || healthError ? (
+				<div
+					role="alert"
+					className="rounded-lg border border-destructive/40 px-3 py-2 text-xs text-destructive"
+				>
+					连接状态未知：{String((error || healthError)?.message || "无法连接应用后端")}
+					<Button variant="ghost" size="sm" onClick={() => void recheck()}>
+						重新检测
+					</Button>
+				</div>
+			) : null}
+			{!error && !healthError && !isHealthChecking && health && health.state !== "unsupported" ? (
 				<div
 					data-testid="agent-backend-health"
 					className={cn(
@@ -159,7 +190,7 @@ export const AgentBackendSection: React.FC = () => {
 							size="sm"
 							className="h-7 gap-1 px-2 text-xs"
 							disabled={isHealthChecking}
-							onClick={() => void recheckHealth()}
+							onClick={() => void recheck()}
 						>
 							<RefreshCw className={cn("size-3", isHealthChecking && "animate-spin")} />
 							重新检测

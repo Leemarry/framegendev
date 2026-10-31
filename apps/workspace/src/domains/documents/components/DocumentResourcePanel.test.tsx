@@ -101,7 +101,7 @@ it("keeps an empty resource panel closed until manually opened", () => {
 	render(<Fixture />);
 	expect(screen.queryByRole("complementary")).toBeNull();
 	fireEvent.click(screen.getByRole("button", { name: "打开资源栏" }));
-	expect(screen.getByText("还没有生成的资源")).toBeVisible();
+	expect(screen.getByText("等待生成图片")).toBeVisible();
 });
 
 it("opens existing images and respects closing until a new image arrives", () => {
@@ -145,7 +145,7 @@ it("does not auto-open while the comments rail owns the right side", () => {
 	data.assets = [];
 	view.rerender(<Fixture autoOpen={false} />);
 	fireEvent.click(screen.getByRole("button", { name: "打开资源栏" }));
-	expect(screen.getByText("还没有生成的资源")).toBeVisible();
+	expect(screen.getByText("等待生成图片")).toBeVisible();
 });
 
 it("ignores images belonging to another document", () => {

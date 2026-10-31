@@ -31,6 +31,7 @@ import {
 	SlidersHorizontal,
 	Sparkles,
 	Box,
+	Maximize2,
 } from "lucide-react";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -1676,6 +1677,37 @@ export const AssetLibraryWorkspace: React.FC<{
 						)}
 						<span>上传</span>
 					</Button>
+					<Popover>
+						<PopoverTrigger asChild>
+							<Button
+								type="button"
+								variant="ghost"
+								size="icon"
+								aria-label="筛选素材"
+								title="筛选素材"
+							>
+								<SlidersHorizontal className="size-4" />
+							</Button>
+						</PopoverTrigger>
+						<PopoverContent
+							className="grid max-h-[var(--radix-popover-content-available-height)] w-64 gap-2 overflow-y-auto"
+							align="end"
+							collisionPadding={16}
+						>
+							<label
+								className="flex items-center gap-2 text-xs text-muted-foreground"
+								title="隐藏 TXT、Markdown、JSON 等文本素材"
+							>
+								<input
+									type="checkbox"
+									className="accent-primary"
+									checked={hideText}
+									onChange={(event) => setHideText(event.target.checked)}
+								/>
+								隐藏文本
+							</label>
+						</PopoverContent>
+					</Popover>
 				</div>
 			)}
 
@@ -1784,47 +1816,59 @@ export const AssetLibraryWorkspace: React.FC<{
 						</div>
 					) : null}
 					{isLoading ? (
-						<div className="grid min-h-56 place-items-center border border-border bg-card">
-							<div className="flex items-center gap-2 text-sm text-muted-foreground">
-								<Loader2 className="size-4 animate-spin" />
-								<span>正在加载素材</span>
+						<div className="asset-library-loading" aria-busy="true">
+							<div className="asset-library-loading-grid" aria-hidden="true">
+								{Array.from({ length: 8 }, (_, index) => (
+									<div key={index} className="asset-library-skeleton">
+										<div className="asset-library-skeleton-thumb" />
+										<div className="asset-library-skeleton-line w-3/4" />
+										<div className="asset-library-skeleton-line w-1/2" />
+									</div>
+								))}
 							</div>
+							<p className="sr-only">正在加载素材</p>
 						</div>
 					) : error ? null : filteredItems.length === 0 && childFolders.length === 0 ? (
 						isPage ? (
 							<div className="asset-library-page-empty">
-								<File className="size-10 text-muted-foreground" />
-								<h2>
-									{hasActiveAssetFilter
-										? "暂无匹配素材"
-										: onlyHiddenText
-											? "文本素材已隐藏"
-											: "这里还没有素材"}
-								</h2>
-								{hasActiveAssetFilter ? (
-									<Button type="button" variant="outline" onClick={clearAssetFilters}>
-										清除筛选
-									</Button>
-								) : onlyHiddenText ? (
-									<Button type="button" variant="outline" onClick={() => setHideText(false)}>
-										显示文本
-									</Button>
-								) : (
-									<p>导入文件，或把文件放入素材目录后刷新。</p>
-								)}
-								<div>
-									{folderControls ? (
-										<Button
-											type="button"
-											variant="outline"
-											disabled={folderUnavailable}
-											onClick={() => folderControls.onCreate()}
-										>
-											<FolderPlus className="size-4" />
-											新建文件夹
+								<div className="asset-library-empty-panel">
+									<span className="asset-library-empty-icon">
+										<Images className="size-6" />
+									</span>
+									<h2>
+										{hasActiveAssetFilter
+											? "暂无匹配素材"
+											: onlyHiddenText
+												? "文本素材已隐藏"
+												: "这里还没有素材"}
+									</h2>
+									{hasActiveAssetFilter ? (
+										<Button type="button" variant="outline" onClick={clearAssetFilters}>
+											清除筛选
 										</Button>
-									) : null}
-									{importButton}
+									) : onlyHiddenText ? (
+										<Button type="button" variant="outline" onClick={() => setHideText(false)}>
+											显示文本
+										</Button>
+									) : (
+										<>
+											<p>导入文件，或把文件放入素材目录后刷新。</p>
+											<div className="asset-library-empty-actions">
+												{folderControls ? (
+													<Button
+														type="button"
+														variant="outline"
+														disabled={folderUnavailable}
+														onClick={() => folderControls.onCreate()}
+													>
+														<FolderPlus className="size-4" />
+														新建文件夹
+													</Button>
+												) : null}
+												{importButton}
+											</div>
+										</>
+									)}
 								</div>
 							</div>
 						) : (
@@ -1833,7 +1877,7 @@ export const AssetLibraryWorkspace: React.FC<{
 					) : (
 						<section
 							ref={gridRef}
-							className="grid grid-cols-[repeat(auto-fill,minmax(12.5rem,1fr))] gap-3"
+							className="grid grid-cols-[repeat(auto-fill,minmax(12.5rem,1fr))] gap-4"
 							style={
 								isPage
 									? {
@@ -2150,7 +2194,7 @@ const AssetLibraryCard: React.FC<{
 			data-asset-key={item.key}
 			draggable={Boolean(onDragStart)}
 			className={cn(
-				"relative min-w-0 overflow-hidden rounded-sm border bg-card transition-colors",
+				"group relative min-w-0 overflow-hidden rounded-lg border bg-card transition-[border-color,box-shadow,transform] duration-200 hover:-translate-y-0.5 hover:shadow-md",
 				active ? "border-primary" : "border-border hover:border-input",
 			)}
 			onContextMenu={onContextMenu}
@@ -2181,9 +2225,13 @@ const AssetLibraryCard: React.FC<{
 				}}
 				aria-label={`预览 ${item.title}`}
 			>
-				<div className="relative aspect-[4/3] bg-ide-toolbar">
+				<div className="relative aspect-[4/3] overflow-hidden bg-ide-toolbar">
 					{thumbnailSource ? (
-						<img src={thumbnailSource} alt="" className="size-full object-contain" />
+						<img
+							src={thumbnailSource}
+							alt=""
+							className="size-full object-contain transition-transform duration-300 group-hover:scale-[1.02]"
+						/>
 					) : (
 						<div className="grid size-full place-items-center">
 							<Icon className="size-8 text-muted-foreground" />
@@ -2203,7 +2251,7 @@ const AssetLibraryCard: React.FC<{
 					</div>
 				</div>
 			</button>
-			<div className="flex items-center justify-between gap-1 border-t border-border px-2 py-1.5">
+			<div className="flex items-center justify-between gap-1 border-t border-border bg-background/20 px-2 py-1.5">
 				<Button
 					type="button"
 					size="sm"
@@ -2280,6 +2328,7 @@ const AssetLibraryPreview: React.FC<{
 	const toast = useToast();
 	const [draftName, setDraftName] = useState<string | null>(null);
 	const [zoomed, setZoomed] = useState(false);
+	const [fullOpen, setFullOpen] = useState(false);
 	const analysisAsset = item?.mediaAsset ?? null;
 	const analysisKey = analysisAsset
 		? ["asset-analysis", analysisAsset.id, analysisAsset.updatedAt]
@@ -2308,6 +2357,9 @@ const AssetLibraryPreview: React.FC<{
 		// The official previewer drops its zoom level whenever the asset changes.
 		setZoomed(false);
 	}, [itemKey]);
+	useEffect(() => {
+		if (!item) setFullOpen(false);
+	}, [item]);
 
 	if (!item) {
 		return (
@@ -2396,6 +2448,18 @@ const AssetLibraryPreview: React.FC<{
 						{zoomed ? "适应窗口" : "原始尺寸"}
 					</Button>
 				) : null}
+				<Button
+					type="button"
+					size="sm"
+					variant="outline"
+					className={cn("h-7 rounded-sm px-2 text-xs", item.kind !== "image" && "ml-auto")}
+					aria-label="全屏预览"
+					title="全屏预览"
+					onClick={() => setFullOpen(true)}
+				>
+					<Maximize2 className="size-3.5" />
+					<span>全屏预览</span>
+				</Button>
 			</div>
 			<div className="min-w-0 shrink-0">
 				{draftName === null ? (
@@ -2617,6 +2681,122 @@ const AssetLibraryPreview: React.FC<{
 					onSave={onSaveMetadata}
 				/>
 			) : null}
+			{fullOpen ? (
+				<DialogPrimitive.Root
+					open
+					onOpenChange={(nextOpen) => {
+						if (!nextOpen) setFullOpen(false);
+					}}
+				>
+					<DialogPrimitive.Portal>
+						<DialogPrimitive.Overlay className="fixed inset-0 z-[65] bg-foreground/30 backdrop-blur-sm" />
+						<DialogPrimitive.Content
+							aria-describedby={undefined}
+							className="fixed inset-0 z-[66] flex flex-col gap-3 bg-ide-editor p-4 text-foreground outline-none"
+							onEscapeKeyDown={(event) => {
+								event.preventDefault();
+								event.stopPropagation();
+								setFullOpen(false);
+							}}
+							onKeyDown={(event) => {
+								if (event.key === " ") {
+									event.preventDefault();
+									setFullOpen(false);
+									return;
+								}
+								if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+									event.preventDefault();
+									if (event.key === "ArrowLeft") onPrevious?.();
+									else onNext?.();
+								}
+							}}
+						>
+							<div className="flex shrink-0 items-center gap-2">
+								<DialogPrimitive.Title className="min-w-0 flex-1 truncate text-sm font-semibold">
+									{item.title}
+								</DialogPrimitive.Title>
+								<Button
+									type="button"
+									size="sm"
+									variant="ghost"
+									className="h-7 w-7 p-0"
+									disabled={!onPrevious || busy}
+									aria-label="上一个素材"
+									title="上一个素材"
+									onClick={onPrevious}
+								>
+									<ChevronLeft className="size-4" />
+								</Button>
+								<Button
+									type="button"
+									size="sm"
+									variant="ghost"
+									className="h-7 w-7 p-0"
+									disabled={!onNext || busy}
+									aria-label="下一个素材"
+									title="下一个素材"
+									onClick={onNext}
+								>
+									<ChevronRight className="size-4" />
+								</Button>
+								{item.kind === "image" && source ? (
+									<Button
+										type="button"
+										size="sm"
+										variant="outline"
+										className="h-7 rounded-sm px-2 text-xs"
+										aria-label={zoomed ? "适应窗口" : "原始尺寸"}
+										title={zoomed ? "适应窗口" : "原始尺寸"}
+										onClick={() => setZoomed(!zoomed)}
+									>
+										{zoomed ? "适应窗口" : "原始尺寸"}
+									</Button>
+								) : null}
+								{canReveal ? (
+									<Button
+										type="button"
+										size="sm"
+										variant="ghost"
+										className="h-7 w-7 p-0"
+										aria-label="在文件夹中显示"
+										title="在文件夹中显示"
+										onClick={() => void revealInFolder()}
+									>
+										<FolderOpen className="size-4" />
+									</Button>
+								) : null}
+								<Button
+									type="button"
+									size="sm"
+									variant="ghost"
+									className="h-7 w-7 p-0"
+									aria-label="关闭全屏预览"
+									title="关闭全屏预览"
+									onClick={() => setFullOpen(false)}
+								>
+									<X className="size-4" />
+								</Button>
+							</div>
+							<div
+								className={cn(
+									"flex min-h-0 flex-1 flex-col rounded-sm border border-border bg-ide-editor p-2",
+									zoomed ? "overflow-auto" : "overflow-hidden",
+								)}
+							>
+								<AssetPreviewMedia
+									error={error}
+									isTextLoading={isLoading}
+									item={item}
+									posterSource={posterSource}
+									source={source}
+									text={text}
+									zoomed={zoomed}
+								/>
+							</div>
+						</DialogPrimitive.Content>
+					</DialogPrimitive.Portal>
+				</DialogPrimitive.Root>
+			) : null}
 		</aside>
 	);
 };
@@ -2687,17 +2867,21 @@ const AssetPreviewMedia: React.FC<{
 	zoomed?: boolean;
 }> = ({ error, isTextLoading, item, posterSource, source, text, zoomed = false }) => {
 	const [imageFailed, setImageFailed] = useState(false);
+	const [mediaError, setMediaError] = useState<string | null>(null);
+
+	useEffect(() => {
+		setImageFailed(false);
+		setMediaError(null);
+	}, [item.key, source]);
 
 	if (item.kind === "image" && source) {
 		if (imageFailed) {
 			return (
-				<div className="grid flex-1 place-items-center p-6 text-center">
-					<div className="grid justify-items-center gap-2">
-						<ImageIcon className="size-8 text-muted-foreground" />
-						<p className="text-sm font-medium text-foreground">无法预览此素材</p>
-						<p className="text-xs text-muted-foreground">文件可能已被移动或删除。</p>
-					</div>
-				</div>
+				<AssetPreviewFailure
+					icon={<ImageIcon className="size-8 text-muted-foreground" />}
+					title="无法预览此素材"
+					description="文件可能已被移动或删除。"
+				/>
 			);
 		}
 
@@ -2714,6 +2898,16 @@ const AssetPreviewMedia: React.FC<{
 		);
 	}
 	if (item.kind === "video" && source) {
+		if (mediaError) {
+			return (
+				<AssetPreviewFailure
+					icon={<Film className="size-8 text-muted-foreground" />}
+					title="无法播放此视频"
+					description={mediaError}
+					onRetry={() => setMediaError(null)}
+				/>
+			);
+		}
 		return (
 			<VideoPlayer
 				src={source}
@@ -2722,10 +2916,21 @@ const AssetPreviewMedia: React.FC<{
 				title={item.title}
 				showTitleInControls={false}
 				className="min-h-0 w-full flex-1"
+				onPlaybackError={setMediaError}
 			/>
 		);
 	}
 	if (item.kind === "audio" && source) {
+		if (mediaError) {
+			return (
+				<AssetPreviewFailure
+					icon={<AudioLines className="size-8 text-muted-foreground" />}
+					title="无法播放此音频"
+					description={mediaError}
+					onRetry={() => setMediaError(null)}
+				/>
+			);
+		}
 		return (
 			<div className="my-auto grid w-full content-center gap-3 p-4">
 				<div className="flex items-center gap-2 text-sm font-medium text-foreground">
@@ -2734,7 +2939,12 @@ const AssetPreviewMedia: React.FC<{
 					</span>
 					<span className="min-w-0 truncate">{item.title}</span>
 				</div>
-				<AudioPlayer src={source} mimeType={item.mimeType || "audio/mpeg"} title={item.title} />
+				<AudioPlayer
+					src={source}
+					mimeType={item.mimeType || "audio/mpeg"}
+					title={item.title}
+					onPlaybackError={setMediaError}
+				/>
 			</div>
 		);
 	}
@@ -2772,6 +2982,26 @@ const AssetPreviewMedia: React.FC<{
 		</div>
 	);
 };
+
+const AssetPreviewFailure: React.FC<{
+	description: string;
+	icon: React.ReactNode;
+	onRetry?: () => void;
+	title: string;
+}> = ({ description, icon, onRetry, title }) => (
+	<div role="alert" className="grid flex-1 place-items-center p-6 text-center">
+		<div className="grid justify-items-center gap-2">
+			{icon}
+			<p className="text-sm font-medium text-foreground">{title}</p>
+			<p className="max-w-sm text-xs text-muted-foreground">{description}</p>
+			{onRetry ? (
+				<Button type="button" size="sm" variant="outline" onClick={onRetry}>
+					重试
+				</Button>
+			) : null}
+		</div>
+	</div>
+);
 
 const AssetLibrarySelect: React.FC<{
 	label: string;

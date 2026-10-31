@@ -14,6 +14,10 @@ import {
 import { DialogDismissButton } from "@/shared/components/ui/dialog-dismiss";
 import { Input } from "@/shared/components/ui/input";
 import {
+	defaultStudioConversationKind,
+	studioConversationGroups,
+} from "@/domains/generation/lib/studio-kinds";
+import {
 	Select,
 	SelectContent,
 	SelectItem,
@@ -37,17 +41,10 @@ interface GenerationConversationCreateDialogProps {
 	initialKind?: StudioTab;
 }
 
-const defaultConversationGroups: GenerationConversationGroup[] = [
-	{ kind: "video", label: "视频生成" },
-	{ kind: "image", label: "图片生成" },
-	{ kind: "text", label: "文本生成" },
-	{ kind: "audio", label: "音频生成" },
-];
-
 export const GenerationConversationCreateDialog = createCallable<
 	GenerationConversationCreateDialogProps,
 	GenerationConversationCreateResult | null
->(({ call, groups = defaultConversationGroups, initialKind = "video" }) => {
+>(({ call, groups = studioConversationGroups, initialKind = defaultStudioConversationKind }) => {
 	const [kind, setKind] = useState<StudioTab>(initialKind);
 	const [title, setTitle] = useState("");
 	const trimmedTitle = title.trim();

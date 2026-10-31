@@ -61,6 +61,7 @@ const Result = () => {
 				partialOutputs={[]}
 				selectedAssets={assets}
 				checked={false}
+				onToggleChecked={vi.fn()}
 				disabled={false}
 				onGenerate={vi.fn()}
 			/>

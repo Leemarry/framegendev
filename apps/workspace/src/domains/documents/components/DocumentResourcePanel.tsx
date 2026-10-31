@@ -15,7 +15,15 @@ import { documentGenerationVersions } from "@/domains/generation/lib/document-ge
 import { sectionAutomationRun } from "@/domains/generation/lib/section-automation-run";
 import { BatchGenerationSettingsDialog } from "@/domains/generation/components/BatchGenerationSettingsDialog";
 import { Button } from "@/shared/components/ui/button";
+import { TooltipProvider } from "@/shared/components/ui/tooltip";
 import { DocumentGenerationResult } from "./DocumentGenerationResult";
+import { useDocumentResourceAudioPreview } from "@/domains/documents/hooks/useDocumentResourceAudioPreview";
+import {
+	useDocumentGenerationStore,
+	documentGenerationScope,
+} from "@/domains/documents/stores/document-generation";
+import { useMediaGenerationStore } from "@/domains/generation/stores/media-generation";
+import { documentResourceToSectionContext } from "@/domains/generation/lib/section-batch-requests";
 
 export const DocumentResourcePanel = ({
 	projectId,
@@ -37,10 +45,23 @@ export const DocumentResourcePanel = ({
 }) => {
 	const controller = useDocumentGeneration(projectId, document);
 	const { state, resources, eligible, tasks } = controller;
+	const audioPreview = useDocumentResourceAudioPreview(open);
+	const openGeneration = useMediaGenerationStore((store) => store.open);
 	const locked = state.submitting || state.uncertain;
 	const descriptor = document.category
 		? documentCategoryDescriptorMap[document.category]
 		: undefined;
+	const tasksBySection = useMemo(() => {
+		const grouped = new Map<string, typeof tasks>();
+		for (const task of tasks) {
+			if (task.projectId !== projectId || task.documentId !== document.id || !task.sectionId)
+				continue;
+			const group = grouped.get(task.sectionId) ?? [];
+			group.push(task);
+			grouped.set(task.sectionId, group);
+		}
+		return grouped;
+	}, [tasks, projectId, document.id]);
 	const failedIds = resources
 		.filter(
 			(resource) =>
@@ -53,36 +74,27 @@ export const DocumentResourcePanel = ({
 		)
 		.map((resource) => resource.blockId);
 	const lastReceipt = state.receipts.at(-1);
-	const results = resources
-		.map((resource) => ({
-			resource,
-			versions: documentGenerationVersions(tasks, projectId, document.id, resource.sectionId),
-			partialOutputs: documentGenerationVersions(
-				tasks,
-				projectId,
-				document.id,
-				resource.sectionId,
-				"partial",
-			),
-			status: controller.statusFor(resource.sectionId),
-			submissionError: [...state.receipts]
-				.reverse()
-				.flatMap((receipt) => receipt.items)
-				.find((item) => item.id === resource.id)?.error,
-		}))
-		.filter(
-			({ resource, versions, partialOutputs, status, submissionError }) =>
-				versions.length ||
-				partialOutputs.length ||
-				status ||
-				submissionError ||
-				controller.selected.assets.some(
-					(asset) =>
-						asset.sourceDocumentId === document.id &&
-						asset.resourceId === resource.sectionId &&
-						asset.kind === "image",
-				),
-		);
+	const results = resources.map((resource) => ({
+		resource,
+		versions: documentGenerationVersions(
+			tasksBySection.get(resource.sectionId) ?? [],
+			projectId,
+			document.id,
+			resource.sectionId,
+		),
+		partialOutputs: documentGenerationVersions(
+			tasksBySection.get(resource.sectionId) ?? [],
+			projectId,
+			document.id,
+			resource.sectionId,
+			"partial",
+		),
+		status: controller.statusFor(resource.sectionId),
+		submissionError: [...state.receipts]
+			.reverse()
+			.flatMap((receipt) => receipt.items)
+			.find((item) => item.id === resource.id)?.error,
+	}));
 	const completedCount = results.filter(({ versions }) => versions.length > 0).length;
 	// This panel is keyed by document in WritingWorkspace. Remember observed work
 	// across polling so closing it stays effective until new work arrives.
@@ -143,7 +155,12 @@ export const DocumentResourcePanel = ({
 							<div className="flex-1">
 								<p className="document-resource-eyebrow">段落图片</p>
 								<h2 className="document-resource-heading">
-									生成结果 <span className="document-resource-count">{completedCount}</span>
+									生成结果{" "}
+									<span className="document-resource-count">
+										{results.length > completedCount
+											? `${completedCount} / ${results.length}`
+											: completedCount}
+									</span>
 								</h2>
 							</div>
 							{results.length > 0 &&
@@ -281,43 +298,71 @@ export const DocumentResourcePanel = ({
 									</p>
 								</div>
 							)}
-						<PhotoProvider>
-							{results.map(({ resource, versions, partialOutputs, status, submissionError }) => (
-								<DocumentGenerationResult
-									key={resource.id}
-									projectId={projectId}
-									resource={resource}
-									versions={versions}
-									partialOutputs={partialOutputs}
-									selectedAssets={controller.selected.assets}
-									checked={state.checked.includes(resource.blockId)}
-									disabled={
-										locked ||
-										!eligible.includes(resource.blockId) ||
-										!controller.history.data ||
-										Boolean(
-											controller.history.error ||
-											controller.feed.error ||
-											controller.selected.error,
-										)
-									}
-									diagnostic={controller.diagnostics.get(resource.blockId)}
-									status={status}
-									submissionError={submissionError}
-									sectionReferenceImages={
-										controller.sectionReferences?.assets.filter(
-											(asset) =>
-												asset.documentId === resource.documentId &&
-												asset.sectionId === resource.sectionId,
-										) ?? []
-									}
-									onReplaceSectionReferences={
-										controller.sectionReferences?.replaceSectionReferences
-									}
-									onGenerate={(instruction) => controller.start([resource.blockId], instruction)}
-								/>
-							))}
-						</PhotoProvider>
+						<TooltipProvider>
+							<PhotoProvider>
+								{results.map(({ resource, versions, partialOutputs, status, submissionError }) => (
+									<DocumentGenerationResult
+										key={resource.id}
+										projectId={projectId}
+										resource={resource}
+										versions={versions}
+										partialOutputs={partialOutputs}
+										selectedAssets={controller.selected.assets}
+										checked={state.checked.includes(resource.blockId)}
+										disabled={
+											locked ||
+											!eligible.includes(resource.blockId) ||
+											!controller.history.data ||
+											Boolean(
+												controller.history.error ||
+												controller.feed.error ||
+												controller.selected.error,
+											)
+										}
+										diagnostic={controller.diagnostics.get(resource.blockId)}
+										status={status}
+										submissionError={submissionError}
+										sectionReferenceImages={
+											controller.sectionReferences?.assets.filter(
+												(asset) =>
+													asset.documentId === resource.documentId &&
+													asset.sectionId === resource.sectionId,
+											) ?? []
+										}
+										onReplaceSectionReferences={
+											controller.sectionReferences?.replaceSectionReferences
+										}
+										playingAudioKey={audioPreview.playingAudioKey}
+										onToggleAudioPreview={audioPreview.toggleAudioPreview}
+										onToggleChecked={() =>
+											useDocumentGenerationStore
+												.getState()
+												.toggle(documentGenerationScope(projectId, document.id), resource.blockId)
+										}
+										onGenerate={() =>
+											openGeneration({
+												kind: "image",
+												projectId,
+												section: documentResourceToSectionContext(resource),
+												statusResourceKey: resource.id,
+											})
+										}
+										onSelectAudio={
+											resource.type === "character"
+												? () =>
+														openGeneration({
+															kind: "audio",
+															projectId,
+															section: documentResourceToSectionContext(resource),
+															selectedAssetResourceType: resource.type,
+															statusResourceKey: resource.id,
+														})
+												: undefined
+										}
+									/>
+								))}
+							</PhotoProvider>
+						</TooltipProvider>
 					</div>
 				</aside>
 			)}

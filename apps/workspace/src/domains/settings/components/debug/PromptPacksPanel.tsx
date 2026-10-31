@@ -1,4 +1,13 @@
-import { BookOpenCheck, Library, Loader2, PackageOpen, Settings2, Upload } from "lucide-react";
+﻿import {
+	BookOpenCheck,
+	Bot,
+	Library,
+	Loader2,
+	MessageSquareText,
+	PackageOpen,
+	Settings2,
+	Upload,
+} from "lucide-react";
 import type React from "react";
 import { useRef, useState } from "react";
 import useSWR, { useSWRConfig } from "swr";
@@ -15,8 +24,9 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/shared/components/ui
 import { openPromptPackEditor } from "@/shared/desktop/actions";
 import { PromptLibraryEditorPanel } from "./PromptLibraryEditorPanel";
 import { SkillsEditorPanel } from "./SkillsEditorPanel";
+import { SystemPromptTemplatesPanel } from "./SystemPromptTemplatesPanel";
 
-type PromptPackSection = "skills" | "library";
+type PromptPackSection = "skills" | "library" | "assistant" | "agent";
 
 const promptPackSections: Array<{
 	icon: React.ComponentType<{ className?: string }>;
@@ -25,6 +35,8 @@ const promptPackSections: Array<{
 }> = [
 	{ value: "skills", label: "技能", icon: BookOpenCheck },
 	{ value: "library", label: "提示词库", icon: Library },
+	{ value: "assistant", label: "系统助手提示词", icon: Bot },
+	{ value: "agent", label: "智能体指令", icon: MessageSquareText },
 ];
 
 export const PromptPacksPanel: React.FC = () => {
@@ -67,7 +79,7 @@ export const PromptPacksPanel: React.FC = () => {
 							<h2 className="truncate text-sm font-semibold text-foreground">技能包</h2>
 						</div>
 						<p className="mt-1 text-xs text-muted-foreground">
-							浏览全局共享的技能和提示词；具体变更请在技能包管理窗口中完成。
+							浏览全局共享的技能和提示词；技能与提示词库的具体变更请在技能包管理窗口中完成，系统提示词与智能体指令可直接在此编辑并存成版本。
 						</p>
 					</div>
 					<div className="flex shrink-0 items-center gap-2" data-desktop-no-drag>
@@ -106,7 +118,7 @@ export const PromptPacksPanel: React.FC = () => {
 				className="flex min-h-0 flex-1 flex-col overflow-hidden"
 			>
 				<div className="flex shrink-0 items-center border-b border-border px-5 py-2">
-					<TabsList className="grid w-full max-w-sm grid-cols-2 sm:w-80">
+					<TabsList className="max-w-full">
 						{promptPackSections.map((section) => {
 							const Icon = section.icon;
 							return (
@@ -123,6 +135,12 @@ export const PromptPacksPanel: React.FC = () => {
 				</TabsContent>
 				<TabsContent value="library" className="mt-0 min-h-0 flex-1 overflow-hidden">
 					<PromptLibraryEditorPanel showActions={false} />
+				</TabsContent>
+				<TabsContent value="assistant" className="mt-0 min-h-0 flex-1 overflow-hidden">
+					<SystemPromptTemplatesPanel />
+				</TabsContent>
+				<TabsContent value="agent" className="mt-0 min-h-0 flex-1 overflow-hidden">
+					<SystemPromptTemplatesPanel category="agent" />
 				</TabsContent>
 			</Tabs>
 		</section>

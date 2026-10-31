@@ -53,6 +53,7 @@ import {
 	DropdownMenuTrigger,
 } from "@/shared/components/ui/dropdown-menu";
 import { Button } from "@/shared/components/ui/button";
+import { PageIntro } from "@/shared/components/ui/page-intro";
 import { confirmDialog } from "@/shared/components/callable/ConfirmDialog";
 import {
 	ContextMenu,
@@ -143,6 +144,20 @@ export const Projects: React.FC = () => {
 		() => getMediaAssets({ kind: "image", projectId: coverTarget?.id }),
 	);
 	const meta = tabMeta[activeTab];
+	const projectCount = projects.length;
+	const projectSummary = (() => {
+		if (activeTab !== "active") {
+			return projectCount ? `共 ${projectCount} 个${meta.statusLabel}项目` : meta.emptyDescription;
+		}
+		if (!projectCount) {
+			return "创建你的第一个项目，开始写剧本、建角色、生成素材。";
+		}
+		const latest = projects[0];
+		const latestTimestamp = latest.updatedAt || latest.createdAt;
+		return latestTimestamp
+			? `共 ${projectCount} 个项目 · 最近更新 ${formatProjectTimestamp(latestTimestamp)}`
+			: `共 ${projectCount} 个项目`;
+	})();
 
 	const openProject = (project: WorkspaceProject) => {
 		analytics.track(AnalyticsEvent.OpenProject, {
@@ -460,116 +475,125 @@ export const Projects: React.FC = () => {
 					))}
 				</div>
 			</header>
-			<div className="min-h-0 flex-1 overflow-auto px-5 py-4">
-				{activeTab === "active" ? (
-					<div className="mb-3 flex items-center justify-end gap-2">
-						<Button
-							type="button"
-							variant="ghost"
-							size="sm"
-							disabled={isOpeningDirectory}
-							onClick={() => void importProject()}
-							aria-label="导入项目"
-							title="导入 .mediago-project 项目包"
-						>
-							<Upload className="size-4" />
-							<span>导入项目</span>
-						</Button>
-						<Button
-							type="button"
-							variant="ghost"
-							size="sm"
-							disabled={isOpeningDirectory}
-							onClick={() => void openExistingDirectory()}
-							aria-label="打开已有项目目录"
-						>
-							<FolderOpen className="size-4" />
-							<span>打开已有项目目录</span>
-						</Button>
-					</div>
-				) : null}
-				{isLoading && projects.length === 0 ? (
-					<ProjectManagementCenterState icon={Loader2} title="加载项目列表" spin />
-				) : null}
-				{!isLoading && error && projects.length === 0 ? (
-					<ProjectManagementCenterState
-						icon={FolderOpen}
-						title="项目列表加载失败"
-						description="请确认本地服务已启动。"
-						action={
-							<Button type="button" variant="secondary" onClick={() => void revalidateProjects()}>
-								<RotateCcw />
-								<span>重试</span>
-							</Button>
+			<div className="min-h-0 flex-1 overflow-auto bg-background">
+				<div className="mx-auto flex w-full max-w-[1600px] flex-col gap-6 px-6 py-6">
+					<PageIntro
+						actions={
+							activeTab === "active" ? (
+								<>
+									<Button
+										type="button"
+										variant="secondary"
+										size="sm"
+										disabled={isOpeningDirectory}
+										onClick={() => void importProject()}
+										aria-label="导入项目"
+										title="导入 .mediago-project 项目包"
+									>
+										<Upload className="size-4" />
+										<span>导入项目</span>
+									</Button>
+									<Button
+										type="button"
+										variant="ghost"
+										size="sm"
+										disabled={isOpeningDirectory}
+										onClick={() => void openExistingDirectory()}
+										aria-label="打开已有项目目录"
+									>
+										<FolderOpen className="size-4" />
+										<span>打开已有项目目录</span>
+									</Button>
+								</>
+							) : undefined
 						}
+						description={projectSummary}
+						eyebrow={meta.description}
+						title={activeTab === "active" ? "全部项目" : meta.description}
 					/>
-				) : null}
-				{!isLoading && !error && projects.length === 0 && activeTab !== "active" ? (
-					<div className="flex min-h-full flex-col items-center justify-center gap-6 pt-12 text-center">
-						<img
-							className="size-[220px] object-contain"
-							src={
-								activeTab === "archived" ? "/parity/archive-empty.png" : "/parity/trash-empty.png"
+					{isLoading && projects.length === 0 ? (
+						<ProjectManagementCenterState icon={Loader2} title="加载项目列表" spin />
+					) : null}
+					{!isLoading && error && projects.length === 0 ? (
+						<ProjectManagementCenterState
+							icon={FolderOpen}
+							title="项目列表加载失败"
+							description="请确认本地服务已启动。"
+							action={
+								<Button type="button" variant="secondary" onClick={() => void revalidateProjects()}>
+									<RotateCcw />
+									<span>重试</span>
+								</Button>
 							}
-							alt=""
-							width="220"
-							height="220"
 						/>
-						<p className="text-sm font-semibold text-foreground">{meta.emptyTitle}</p>
-					</div>
-				) : null}
-				{projects.length > 0 || (!isLoading && !error && activeTab === "active") ? (
-					<div
-						className="mx-auto grid w-full max-w-7xl grid-cols-[repeat(auto-fill,minmax(min(100%,12.5rem),14rem))] justify-start gap-x-4 gap-y-6"
-						data-testid="project-management-grid"
-					>
-						{activeTab === "active" ? (
-							<div className="relative min-w-0" data-testid="project-create-card">
-								<button
-									type="button"
-									aria-busy={isCreating}
-									className="relative flex aspect-[3/4] w-full cursor-pointer flex-col overflow-hidden rounded-md border border-divider-subtle bg-gradient-to-br from-surface-raised via-surface-inset to-info-surface text-foreground shadow-sm transition-[background-color,border-color,box-shadow] duration-200 hover:border-border hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:cursor-wait motion-reduce:transition-none"
-									aria-label="创建新项目"
-									disabled={isCreating}
-									onClick={() => void createNewProject()}
-								>
-									<span
-										aria-hidden="true"
-										className="pointer-events-none absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-primary/10 to-transparent"
-									/>
-									<span className="relative flex size-full flex-col items-center justify-center px-5 text-center">
-										<span className="grid size-12 place-items-center rounded-full border border-primary/25 bg-primary/10 text-primary shadow-sm">
-											{isCreating ? (
-												<Loader2 className="size-5 animate-spin" />
-											) : (
-												<SquarePen className="size-5" />
-											)}
-										</span>
-										<span className="mt-4 text-sm font-semibold">创建新项目</span>
-									</span>
-								</button>
-							</div>
-						) : null}
-						{projects.map((project) => (
-							<ProjectManagementRow
-								key={project.id}
-								action={action}
-								activeTab={activeTab}
-								project={project}
-								onArchive={() => void archiveCurrentProject(project)}
-								onRequestDelete={() => confirmDeleteProject(project)}
-								onOpen={openProject}
-								onOpenWindow={() => void openProjectWindow(project)}
-								onExport={() => void exportProject(project)}
-								onRename={() => renameCurrentProject(project)}
-								onRestore={() => void restoreCurrentProject(project)}
-								onSetCover={() => setCoverTarget(project)}
-								onRemoveCover={() => confirmRemoveProjectCover(project)}
-								onRequestPermanentDelete={() => confirmPermanentlyDeleteProject(project)}
+					) : null}
+					{!isLoading && !error && projects.length === 0 && activeTab !== "active" ? (
+						<div className="flex min-h-80 flex-col items-center justify-center gap-6 rounded-xl border border-dashed border-border bg-surface-subtle/30 py-12 text-center">
+							<img
+								className="size-[180px] object-contain opacity-90"
+								src={
+									activeTab === "archived" ? "/parity/archive-empty.png" : "/parity/trash-empty.png"
+								}
+								alt=""
+								width="180"
+								height="180"
 							/>
-						))}
-					</div>
-				) : null}
+							<div>
+								<p className="text-sm font-semibold text-foreground">{meta.emptyTitle}</p>
+								<p className="mt-1 text-xs text-muted-foreground">{meta.emptyDescription}</p>
+							</div>
+						</div>
+					) : null}
+					{projects.length > 0 || (!isLoading && !error && activeTab === "active") ? (
+						<div
+							className="grid w-full grid-cols-[repeat(auto-fill,minmax(min(100%,11.5rem),1fr))] gap-4"
+							data-testid="project-management-grid"
+						>
+							{activeTab === "active" ? (
+								<div className="relative min-w-0" data-testid="project-create-card">
+									<button
+										type="button"
+										aria-busy={isCreating}
+										className="group relative flex aspect-[3/4] w-full cursor-pointer flex-col overflow-hidden rounded-lg border border-dashed border-border bg-surface-subtle/30 text-foreground transition-[border-color,background-color,box-shadow] duration-200 hover:border-primary/40 hover:bg-primary/5 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:cursor-wait motion-reduce:transition-none"
+										aria-label="创建新项目"
+										disabled={isCreating}
+										onClick={() => void createNewProject()}
+									>
+										<span className="relative flex size-full flex-col items-center justify-center px-5 text-center">
+											<span className="grid size-12 place-items-center rounded-xl border border-primary/25 bg-primary/10 text-primary shadow-sm">
+												{isCreating ? (
+													<Loader2 className="size-5 animate-spin" />
+												) : (
+													<SquarePen className="size-5" />
+												)}
+											</span>
+											<span className="mt-4 text-sm font-semibold">创建新项目</span>
+											<span className="mt-1 text-xs text-muted-foreground">从空白项目开始</span>
+										</span>
+									</button>
+								</div>
+							) : null}
+							{projects.map((project) => (
+								<ProjectManagementRow
+									key={project.id}
+									action={action}
+									activeTab={activeTab}
+									project={project}
+									onArchive={() => void archiveCurrentProject(project)}
+									onRequestDelete={() => confirmDeleteProject(project)}
+									onOpen={openProject}
+									onOpenWindow={() => void openProjectWindow(project)}
+									onExport={() => void exportProject(project)}
+									onRename={() => renameCurrentProject(project)}
+									onRestore={() => void restoreCurrentProject(project)}
+									onSetCover={() => setCoverTarget(project)}
+									onRemoveCover={() => confirmRemoveProjectCover(project)}
+									onRequestPermanentDelete={() => confirmPermanentlyDeleteProject(project)}
+								/>
+							))}
+						</div>
+					) : null}
+				</div>
 			</div>
 			<MaterialLibraryImportDialog
 				open={Boolean(coverTarget)}
@@ -646,16 +670,20 @@ const ProjectMenuActions: React.FC<{
 
 /**
  * 画布区背景：有封面时铺封面图，并用渐变过渡到界面背景保证名称和时间可读；
- * 没有封面时保持原来的占位底色。
+ * 没有封面时用项目首字的渐变底，避免整张卡片变成一块空洞的深色矩形。
  */
-const ProjectCardBackdrop: React.FC<{ cover?: ProjectCover }> = ({ cover }) => {
-	const coverURL = cover?.url ? apiResourceURL(cover.url) : "";
+const ProjectCardBackdrop: React.FC<{ project: WorkspaceProject }> = ({ project }) => {
+	const coverURL = project.cover?.url ? apiResourceURL(project.cover.url) : "";
 	if (!coverURL) {
 		return (
 			<span
 				aria-hidden="true"
-				className="pointer-events-none absolute inset-0 bg-surface-interactive"
-			/>
+				className="project-cover-fallback"
+				data-tone={projectCoverTone(project.id)}
+			>
+				<span className="project-cover-fallback__glow" />
+				<span className="project-cover-fallback__mark">{projectInitial(project.name)}</span>
+			</span>
 		);
 	}
 	return (
@@ -668,11 +696,23 @@ const ProjectCardBackdrop: React.FC<{ cover?: ProjectCover }> = ({ cover }) => {
 			/>
 			<span
 				aria-hidden="true"
-				className="pointer-events-none absolute inset-0 bg-gradient-to-t from-background via-background/50 to-transparent"
+				className="pointer-events-none absolute inset-0 bg-gradient-to-t from-background via-background/55 to-transparent"
 			/>
 		</>
 	);
 };
+
+const projectCoverTones = ["info", "success", "warning", "accent"] as const;
+
+const projectCoverTone = (projectID: string) => {
+	let hash = 0;
+	for (const character of projectID) {
+		hash = (hash * 31 + character.codePointAt(0)!) | 0;
+	}
+	return projectCoverTones[Math.abs(hash) % projectCoverTones.length];
+};
+
+const projectInitial = (name: string) => Array.from(name.trim())[0] ?? "项";
 
 const ProjectManagementRow: React.FC<{
 	action: { kind: ProjectAction; projectId: string } | null;
@@ -737,7 +777,7 @@ const ProjectManagementRow: React.FC<{
 				<div className="relative min-w-0">
 					<article
 						aria-busy={busy}
-						className="group relative flex aspect-[3/4] min-w-0 flex-col overflow-hidden rounded-md border border-divider-subtle bg-surface-raised text-foreground shadow-sm transition-[border-color,box-shadow] duration-200 hover:border-border hover:shadow-md motion-reduce:transition-none"
+						className="group relative flex aspect-[3/4] min-w-0 flex-col overflow-hidden rounded-lg border border-divider-subtle bg-card text-foreground shadow-sm transition-[transform,border-color,box-shadow] duration-200 hover:-translate-y-0.5 hover:border-primary/30 hover:shadow-lg motion-reduce:transition-none"
 					>
 						{canOpen ? (
 							<button
@@ -747,30 +787,30 @@ const ProjectManagementRow: React.FC<{
 								disabled={hasAction}
 								onClick={() => onOpen(project)}
 							>
-								<ProjectCardBackdrop cover={project.cover} />
-								<span className="pointer-events-none absolute bottom-3 left-5 right-3 z-[3]">
+								<ProjectCardBackdrop project={project} />
+								<span className="pointer-events-none absolute bottom-3 left-3 right-3 z-[3]">
 									<strong
 										className="line-clamp-2 min-w-0 text-sm font-semibold leading-5"
 										title={project.name}
 									>
 										{project.name}
 									</strong>
-									<time className="mt-1 block truncate text-xs text-muted-foreground">
+									<time className="mt-1 block truncate text-[11px] text-muted-foreground">
 										{timestamp}
 									</time>
 								</span>
 							</button>
 						) : (
 							<>
-								<ProjectCardBackdrop cover={project.cover} />
-								<div className="absolute bottom-3 left-5 right-3 z-[3]">
+								<ProjectCardBackdrop project={project} />
+								<div className="absolute bottom-3 left-3 right-3 z-[3]">
 									<strong
 										className="line-clamp-2 min-w-0 text-sm font-semibold leading-5"
 										title={project.name}
 									>
 										{project.name}
 									</strong>
-									<time className="mt-1 block truncate text-xs text-muted-foreground">
+									<time className="mt-1 block truncate text-[11px] text-muted-foreground">
 										{timestamp}
 									</time>
 									<div className="mt-3 flex flex-wrap gap-2">
@@ -798,6 +838,9 @@ const ProjectManagementRow: React.FC<{
 								</div>
 							</>
 						)}
+						<span className="pointer-events-none absolute left-3 top-3 z-[3] rounded-full border border-border/60 bg-background/70 px-2 py-0.5 text-[11px] font-medium text-muted-foreground backdrop-blur-sm">
+							{project.documentCount > 0 ? `${project.documentCount} 个文档` : "新项目"}
+						</span>
 						<DropdownMenu>
 							<DropdownMenuTrigger asChild>
 								<button

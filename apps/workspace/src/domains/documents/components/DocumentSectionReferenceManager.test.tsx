@@ -96,6 +96,15 @@ describe("DocumentSectionReferenceManager", () => {
 
 	afterEach(cleanup);
 
+	it("removes a secondary image directly and reports save failures", async () => {
+		const onReplace = vi.fn().mockRejectedValue(new Error("保存失败"));
+		renderManager({ referenceAssets: [referenceAsset], onReplace });
+		fireEvent.click(screen.getByRole("button", { name: "移除副图 已有副图" }));
+		await waitFor(() => expect(onReplace).toHaveBeenCalledWith("section-1", []));
+		expect(await screen.findByRole("alert")).toHaveTextContent("保存失败");
+		expect(screen.getByRole("button", { name: "预览副图 1" })).toBeInTheDocument();
+	});
+
 	it("shows a single add affordance when there are no secondary references", () => {
 		renderManager({ layout: "overlay", referenceAssets: [] });
 

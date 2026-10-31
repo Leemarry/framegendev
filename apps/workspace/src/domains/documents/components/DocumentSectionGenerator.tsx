@@ -46,6 +46,8 @@ export interface DocumentSectionGeneratorProps {
 	materialLibraryImportOpen?: boolean;
 	showMaterialLibraryImportCard?: boolean;
 	projectId?: string;
+	promptDraft?: string;
+	onPromptDraftChange?: (prompt: string) => void;
 	resolveLatestSection?: boolean;
 	onGenerationComplete: (
 		pendingId: string,
@@ -85,6 +87,8 @@ export const DocumentSectionGenerator: React.FC<DocumentSectionGeneratorProps> =
 	onToggleAsset,
 	onViewModeChange,
 	projectId,
+	promptDraft,
+	onPromptDraftChange,
 	resolveLatestSection = true,
 	section,
 	selectedAssetKeys,
@@ -285,7 +289,7 @@ export const DocumentSectionGenerator: React.FC<DocumentSectionGeneratorProps> =
 	}, [activeSection.blockId, activeSection.documentId, activeSection.markdown]);
 
 	return (
-		<div className="flex min-h-0 flex-1 flex-col gap-2">
+		<div className="flex h-full min-h-0 flex-col gap-2">
 			{generationKind === "image" && normalizedProjectId ? (
 				<DocumentSectionReferenceManager
 					bodyReferenceCount={bodyReferencePreview.length}
@@ -314,6 +318,8 @@ export const DocumentSectionGenerator: React.FC<DocumentSectionGeneratorProps> =
 				sectionId={sectionId}
 				taskType={taskType}
 				initialPrompt={activeSection.prompt}
+				promptDraft={promptDraft}
+				onPromptDraftChange={onPromptDraftChange}
 				modelPreferenceScopeId={modelPreferenceScopeId}
 				materialLibraryImportOpen={materialLibraryImportOpen}
 				showMaterialLibraryImportCard={showMaterialLibraryImportCard}
@@ -341,6 +347,12 @@ export const DocumentSectionGenerator: React.FC<DocumentSectionGeneratorProps> =
 					/>
 				)}
 				selectedAssetKeys={resolvedSelectedAssetKeys}
+				selectedGenerationAssets={mentionSelectedGenerationAssets.filter(
+					(asset) =>
+						asset.kind === generationKind &&
+						asset.resourceId === activeSection.blockId &&
+						(!asset.sourceDocumentId || asset.sourceDocumentId === activeSection.documentId),
+				)}
 				selectedAssetKeysPersisted={selectedAssetKeys === undefined}
 				selectedAssetResourceId={activeSection.blockId}
 				selectedAssetSourceDocumentId={activeSection.documentId}

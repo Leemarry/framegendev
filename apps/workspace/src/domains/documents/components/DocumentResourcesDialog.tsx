@@ -1,12 +1,11 @@
 import { Loader2 } from "lucide-react";
 import type React from "react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { PhotoProvider } from "react-photo-view";
 import { GenerationModalShell } from "@/domains/documents/components/GenerationModalShell";
 import {
 	BatchSelectionToolbar,
 	DocumentResourceCard,
-	type DocumentResourceSelectedAudio,
 	resourceSelectedAudio,
 	resourceSelectedImages,
 } from "@/domains/documents/components/DocumentResourceCards";
@@ -16,6 +15,7 @@ import type { ResourceGenerationStatus } from "@/domains/generation/lib/resource
 import type { WorkspaceDocumentResource } from "@/domains/workspace/api/workspace";
 import type { AgentResourceType } from "@/domains/workspace/lib/workbench-route";
 import { TooltipProvider } from "@/shared/components/ui/tooltip";
+import { useDocumentResourceAudioPreview } from "@/domains/documents/hooks/useDocumentResourceAudioPreview";
 
 export const DocumentResourcesDialog: React.FC<{
 	assets: SelectedGenerationAsset[];
@@ -122,7 +122,7 @@ export const DocumentResourcesDialog: React.FC<{
 			contentClassName="h-[min(86vh,760px)]"
 			onOpenChange={onOpenChange}
 		>
-			<div className="flex h-full min-h-0 flex-col bg-ide-editor">
+			<div className="flex h-full min-h-0 flex-col bg-muted/30">
 				{isLoading ? (
 					<div className="grid min-h-56 flex-1 place-items-center">
 						<div className="flex items-center gap-2 text-sm text-muted-foreground">
@@ -155,10 +155,10 @@ export const DocumentResourcesDialog: React.FC<{
 							onGenerate={generateSelectedResources}
 							onSelectAll={selectAllResources}
 						/>
-						<div className="min-h-0 flex-1 overflow-y-auto p-4">
+						<div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-5">
 							<TooltipProvider delayDuration={180}>
 								<PhotoProvider maskOpacity={0.84}>
-									<div className="grid gap-3 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
+									<div className="grid grid-cols-1 items-stretch gap-4 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
 										{filteredResources.map((resource) => (
 											<DocumentResourceCard
 												key={resource.id}
@@ -187,58 +187,4 @@ export const DocumentResourcesDialog: React.FC<{
 			</div>
 		</GenerationModalShell>
 	);
-};
-
-const useDocumentResourceAudioPreview = (open: boolean) => {
-	const audioRef = useRef<HTMLAudioElement | null>(null);
-	const [playingAudioKey, setPlayingAudioKey] = useState("");
-
-	const stopAudioPreview = useCallback((targetKey?: string) => {
-		audioRef.current?.pause();
-		if (audioRef.current) audioRef.current.onended = null;
-		audioRef.current = null;
-		setPlayingAudioKey((current) => (!targetKey || current === targetKey ? "" : current));
-	}, []);
-
-	const toggleAudioPreview = useCallback(
-		(audio: DocumentResourceSelectedAudio) => {
-			if (!audio.src) return;
-			if (playingAudioKey === audio.key) {
-				stopAudioPreview(audio.key);
-				return;
-			}
-
-			stopAudioPreview();
-			const player = new Audio(audio.src);
-			player.onended = () => {
-				if (audioRef.current !== player) return;
-				audioRef.current = null;
-				setPlayingAudioKey((current) => (current === audio.key ? "" : current));
-			};
-			audioRef.current = player;
-			void player
-				.play()
-				.then(() => setPlayingAudioKey(audio.key))
-				.catch(() => {
-					if (audioRef.current === player) audioRef.current = null;
-					setPlayingAudioKey((current) => (current === audio.key ? "" : current));
-				});
-		},
-		[playingAudioKey, stopAudioPreview],
-	);
-
-	useEffect(() => {
-		if (!open) stopAudioPreview();
-	}, [open, stopAudioPreview]);
-
-	useEffect(
-		() => () => {
-			audioRef.current?.pause();
-			if (audioRef.current) audioRef.current.onended = null;
-			audioRef.current = null;
-		},
-		[],
-	);
-
-	return { playingAudioKey, toggleAudioPreview };
 };

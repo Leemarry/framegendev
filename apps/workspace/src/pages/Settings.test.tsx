@@ -62,10 +62,7 @@ vi.mock("@/domains/settings/components/CodexSkillsPanel", () => ({
 
 // Debug 面板依赖 tiptap 编辑器，与本页无关，桩掉以隔离第三方编辑器加载。
 vi.mock("@/pages/Debug", () => ({
-	debugTabs: [
-		{ value: "instructions", label: "智能体指令", description: "", icon: () => null },
-		{ value: "prompt-packs", label: "技能包", description: "", icon: () => null },
-	],
+	debugTabs: [{ value: "prompt-packs", label: "技能包", description: "", icon: () => null }],
 	DebugTabPanel: () => <h2>调试面板</h2>,
 }));
 
@@ -650,7 +647,13 @@ describe("Settings local account page", () => {
 const renderSettings = () =>
 	render(
 		<MemoryRouter>
-			<SWRConfig value={{ provider: () => new Map() }}>
+			<SWRConfig
+				value={{
+					// 「模型接入」页按当前 Agent 后端决定是否展示 Codex 区块，这里默认 codex。
+					fallback: { [agentBackendsKey]: { activeId: "codex", backends: [] } },
+					provider: () => new Map(),
+				}}
+			>
 				<Settings />
 				<ConfirmDialog />
 			</SWRConfig>

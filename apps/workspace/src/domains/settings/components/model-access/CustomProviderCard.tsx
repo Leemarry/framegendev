@@ -46,6 +46,7 @@ export function CustomProviderCard({
 			.reverse()
 			.find((test) => test.revision === provider.revision) ?? provider.tests.at(-1);
 	const mode = customProviderModeOf(definition);
+	const fromDSH = definition.source === "dsh";
 	const counts = new Map<string, number>();
 	for (const model of definition.models) {
 		const kind = customModelKindLabels[model.kind] ?? "未确认";
@@ -71,13 +72,22 @@ export function CustomProviderCard({
 			<p className="break-all text-xs text-muted-foreground">{definition.baseURL}</p>
 			<p className="text-xs text-muted-foreground">
 				来源：
-				{mode === "aggregate"
-					? "自动获取"
-					: definition.schemaVersion === 1
-						? "旧版配置"
-						: "导入配置"}{" "}
+				{fromDSH
+					? "DSH 同步"
+					: mode === "aggregate"
+						? "自动获取"
+						: definition.schemaVersion === 1
+							? "旧版配置"
+							: "导入配置"}{" "}
 				· {kinds.join(" / ")} · {definition.models.length} 个模型
 			</p>
+			{fromDSH ? (
+				<p className="text-xs text-warning-foreground">
+					DSH
+					应用「Models」页维护：同步会覆盖这里的地址、声明过的模型和密钥（启停状态和你自己加的模型保留）；
+					在 DSH 里删掉这条中转，这里也会跟着消失。
+				</p>
+			) : null}
 			<p className="text-xs text-muted-foreground">
 				密钥：
 				{definition.auth?.type === "none"

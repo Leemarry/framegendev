@@ -144,7 +144,9 @@ const safeLocalStorage = () => {
 const swrConfig: SWRConfiguration = {
 	provider: createSWRCacheProvider,
 	refreshInterval: 0,
-	revalidateOnFocus: false,
+	// 模型供应商跟着本地 DSH 配置走：切回标签页就重新拉一次，
+	// 用户改完 DSH 应用回来时不需要手动刷新或重进设置。
+	revalidateOnFocus: true,
 	revalidateOnReconnect: true,
 	shouldRetryOnError: true,
 	errorRetryCount: 3,

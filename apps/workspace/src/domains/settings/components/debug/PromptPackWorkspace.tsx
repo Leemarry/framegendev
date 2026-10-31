@@ -85,6 +85,7 @@ import {
 import { Textarea } from "@/shared/components/ui/textarea";
 import { Switch } from "@/shared/components/ui/switch";
 import { cn } from "@/shared/lib/utils";
+import { DefaultSkillSwitch } from "./DefaultSkillSwitch";
 import {
 	PromptPackEntryEditor,
 	promptPackEntryDraft,
@@ -511,6 +512,13 @@ export const PromptPackWorkspace = forwardRef<PromptPackWorkspaceHandle, PromptP
 							) : view.type === "entry" && selectedEntry ? (
 								<PromptPackEntryEditor
 									key={selectedEntry.id}
+									headerAction={
+										<DefaultSkillSwitch
+											pack={selectedPack}
+											entry={selectedEntry}
+											onChanged={onChanged}
+										/>
+									}
 									draft={promptPackEntryDraft(selectedEntry)}
 									entry={selectedEntry}
 									error={draftErrors[selectedEntry.id]}

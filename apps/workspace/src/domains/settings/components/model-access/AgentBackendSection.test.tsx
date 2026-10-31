@@ -26,6 +26,13 @@ const backendsPayload: AgentBackendsPayload = {
 const getAgentBackends = vi.fn();
 const setActiveAgentBackend = vi.fn();
 const getAgentBackendHealth = vi.fn();
+const mutateGlobal = vi.hoisted(() => vi.fn());
+
+vi.mock("swr", async (importOriginal) => {
+	const actual = await importOriginal<typeof import("swr")>();
+	// 只替换全局 mutate：组件仍要用真实的 useSWR/SWRConfig。
+	return { ...actual, mutate: mutateGlobal };
+});
 
 vi.mock("@/domains/agent/api/agent", () => ({
 	agentBackendsKey: "/agent/backends",
@@ -33,6 +40,8 @@ vi.mock("@/domains/agent/api/agent", () => ({
 	getAgentBackends: () => getAgentBackends(),
 	getAgentBackendHealth: (id: string) => getAgentBackendHealth(id),
 	setActiveAgentBackend: (id: string) => setActiveAgentBackend(id),
+	isAgentRuntimeConfigKey: (key: unknown) =>
+		typeof key === "string" && key.endsWith("/agent/runtime-config"),
 }));
 
 const success = vi.fn();
@@ -79,7 +88,7 @@ describe("AgentBackendSection", () => {
 		expect(screen.getByTestId("agent-backend-option-dsh").getAttribute("aria-pressed")).toBe(
 			"false",
 		);
-		expect(screen.getByText("使用中")).toBeTruthy();
+		expect(screen.getByText("已选择")).toBeTruthy();
 	});
 
 	it("switches backend on click and reports success", async () => {
@@ -138,5 +147,27 @@ describe("AgentBackendSection", () => {
 		expect(await screen.findByText(/自检：不可用/)).toBeTruthy();
 		expect(screen.getByText(/SUB2API_API_KEY：缺失/)).toBeTruthy();
 		expect(screen.getByText(/→ 在 DSH 应用的 Models 页面保存/)).toBeTruthy();
+	});
+
+	it("re-checks the backend and refreshes the chat model list together", async () => {
+		await renderSection();
+
+		await screen.findByTestId("agent-backend-health");
+		fireEvent.click(screen.getAllByText("重新检测")[0]);
+
+		await waitFor(() => expect(mutateGlobal).toHaveBeenCalled());
+		const [filter, , options] = mutateGlobal.mock.calls[0];
+		expect(typeof filter).toBe("function");
+		expect((filter as (key: unknown) => boolean)("/projects/p1/agent/runtime-config")).toBe(true);
+		expect(options).toEqual({ revalidate: true });
+	});
+
+	it("refreshes the chat model list after switching backend", async () => {
+		await renderSection();
+
+		fireEvent.click(await screen.findByTestId("agent-backend-option-dsh"));
+
+		await waitFor(() => expect(setActiveAgentBackend).toHaveBeenCalledWith("dsh"));
+		await waitFor(() => expect(mutateGlobal).toHaveBeenCalled());
 	});
 });

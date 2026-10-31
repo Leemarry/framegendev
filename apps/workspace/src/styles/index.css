@@ -471,7 +471,17 @@
 	}
 
 	.agent-action-card > .flex {
-		padding: var(--space-xs) 0;
+		padding: var(--space-xs) var(--space-2xs);
+		border-radius: var(--radius-scale-sm);
+		transition: background-color var(--duration-scale-fast) var(--easing-scale-standard);
+	}
+
+	.agent-action-card > .flex:hover {
+		background: var(--agent-muted);
+	}
+
+	.agent-action-card[data-status="running"] > .flex {
+		background: color-mix(in srgb, var(--agent-blue) 8%, transparent);
 	}
 
 	.agent-thought-block {

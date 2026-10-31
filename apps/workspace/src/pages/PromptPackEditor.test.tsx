@@ -14,6 +14,7 @@ import {
 	resetPromptPackEntry,
 	savePromptPackDraft,
 	setPromptPackEnabled,
+	setDefaultSkillEnabled,
 	uninstallPromptPack,
 	updatePromptPackCategory,
 	updatePromptPackEntry,
@@ -61,6 +62,7 @@ vi.mock("@/domains/settings/api/packs", () => ({
 	resetPromptPackEntry: vi.fn(),
 	savePromptPackDraft: vi.fn(),
 	setPromptPackEnabled: vi.fn(),
+	setDefaultSkillEnabled: vi.fn(),
 	uninstallPromptPack: vi.fn(),
 	updatePromptPackCategory: vi.fn(),
 	updatePromptPackEntry: vi.fn(),
@@ -829,6 +831,54 @@ describe("PromptPackEditor", () => {
 		expect(resetPromptPackEntry).not.toHaveBeenCalled();
 	});
 
+	it("switches an individual default skill from the actual pack editor", async () => {
+		let defaultPack = {
+			...localPack,
+			id: "builtin",
+			name: "默认技能包",
+			source: "default" as const,
+			skillToggleSupported: true,
+			runtime: { disabledSkills: [] as string[] },
+		};
+		const entry = {
+			body: "默认正文",
+			description: "默认说明",
+			id: "builtin/skill/auto-mention-resolver",
+			kind: "skill" as const,
+			name: "auto-mention-resolver",
+			packId: defaultPack.id,
+			slug: "auto-mention-resolver",
+			source: "pack" as const,
+			title: "自动 @ 引用解析",
+		};
+		vi.mocked(listPromptPacks).mockImplementation(async () => [defaultPack]);
+		vi.mocked(getPromptPackContents).mockImplementation(async () => ({
+			pack: defaultPack,
+			entries: [entry],
+		}));
+		vi.mocked(setDefaultSkillEnabled).mockImplementation(async (_pack, slug, enabled) => {
+			defaultPack = { ...defaultPack, runtime: { disabledSkills: enabled ? [] : [slug] } };
+			return defaultPack;
+		});
+		renderEditor("/prompt-pack-editor?packId=builtin");
+		const toggle = await screen.findByRole("switch", { name: "启用默认技能 自动 @ 引用解析" });
+		expect(toggle).toBeChecked();
+		fireEvent.click(toggle);
+		await waitFor(() =>
+			expect(setDefaultSkillEnabled).toHaveBeenCalledWith(
+				"builtin",
+				"auto-mention-resolver",
+				false,
+			),
+		);
+		await waitFor(() => expect(toggle).not.toBeChecked());
+		expect(screen.getByText("默认正文")).toBeInTheDocument();
+		fireEvent.click(toggle);
+		await waitFor(() =>
+			expect(setDefaultSkillEnabled).toHaveBeenCalledWith("builtin", "auto-mention-resolver", true),
+		);
+	});
+
 	it("uses the management page max width with responsive horizontal padding", async () => {
 		renderEditor();
 
@@ -1546,7 +1596,7 @@ describe("PromptPackEditor", () => {
 		expect(
 			screen.queryByText("提示词", { selector: "span.rounded-control" }),
 		).not.toBeInTheDocument();
-		expect(nameInput.nextElementSibling).toContainElement(bodyInput);
+		expect(nameInput.parentElement?.nextElementSibling).toContainElement(bodyInput);
 		fireEvent.click(screen.getByRole("button", { name: "编辑" }));
 		fireEvent.change(nameInput, {
 			target: { value: "新名称" },

@@ -1,9 +1,10 @@
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { SWRConfig } from "swr";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getGenerationConversations } from "@/domains/generation/api/generation";
-import { StudioImage, StudioVideoUnderstand } from "./Studio";
+import { openGenerationConversationCreateDialog } from "@/domains/workspace/components/GenerationConversationCreateDialog";
+import { StudioHome, StudioImage, StudioVideoUnderstand } from "./Studio";
 
 vi.mock("@/domains/capabilities/components/CapabilityGrid", () => ({
 	CapabilityGrid: () => <div data-testid="capability-grid" />,
@@ -33,6 +34,10 @@ vi.mock("@/domains/generation/api/generation", () => ({
 		kind ?? "",
 	],
 	getGenerationConversations: vi.fn(),
+}));
+
+vi.mock("@/domains/workspace/components/GenerationConversationCreateDialog", () => ({
+	openGenerationConversationCreateDialog: vi.fn(),
 }));
 
 const LocationProbe = () => {
@@ -78,6 +83,40 @@ const generationConversation = (id: string, updatedAt: string) => ({
 	taskCount: 0,
 	createdAt: updatedAt,
 	updatedAt,
+});
+
+describe("StudioHome", () => {
+	beforeEach(() => {
+		vi.clearAllMocks();
+		vi.mocked(openGenerationConversationCreateDialog).mockResolvedValue(null);
+	});
+
+	afterEach(() => {
+		cleanup();
+	});
+
+	it("renders the creation launchpad and opens the matching create dialog", async () => {
+		render(
+			<SWRConfig value={{ provider: () => new Map() }}>
+				<MemoryRouter initialEntries={["/toolbox"]}>
+					<StudioHome />
+				</MemoryRouter>
+			</SWRConfig>,
+		);
+
+		expect(screen.getByText("开始一次创作")).toBeTruthy();
+		for (const label of ["视频生成", "图片生成", "文本生成", "音频生成"]) {
+			expect(screen.getByText(label)).toBeTruthy();
+		}
+
+		fireEvent.click(screen.getByRole("button", { name: /图片生成/ }));
+
+		await waitFor(() =>
+			expect(openGenerationConversationCreateDialog).toHaveBeenCalledWith(
+				expect.objectContaining({ initialKind: "image" }),
+			),
+		);
+	});
 });
 
 describe("StudioGenerationPage", () => {

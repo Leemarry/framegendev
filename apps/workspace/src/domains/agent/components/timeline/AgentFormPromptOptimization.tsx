@@ -11,8 +11,15 @@ import { GenerationBrandMark } from "@/domains/generation/components/GenerationB
 import { PromptOptimizePicker } from "@/domains/generation/components/PromptOptimizePicker";
 import { PromptOptimizeModelPicker } from "@/domains/generation/components/PromptOptimizeModelPicker";
 import type { PromptInsertItem } from "@/domains/generation/components/PromptSlashCommand";
-import { promptOptimizeModelOptions } from "@/domains/generation/hooks/usePromptOptimize";
+import {
+	defaultPromptOptimizeModelOption,
+	promptOptimizeModelOptions,
+} from "@/domains/generation/hooks/usePromptOptimize";
 import { useCodexTextAvailability } from "@/domains/generation/hooks/useCodexTextAvailability";
+import {
+	defaultPromptPackId,
+	rememberPromptPackId,
+} from "@/domains/generation/lib/last-used-model";
 import { promptInsertItemsFromPresets } from "@/domains/generation/lib/prompt-insertions";
 import { cn } from "@/shared/lib/utils";
 
@@ -47,7 +54,8 @@ export const AgentFormPromptOptimization: React.FC<{
 		[presets, categories],
 	);
 	const selectedOption =
-		modelOptions.find((option) => option.route.id === resolved.routeId) ?? modelOptions[0] ?? null;
+		modelOptions.find((option) => option.route.id === resolved.routeId) ??
+		defaultPromptOptimizeModelOption(modelOptions, codexAvailable);
 
 	// An enabled value without a resolvable route adopts the first configured
 	// text model once the catalog arrives. Repeat this check whenever the
@@ -72,11 +80,23 @@ export const AgentFormPromptOptimization: React.FC<{
 
 	const setEnabled = (enabled: boolean) => {
 		const { executor: _executor, ...routeValue } = resolved;
+		// 打开优化时默认沿用上一次的技能包：用户不用每次重新挑，想换再换。
+		const rememberedItem =
+			enabled && !resolved.referenceId && !resolved.referencePrompt
+				? (items.find((item) => item.id === defaultPromptPackId(items)) ?? null)
+				: null;
 		onChange(
 			enabled
 				? {
 						...routeValue,
 						enabled: true,
+						...(rememberedItem
+							? {
+									referenceId: rememberedItem.id,
+									referenceName: rememberedItem.name,
+									referencePrompt: rememberedItem.prompt,
+								}
+							: {}),
 						...(!selectedOption && codexAvailable ? { executor: "codex" as const } : {}),
 						routeId: selectedOption?.route.id ?? (codexAvailable ? undefined : resolved.routeId),
 						label: selectedOption?.label ?? (codexAvailable ? "Codex" : resolved.label),
@@ -85,7 +105,8 @@ export const AgentFormPromptOptimization: React.FC<{
 		);
 	};
 
-	const selectPackage = (item: PromptInsertItem) =>
+	const selectPackage = (item: PromptInsertItem) => {
+		rememberPromptPackId(item.id);
 		onChange({
 			...resolved,
 			enabled: true,
@@ -93,6 +114,7 @@ export const AgentFormPromptOptimization: React.FC<{
 			referenceName: item.name,
 			referencePrompt: item.prompt,
 		});
+	};
 
 	return (
 		<div className="space-y-2">

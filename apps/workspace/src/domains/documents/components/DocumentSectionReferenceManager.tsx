@@ -265,40 +265,70 @@ export const DocumentSectionReferenceManager = ({
 	}
 
 	return (
-		<div className={cn("flex flex-wrap items-center gap-1.5", className)}>
-			<PhotoProvider>
-				{referenceAssets.map((asset, index) => {
-					const src = referenceAssetSource(asset);
-					const label = asset.title ?? `副图 ${index + 1}`;
-					return (
-						<div key={asset.id} className="relative">
-							<PhotoView src={src}>
+		<section className={cn("bg-card", className)} aria-label="附图">
+			<div className="flex min-h-10 items-center border-b border-border bg-muted/30 px-4 py-1">
+				<h3 className="text-xs font-semibold text-muted-foreground">附图</h3>
+			</div>
+			<div className="flex flex-wrap items-start gap-2 px-4 py-2">
+				<PhotoProvider>
+					{referenceAssets.map((asset, index) => {
+						const src = referenceAssetSource(asset);
+						const label = asset.title ?? `副图 ${index + 1}`;
+						return (
+							<div key={asset.id} className="relative">
+								<PhotoView src={src}>
+									<button
+										type="button"
+										className="block h-[4.5rem] w-24 overflow-hidden rounded-sm border border-border bg-muted-foreground/10"
+										aria-label={`预览副图 ${index + 1}`}
+										title={label}
+									>
+										<img
+											src={src}
+											alt={label}
+											className="size-full object-contain"
+											loading="lazy"
+										/>
+									</button>
+								</PhotoView>
 								<button
 									type="button"
-									className="block size-9 overflow-hidden rounded-sm border border-border bg-muted"
-									aria-label={`预览副图 ${index + 1}`}
-									title={label}
+									className="absolute right-1 top-1 flex size-6 items-center justify-center rounded-full bg-background/90 text-foreground shadow-sm ring-1 ring-border hover:bg-background"
+									aria-label={`移除副图 ${label}`}
+									disabled={saving}
+									onClick={() =>
+										void replace(
+											referenceAssets
+												.filter((item) => item.assetId !== asset.assetId)
+												.map((item) => item.assetId),
+										)
+									}
 								>
-									<img src={src} alt={label} className="size-full object-cover" loading="lazy" />
+									<X className="size-3.5" />
 								</button>
-							</PhotoView>
-						</div>
-					);
-				})}
-			</PhotoProvider>
-			<Button
-				type="button"
-				variant="outline"
-				size="icon"
-				className="size-9 rounded-sm"
-				aria-label="添加副图参考"
-				title="添加副图参考"
-				onClick={() => setOpen(true)}
-			>
-				<Plus className="size-4" />
-			</Button>
+							</div>
+						);
+					})}
+				</PhotoProvider>
+				<Button
+					type="button"
+					variant="outline"
+					size="icon"
+					className="h-[4.5rem] w-24 rounded-sm border-dashed bg-muted-foreground/10"
+					aria-label="添加副图参考"
+					title="添加副图参考"
+					onClick={() => setOpen(true)}
+				>
+					<Plus className="size-4" />
+				</Button>
+			</div>
+			{error ? (
+				<p role="alert" className="px-4 pb-2 text-xs text-error-foreground">
+					{error}
+				</p>
+			) : null}
 			{pickerDialog}
-		</div>
+		</section>
 	);
 };
 

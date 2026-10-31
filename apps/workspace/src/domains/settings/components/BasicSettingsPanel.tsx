@@ -47,12 +47,24 @@ export function BasicSettingsPanel() {
 	};
 
 	return (
-		<SettingsPanelLayout title="基础设置" icon={<SlidersHorizontal className="size-4" />}>
-			<div className="max-w-3xl space-y-8">
-				<section className="space-y-4" aria-labelledby="basic-appearance-heading">
-					<h3 id="basic-appearance-heading" className="text-sm font-semibold">
-						外观与语言
-					</h3>
+		<SettingsPanelLayout
+			title="基础设置"
+			description="调整界面外观、语言与本地工作区。"
+			icon={<SlidersHorizontal className="size-4" />}
+		>
+			<div className="mx-auto max-w-3xl space-y-5">
+				<section
+					className="space-y-4 rounded-xl border border-border bg-card/50 p-5"
+					aria-labelledby="basic-appearance-heading"
+				>
+					<div className="space-y-1">
+						<h3 id="basic-appearance-heading" className="text-sm font-semibold">
+							外观与语言
+						</h3>
+						<p className="text-xs leading-5 text-muted-foreground">
+							选择界面主题；语言目前仅支持简体中文。
+						</p>
+					</div>
 					<fieldset className="min-w-0 space-y-3">
 						<legend className="mb-3 text-sm font-medium">外观</legend>
 						<div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,13rem),1fr))] gap-3">
@@ -109,11 +121,19 @@ export function BasicSettingsPanel() {
 						</select>
 					</div>
 				</section>
-				<section className="space-y-4" aria-labelledby="basic-workspace-heading">
-					<h3 id="basic-workspace-heading" className="text-sm font-semibold">
-						工作区
-					</h3>
-					<div className="flex flex-wrap items-center gap-3 rounded-md bg-ide-sidebar p-4">
+				<section
+					className="space-y-4 rounded-xl border border-border bg-card/50 p-5"
+					aria-labelledby="basic-workspace-heading"
+				>
+					<div className="space-y-1">
+						<h3 id="basic-workspace-heading" className="text-sm font-semibold">
+							工作区
+						</h3>
+						<p className="text-xs leading-5 text-muted-foreground">
+							项目、素材和数据库所在的本地目录。
+						</p>
+					</div>
+					<div className="flex flex-wrap items-center gap-3 rounded-lg border border-border bg-ide-sidebar p-4">
 						<FolderOpen className="size-5 shrink-0 text-primary" />
 						<div className="min-w-0 flex-1 basis-40 space-y-1">
 							<p className="text-sm font-medium">工作区目录</p>
@@ -150,10 +170,16 @@ export function BasicSettingsPanel() {
 						</p>
 					) : null}
 				</section>
-				<section className="space-y-4" aria-labelledby="basic-preferences-heading">
-					<h3 id="basic-preferences-heading" className="text-sm font-semibold">
-						使用偏好
-					</h3>
+				<section
+					className="space-y-4 rounded-xl border border-border bg-card/50 p-5"
+					aria-labelledby="basic-preferences-heading"
+				>
+					<div className="space-y-1">
+						<h3 id="basic-preferences-heading" className="text-sm font-semibold">
+							使用偏好
+						</h3>
+						<p className="text-xs leading-5 text-muted-foreground">以下偏好尚未接入，暂不可用。</p>
+					</div>
 					<div className="divide-y divide-border">
 						<PendingPreference
 							name="匿名使用数据"

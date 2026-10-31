@@ -50,6 +50,7 @@ const show = () =>
 					},
 				]}
 				checked={false}
+				onToggleChecked={vi.fn()}
 				disabled={false}
 				onGenerate={vi.fn()}
 			/>

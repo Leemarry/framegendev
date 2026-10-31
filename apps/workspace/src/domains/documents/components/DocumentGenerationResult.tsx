@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useSWRConfig } from "swr";
-import { Check, Copy, ImageIcon, Loader2, RefreshCw, Sparkles, X } from "lucide-react";
+import { AudioLines, ImageIcon, Loader2, RefreshCw, Star } from "lucide-react";
 import { PhotoView } from "react-photo-view";
 import type { WorkspaceDocumentResource } from "@/domains/workspace/api/workspace";
 import {
@@ -16,6 +16,11 @@ import { refreshSelectedGenerationAssetDependents } from "@/domains/generation/l
 import { generationAssetSource } from "@/domains/generation/hooks/useGenerationWorkspace.helpers";
 import { Button } from "@/shared/components/ui/button";
 import { cn } from "@/shared/lib/utils";
+import {
+	ResourceCardSelectionButton,
+	ResourceAudioPreviewButton,
+	resourceSelectedAudio,
+} from "./DocumentResourceCards";
 
 export const DocumentGenerationResult = ({
 	projectId,
@@ -29,6 +34,10 @@ export const DocumentGenerationResult = ({
 	status,
 	submissionError,
 	onGenerate,
+	onToggleChecked,
+	onSelectAudio,
+	onToggleAudioPreview,
+	playingAudioKey,
 	sectionReferenceImages = [],
 	onReplaceSectionReferences,
 }: {
@@ -42,14 +51,20 @@ export const DocumentGenerationResult = ({
 	diagnostic?: string;
 	status?: ResourceGenerationStatus;
 	submissionError?: string;
-	onGenerate: (instruction: string) => void;
+	onGenerate: () => void;
+	onToggleChecked: () => void;
+	onSelectAudio?: () => void;
+	onToggleAudioPreview?: (
+		audio: import("./DocumentResourceCards").DocumentResourceSelectedAudio,
+	) => void;
+	playingAudioKey?: string;
 	sectionReferenceImages?: SectionReferenceImage[];
 	onReplaceSectionReferences?: (sectionId: string, assetIds: string[]) => Promise<void>;
 }) => {
 	const { mutate } = useSWRConfig();
-	const [previewKey, setPreviewKey] = useState<string | null>(null);
-	const [regenerating, setRegenerating] = useState(false);
-	const [instruction, setInstruction] = useState("");
+	const [previewChoice, setPreviewChoice] = useState<{ key: string; selectedId: string } | null>(
+		null,
+	);
 	const [saving, setSaving] = useState(false);
 	const [error, setError] = useState("");
 	const selected = selectedAssets.find(
@@ -61,14 +76,22 @@ export const DocumentGenerationResult = ({
 	);
 	const selectedVersion = versions.find(
 		(version) =>
-			version.taskId === (selected?.sourceTaskId || selected?.taskId) &&
-			version.slotIndex === (selected?.sourceAssetIndex ?? selected?.assetIndex),
+			Boolean(version.assetId && version.assetId === selected?.mediaAssetId) ||
+			(version.taskId === (selected?.sourceTaskId || selected?.taskId) &&
+				version.slotIndex === (selected?.sourceAssetIndex ?? selected?.assetIndex)),
 	);
+	const selectedId = `${selected?.id ?? ""}:${selected?.mediaAssetId ?? ""}:${selected?.sourceTaskId ?? selected?.taskId ?? ""}:${selected?.sourceAssetIndex ?? selected?.assetIndex ?? ""}`;
 	const preview =
-		versions.find((version) => version.key === previewKey) ?? selectedVersion ?? versions.at(-1);
+		versions.find(
+			(version) =>
+				version.key === (previewChoice?.selectedId === selectedId ? previewChoice.key : null),
+		) ??
+		selectedVersion ??
+		versions.at(-1);
 	const index = preview ? versions.indexOf(preview) : -1;
 	const current = Boolean(preview && selectedVersion?.key === preview.key);
 	const src = preview?.src || (selected ? generationAssetSource(selected) : "");
+	const audio = resourceSelectedAudio(resource, selectedAssets);
 	const bodyReferenceCount = extractMarkdownBodyImages(resource.markdown).length;
 	const select = async () => {
 		if (!preview || saving) return;
@@ -107,6 +130,19 @@ export const DocumentGenerationResult = ({
 		>
 			<div className="document-result-media">
 				<div className="document-result-image">
+					<ResourceCardSelectionButton
+						label={resource.title}
+						selected={checked}
+						disabled={disabled}
+						onToggle={onToggleChecked}
+					/>
+					{audio && onToggleAudioPreview && (
+						<ResourceAudioPreviewButton
+							audio={audio}
+							playing={playingAudioKey === audio.key}
+							onToggle={() => onToggleAudioPreview(audio)}
+						/>
+					)}
 					{src ? (
 						<PhotoView src={src}>
 							<img
@@ -147,7 +183,11 @@ export const DocumentGenerationResult = ({
 						>
 							<Loader2 className="size-7 animate-spin" />
 							<span className="text-xs">
-								{versions.length === 0 ? "正在生成" : "正在生成新版本"}
+								{status.label === "排队中"
+									? "排队中"
+									: versions.length === 0
+										? "正在生成"
+										: "正在生成新版本"}
 							</span>
 						</div>
 					)}
@@ -173,7 +213,7 @@ export const DocumentGenerationResult = ({
 								key={version.key}
 								aria-label={`查看版本 ${ordinal + 1}`}
 								aria-pressed={preview?.key === version.key}
-								onClick={() => setPreviewKey(version.key)}
+								onClick={() => setPreviewChoice({ key: version.key, selectedId })}
 								className={cn(
 									"document-result-thumbnail",
 									preview?.key === version.key ? "border-primary" : "border-transparent",
@@ -214,18 +254,7 @@ export const DocumentGenerationResult = ({
 					</p>
 				)}
 				<div className="document-result-actions">
-					<Button
-						size="sm"
-						variant="outline"
-						className={cn(
-							"document-result-regenerate",
-							!current && "border-primary/20 bg-primary/10 text-primary",
-							regenerating && "bg-primary text-primary-foreground",
-						)}
-						disabled={disabled}
-						aria-expanded={regenerating}
-						onClick={() => setRegenerating(!regenerating)}
-					>
+					<Button size="sm" variant="outline" disabled={disabled} onClick={onGenerate}>
 						<RefreshCw className="size-3.5" />
 						{src ? "重新生成" : "生成图片"}
 					</Button>
@@ -233,58 +262,20 @@ export const DocumentGenerationResult = ({
 						<Button
 							size="sm"
 							variant="outline"
-							className="document-result-select"
 							disabled={!preview || saving}
 							onClick={() => void select()}
 						>
+							<Star className="size-3.5" />
 							{saving ? "正在保存…" : "设为主图"}
 						</Button>
 					)}
-				</div>
-				{regenerating && (
-					<div className="document-regenerate-panel">
-						<div className="document-regenerate-heading">
-							<div>
-								<h4 className="font-semibold">重新生成</h4>
-								<p className="text-muted-foreground">生成结果将追加到历史版本</p>
-							</div>
-							<button
-								type="button"
-								aria-label="关闭重新生成"
-								onClick={() => setRegenerating(false)}
-								className="document-regenerate-close"
-							>
-								<X className="size-4" />
-							</button>
-						</div>
-						<div className="document-regenerate-source">
-							<Copy className="size-3 text-primary" />
-							关联段落<strong className="ml-auto truncate text-foreground">{resource.title}</strong>
-						</div>
-						<label className="document-regenerate-label">
-							补充修改要求
-							<textarea
-								value={instruction}
-								onChange={(event) => setInstruction(event.target.value)}
-								placeholder="例如：保留材质，改为正面视角"
-								className="document-regenerate-prompt"
-							/>
-						</label>
-						<p className="document-regenerate-options">
-							<Check className="size-3 text-success-foreground" />
-							保留历史版本
-						</p>
-						<Button
-							size="sm"
-							className="document-regenerate-confirm"
-							disabled={disabled}
-							onClick={() => onGenerate(instruction)}
-						>
-							<Sparkles className="size-3.5" />
-							生成新版本
+					{onSelectAudio && (
+						<Button size="sm" variant="outline" onClick={onSelectAudio}>
+							<AudioLines className="size-3.5" />
+							选择音频
 						</Button>
-					</div>
-				)}
+					)}
+				</div>
 			</div>
 		</article>
 	);

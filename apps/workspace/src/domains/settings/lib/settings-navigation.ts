@@ -41,7 +41,7 @@ export const pendingSettingsPages = {
 		title: "Agent 扩展",
 		status: "待开发",
 		task: "TASK-110",
-		description: "扩展安装与诊断协议尚待实现。已有 Codex 技能和智能体指令可继续管理。",
+		description: "扩展安装与诊断协议尚待实现。已有 Codex 技能、技能包与智能体指令可继续管理。",
 	},
 	"feishu-agent": {
 		title: "飞书 Agent",
@@ -95,5 +95,4 @@ export const officialSettingsGroups = [
 export const existingExtensionSettingsLinks = [
 	{ value: "codex-skills", label: "Codex 技能", icon: Blocks },
 	{ value: "prompt-packs", label: "技能包管理", icon: PackageOpen },
-	{ value: "instructions", label: "智能体指令", icon: SlidersHorizontal },
 ];

@@ -84,11 +84,13 @@ const normalizeSettingsTab = (value: string) =>
 		? "model-access"
 		: value === "agent-model-profiles"
 			? "model-access"
-			: value === "prompt-templates" || value === "instructions"
-				? "instructions"
-				: value === "prompts" || value === "skills" || value === "prompt-library"
-					? "prompt-packs"
-					: value;
+			: value === "prompt-templates" ||
+				  value === "instructions" ||
+				  value === "prompts" ||
+				  value === "skills" ||
+				  value === "prompt-library"
+				? "prompt-packs"
+				: value;
 
 export const Settings: React.FC = () => {
 	const location = useLocation();

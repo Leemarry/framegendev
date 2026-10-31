@@ -1,7 +1,7 @@
 import { AgentQuickStarts } from "./AgentQuickStarts";
 import { AgentAttentionInbox } from "./AgentAttentionInbox";
 import type React from "react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import useSWR, { mutate as mutateSWR } from "swr";
 import {
@@ -31,6 +31,8 @@ import {
 	normalizeRuntimeConfigValue,
 } from "@/domains/agent/components/chat/AgentRuntimeConfigControls";
 import { listSkills, skillsKey } from "@/domains/settings/api/skills";
+import { listPromptPacks, promptPacksKey } from "@/domains/settings/api/packs";
+import { filterDisabledDefaultAliases } from "@/domains/settings/lib/skill-catalog";
 import { buildAgentDisplayMetadata } from "@/domains/agent/lib/display-attachments";
 import { openCommentsPromptFallback } from "@/domains/agent/lib/display-prompt";
 import {
@@ -139,12 +141,21 @@ export const AgentChat: React.FC<AgentChatProps> = ({
 	const isAgentPersistenceHydrated = useAgentPersistenceHydrated();
 	const resolvedRuntimeConfig = isAgentPersistenceHydrated ? runtimeConfig : undefined;
 	const {
-		data: skillItems = [],
+		data: resolvedSkillItems = [],
 		error: skillsError,
 		isLoading: isSkillsLoading,
 	} = useSWR(skillsKey, listSkills, {
-		revalidateOnFocus: false,
+		revalidateOnFocus: true,
 	});
+	const {
+		data: skillPacks = [],
+		error: skillPacksError,
+		isLoading: isSkillPacksLoading,
+	} = useSWR(promptPacksKey, listPromptPacks, { revalidateOnFocus: true });
+	const skillItems = useMemo(
+		() => filterDisabledDefaultAliases(resolvedSkillItems, skillPacks),
+		[resolvedSkillItems, skillPacks],
+	);
 	const selectedModel = normalizeRuntimeConfigValue(
 		resolvedRuntimeConfig?.model,
 		persistedRuntimeConfig?.model ?? persistedRuntimeConfigDefaults.model ?? "",
@@ -470,7 +481,7 @@ export const AgentChat: React.FC<AgentChatProps> = ({
 					isRuntimeConfigLoading={
 						isRuntimeConfigLoading || isRuntimeConfigValidating || !isAgentPersistenceHydrated
 					}
-					isSkillsLoading={isSkillsLoading}
+					isSkillsLoading={isSkillsLoading || isSkillPacksLoading}
 					isStopping={isStopping}
 					openComments={openComments}
 					permissionValue={selectedPermission}
@@ -482,7 +493,7 @@ export const AgentChat: React.FC<AgentChatProps> = ({
 					}
 					selectedModel={selectedModel}
 					skillItems={skillItems}
-					skillsErrorMessage={skillsError ? "Skill 列表加载失败" : ""}
+					skillsErrorMessage={skillsError || skillPacksError ? "Skill 列表加载失败" : ""}
 					onAttachFiles={(event) => void attachFiles(event)}
 					onComposerChange={handleComposerChange}
 					onModelChange={(value) => updateRuntimeConfigValue("model", value)}

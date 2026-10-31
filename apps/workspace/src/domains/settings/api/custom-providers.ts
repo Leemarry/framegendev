@@ -238,6 +238,26 @@ export const clearCustomProviderKey = async (provider: CustomProvider) =>
 	});
 export const validateCustomProvider = async (value: unknown) =>
 	(await http.post<CustomProviderDefinition>(`${customProvidersKey}/validate`, value)).data;
+
+/**
+ * 把 DSH 应用「Models」页配置的中转同步成本地供应商。
+ *
+ * 只增删改 `source=dsh` 的托管行；用户自己建的其他供应商不受影响，
+ * 所以这个接口可以放心在打开页面时自动调用。同一条中转已经有一份手工建的
+ * （baseURL 相同）时会被「认领」，不会再多出一条重复行。
+ */
+export interface DSHProviderSyncResult {
+	/** 本机没有 DSH 配置时为 false，界面保持静默。 */
+	available: boolean;
+	added: string[];
+	/** 之前手工建过、这次被 DSH 接管的供应商 ID。 */
+	adopted: string[];
+	updated: string[];
+	removed: string[];
+	skipped: string[];
+}
+export const syncDSHProviders = async () =>
+	(await http.post<DSHProviderSyncResult>(`${customProvidersKey}/dsh-sync`)).data;
 /** Discovery is normalized by the server; the UI must retain its complete declaration. */
 export type DiscoveredCustomModel = CustomModel;
 export const discoverCustomModels = async (

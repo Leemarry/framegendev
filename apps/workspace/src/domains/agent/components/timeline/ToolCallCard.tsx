@@ -147,11 +147,11 @@ export const ToolCallBody: React.FC<{
 
 export const getToolCallDetails = (message: AgentMessage): ToolCallDetails => {
 	const metadata: AgentMessageMetadata = message.metadata ?? {};
-	const title =
+	const baseTitle =
 		cleanToolTitle(metadata.toolName || "", metadata.toolCallId) ||
 		cleanToolTitle(message.title || "", metadata.toolCallId) ||
 		"工具调用";
-	const acpKind = getAcpKind(message, metadata, title);
+	const acpKind = getAcpKind(message, metadata, baseTitle);
 	const Icon = acpIconByKind[acpKind] ?? Wrench;
 	const status =
 		typeof metadata.status === "string"
@@ -177,6 +177,10 @@ export const getToolCallDetails = (message: AgentMessage): ToolCallDetails => {
 		: rawOutputBlock
 			? [rawOutputBlock]
 			: protocolOutputBlocks;
+	const source = /load_skill/i.test(baseTitle)
+		? skillPackFromOutput(rawOutputValue, outputBlocks)
+		: undefined;
+	const title = source ? `${baseTitle} · 技能包：${source}` : baseTitle;
 	const rawOutputJsonText =
 		metadata.outputJson === undefined ? "" : prettyJson(metadata.outputJson);
 	const outputText = [outputBlocks.map(outputBlockPlainText).join("\n"), rawOutputJsonText]
@@ -208,6 +212,30 @@ export const getToolCallDetails = (message: AgentMessage): ToolCallDetails => {
 		outputSummary,
 		isMCP,
 	};
+};
+
+// Read the provenance returned by load_skill, not the currently selected pack:
+// historical tool calls must keep the source they actually used.
+const skillPackFromOutput = (raw: unknown, blocks: AgentACPContentBlock[]) => {
+	const objects: unknown[] = [raw];
+	for (const block of blocks) {
+		if (!block.text) continue;
+		try {
+			objects.push(JSON.parse(block.text));
+		} catch {
+			// Recorded output can be truncated; packId precedes the long content field.
+			const match = block.text.match(
+				/^\s*\{\s*"name"\s*:\s*"[^"\\]*"\s*,\s*"packId"\s*:\s*"([^"\\]+)"/,
+			);
+			if (match) objects.push({ packId: match[1] });
+		}
+	}
+	for (const object of objects) {
+		if (typeof object !== "object" || object === null || !("packId" in object)) continue;
+		const value = object.packId;
+		if (typeof value === "string" && value.trim()) return value.trim();
+	}
+	return undefined;
 };
 
 const ToolOutputPanel: React.FC<{

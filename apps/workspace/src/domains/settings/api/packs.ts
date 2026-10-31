@@ -14,10 +14,17 @@ export interface PromptPack {
 	source: PromptPackSource;
 	origin?: string;
 	enabled: boolean;
+	skillToggleSupported?: boolean;
 	createdAt?: string;
 	updatedAt?: string;
 	skillCount?: number;
 	promptCount?: number;
+	runtime?: {
+		priority?: number;
+		overrides?: Record<string, string>;
+		dependsOn?: string[];
+		disabledSkills?: string[];
+	};
 }
 
 export type PromptPackEntryKind = "skill" | "prompt";
@@ -120,6 +127,18 @@ export const promptPackContentsKey = (id: string) =>
 
 export const getPromptPackContents = async (id: string): Promise<PromptPackContents> => {
 	const response = await httpClient.get<PromptPackContents>(promptPackContentsKey(id));
+	return response.data;
+};
+
+export const setDefaultSkillEnabled = async (
+	packId: string,
+	slug: string,
+	enabled: boolean,
+): Promise<PromptPack> => {
+	const response = await httpClient.put<PromptPack>(
+		`${promptPacksKey}/${encodeURIComponent(packId)}/skills/${encodeURIComponent(slug)}/enabled`,
+		{ enabled },
+	);
 	return response.data;
 };
 

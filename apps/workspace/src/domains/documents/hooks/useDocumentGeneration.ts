@@ -24,11 +24,18 @@ import { useSectionReferenceImages } from "@/domains/generation/hooks/useSection
 import { useBatchGenerationSettingsPreferenceStore } from "@/domains/generation/stores/batch-generation-settings";
 import { sectionBatchGenerationItems } from "@/domains/generation/lib/section-batch-requests";
 import { rememberedImageBatchSettings } from "@/domains/generation/lib/remembered-batch-settings";
+import {
+	applyBatchGenerationReceipt,
+	markBatchGenerationSubmitFailed,
+	markBatchGenerationSubmitting,
+	pruneSettledOptimisticStatuses,
+} from "@/domains/generation/lib/batch-generation-status";
 import { loadDocumentGenerationHistory } from "@/domains/generation/lib/document-generation-history";
 import {
 	generationStatusForSection,
 	pendingResourceGenerationStatus,
 	hasPendingGenerationTasks,
+	type ResourceGenerationStatus,
 } from "@/domains/generation/lib/resource-generation-status";
 import { refreshSelectedGenerationAssetDependents } from "@/domains/generation/lib/refresh-selected-assets";
 import { generationPreferenceCategory } from "@/domains/generation/lib/generation-preference-category";
@@ -157,6 +164,15 @@ export const useDocumentGeneration = (projectId: string, document: MarkdownDocum
 	useEffect(() => {
 		refreshSelectedGenerationAssetDependents(projectId, undefined, mutate);
 	}, [projectId, completedKey, mutate]);
+	// 服务端任务状态到达后，把同资源的乐观「生成中」清掉，避免旧状态常驻。
+	useEffect(() => {
+		const realStatuses = new Map<string, ResourceGenerationStatus>();
+		for (const resource of resources) {
+			const status = generationStatusForSection(tasks, document.id, resource.sectionId);
+			if (status) realStatuses.set(resource.id, status);
+		}
+		pruneSettledOptimisticStatuses(realStatuses);
+	}, [document.id, resources, tasks]);
 
 	const submit = async (
 		settings: BatchGenerationSettings,
@@ -168,6 +184,7 @@ export const useDocumentGeneration = (projectId: string, document: MarkdownDocum
 		patch({ submitting: true, error: undefined });
 		setSettingsOpen(false);
 		let sent = false;
+		let targetIds: string[] = [];
 		try {
 			const snapshot = document.content;
 			if (
@@ -203,6 +220,11 @@ export const useDocumentGeneration = (projectId: string, document: MarkdownDocum
 				if (error || waiting(resource.blockId))
 					throw new Error(`${resource.title}：${error || "已有任务等待完成"}`);
 			}
+			// 先把本次要提交的段落全部占位，资源栏立刻显示「生成中」。
+			// 服务端只受理排队（优化+提交在后台逐项跑），占位不再等回执，
+			// 回执回来后按 batch item 状态收敛。
+			targetIds = targets.map((resource) => resource.id);
+			markBatchGenerationSubmitting(targetIds, "正在排队生成任务");
 			const context = useDocumentsStore.getState();
 			const items = sectionBatchGenerationItems(
 				{
@@ -236,6 +258,7 @@ export const useDocumentGeneration = (projectId: string, document: MarkdownDocum
 			});
 			const previous =
 				useDocumentGenerationStore.getState().scopes[scope] ?? emptyDocumentGenerationSelection;
+			applyBatchGenerationReceipt(receipt);
 			patch({ receipts: [...previous.receipts, receipt], submitting: false });
 			void history.mutate((data) => data, { throwOnError: false });
 		} catch (error) {
@@ -243,6 +266,7 @@ export const useDocumentGeneration = (projectId: string, document: MarkdownDocum
 				error && typeof error === "object" && "message" in error
 					? String(error.message)
 					: "生成请求失败";
+			markBatchGenerationSubmitFailed(targetIds, message, { uncertain: sent });
 			patch({
 				submitting: false,
 				uncertain: sent,

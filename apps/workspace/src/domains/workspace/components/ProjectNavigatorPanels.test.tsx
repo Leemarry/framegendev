@@ -72,7 +72,7 @@ describe("SettingsSidebarPanel", () => {
 		expect(screen.getByRole("button", { name: "Codex 技能" })).toBeInTheDocument();
 	});
 
-	it("lists Codex skills before agent instructions at the end of generation config", () => {
+	it("keeps Codex skills as the only extra generation config entry", () => {
 		render(
 			<SettingsSidebarPanel
 				activeAgentBackendId="codex"
@@ -88,7 +88,7 @@ describe("SettingsSidebarPanel", () => {
 				.getAllByRole("button")
 				.map((button) => button.textContent)
 				.slice(-2),
-		).toEqual(["Codex 技能", "智能体指令"]);
+		).toEqual(["Drami 动效", "Codex 技能"]);
 	});
 
 	it("shows the app updates settings entry", () => {

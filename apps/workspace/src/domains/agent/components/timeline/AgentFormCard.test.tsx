@@ -26,6 +26,7 @@ const mocks = vi.hoisted(() => ({
 		},
 	},
 	uploadMediaAsset: vi.fn(),
+	mutate: vi.fn(),
 	useSWR: vi.fn(),
 }));
 
@@ -33,7 +34,10 @@ vi.mock("@/domains/agent/api/agent", () => mocks);
 vi.mock("@/domains/workspace/api/media", () => ({
 	uploadMediaAsset: (...args: unknown[]) => mocks.uploadMediaAsset(...args),
 }));
-vi.mock("swr", () => ({ default: mocks.useSWR }));
+vi.mock("swr", () => ({
+	default: mocks.useSWR,
+	useSWRConfig: () => ({ mutate: mocks.mutate }),
+}));
 vi.mock("./AgentFormGenerationSettings", async () => {
 	const React = await vi.importActual<typeof import("react")>("react");
 	return {

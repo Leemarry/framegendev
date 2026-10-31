@@ -583,6 +583,21 @@ describe("AssetLibraryButton", () => {
 		expect(await screen.findByRole("button", { name: "预览 notes.txt" })).toBeTruthy();
 	});
 
+	it("shows a specific failure state when an image preview breaks", async () => {
+		vi.mocked(getMediaAssets).mockResolvedValue({
+			assets: [mediaAsset({ filename: "broken.png", id: "broken-media" })],
+		});
+
+		renderAssetLibraryButton("/");
+		fireEvent.click(screen.getByRole("button", { name: "打开素材库" }));
+		await screen.findByRole("dialog", { name: "全局素材库" });
+
+		fireEvent.error(await screen.findByRole("img", { name: "broken.png" }));
+
+		expect(await screen.findByRole("alert")).toHaveTextContent("无法预览此素材");
+		expect(screen.getByRole("alert")).toHaveTextContent("文件可能已被移动或删除。");
+	});
+
 	it("renames a media asset from the preview panel", async () => {
 		vi.mocked(getMediaAssets).mockResolvedValue({
 			assets: [mediaAsset({ filename: "old-name.png", id: "media-a" })],
@@ -772,6 +787,19 @@ describe("AssetLibraryButton", () => {
 				"border-primary",
 			);
 		});
+
+		fireEvent.click(screen.getByRole("button", { name: "全屏预览" }));
+		const fullDialog = screen.getByRole("dialog", { name: "first.png" });
+		fireEvent.keyDown(fullDialog, { key: "ArrowRight" });
+		const secondFullDialog = await screen.findByRole("dialog", { name: "second.png" });
+		fireEvent.keyDown(secondFullDialog, { key: " " });
+		expect(screen.queryByRole("dialog", { name: "second.png" })).not.toBeInTheDocument();
+
+		fireEvent.click(screen.getByRole("button", { name: "全屏预览" }));
+		const reopened = screen.getByRole("dialog", { name: "second.png" });
+		fireEvent.keyDown(reopened, { key: "Escape" });
+		expect(screen.queryByRole("dialog", { name: "second.png" })).not.toBeInTheDocument();
+		expect(screen.getByRole("dialog", { name: "全局素材库" })).toBeInTheDocument();
 	});
 
 	it("lists the projects that selected the previewed media asset", async () => {

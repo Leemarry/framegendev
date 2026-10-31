@@ -40,11 +40,15 @@ vi.mock("@/domains/settings/api/packs", () => ({
 	promptPacksKey: "/packs",
 }));
 
+const toastMock = vi.hoisted(() => ({
+	copySuccess: vi.fn(),
+	error: vi.fn(),
+	success: vi.fn(),
+	warning: vi.fn(),
+}));
+
 vi.mock("@/hooks/useToast", () => ({
-	useToast: () => ({
-		error: vi.fn(),
-		success: vi.fn(),
-	}),
+	useToast: () => toastMock,
 }));
 
 describe("PromptLibraryEditorPanel", () => {
@@ -126,6 +130,22 @@ describe("PromptLibraryEditorPanel", () => {
 
 	afterEach(() => {
 		cleanup();
+	});
+
+	it("copies the selected prompt from the details header", async () => {
+		const writeText = vi.fn().mockResolvedValue(undefined);
+		Object.defineProperty(navigator, "clipboard", {
+			configurable: true,
+			value: { writeText },
+		});
+		renderPanel();
+
+		const copyButton = await screen.findByRole("button", { name: "复制提示词" });
+		await waitFor(() => expect(copyButton).not.toBeDisabled());
+		fireEvent.click(copyButton);
+
+		await waitFor(() => expect(writeText).toHaveBeenCalledWith("2D anime style"));
+		expect(toastMock.copySuccess).toHaveBeenCalled();
 	});
 
 	it("opens a modal form when creating a prompt preset", async () => {

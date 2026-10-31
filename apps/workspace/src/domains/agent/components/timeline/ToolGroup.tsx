@@ -4,6 +4,10 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { AgentMessage } from "@/domains/agent/stores";
 import { cn } from "@/shared/lib/utils";
 import { compact, formatDuration } from "./format";
+import {
+	AgentGenerationBatchProgress,
+	generationBatchIdFromToolMessage,
+} from "./AgentGenerationBatchProgress";
 import { getToolCallDetails, ToolCallBody } from "./ToolCallCard";
 
 type ToolCategory = "file" | "search" | "command" | "edit" | "fetch" | "call";
@@ -13,7 +17,11 @@ export const ToolGroup: React.FC<{ messages: AgentMessage[] }> = ({ messages }) 
 		() => messages.some((message) => isActiveStatus(toolStatus(message))),
 		[messages],
 	);
-	const [expanded, setExpanded] = useState(hasActive);
+	const hasGenerationBatch = useMemo(
+		() => messages.some((message) => generationBatchIdFromToolMessage(message) !== null),
+		[messages],
+	);
+	const [expanded, setExpanded] = useState(hasActive || hasGenerationBatch);
 	const userToggledRef = useRef(false);
 	const summary = useMemo(() => summarizeTools(messages), [messages]);
 	const totalDurationMs = useMemo(() => sumDuration(messages), [messages]);
@@ -27,10 +35,10 @@ export const ToolGroup: React.FC<{ messages: AgentMessage[] }> = ({ messages }) 
 	}, [messages]);
 
 	useEffect(() => {
-		if (hasActive && !userToggledRef.current) {
+		if ((hasActive || hasGenerationBatch) && !userToggledRef.current) {
 			setExpanded(true);
 		}
-	}, [hasActive]);
+	}, [hasActive, hasGenerationBatch]);
 
 	const toggleExpanded = () => {
 		userToggledRef.current = true;
@@ -77,6 +85,7 @@ const ToolGroupRow: React.FC<{ message: AgentMessage }> = ({ message }) => {
 	const target = toolTarget(message);
 	const visibleTarget = compact(target) === compact(title) ? "" : target;
 	const hasFailure = status === "failed";
+	const batchId = generationBatchIdFromToolMessage(message);
 
 	return (
 		<div className="agent-tool-group-row">
@@ -112,6 +121,12 @@ const ToolGroupRow: React.FC<{ message: AgentMessage }> = ({ message }) => {
 					/>
 				</span>
 			</button>
+			{batchId ? (
+				<AgentGenerationBatchProgress
+					batchId={batchId}
+					className="mb-1 ml-6 border-l border-border py-1 pl-3"
+				/>
+			) : null}
 			{expanded ? (
 				<ToolCallBody
 					message={message}

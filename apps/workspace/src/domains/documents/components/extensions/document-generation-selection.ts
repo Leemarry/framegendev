@@ -18,7 +18,6 @@ export const createDocumentGenerationSelection = (getScope: () => string) =>
 							const store = useDocumentGenerationStore.getState();
 							const scope = getScope();
 							if (store.activeScope !== scope) return DecorationSet.empty;
-							const selection = store.scopes[scope];
 							const widgets: Decoration[] = [];
 							let sectionId = "";
 							state.doc.forEach((node, position) => {
@@ -34,28 +33,6 @@ export const createDocumentGenerationSelection = (getScope: () => string) =>
 											...(id ? { "data-generation-heading": id } : {}),
 										}),
 									);
-									widgets.push(
-										Decoration.widget(
-											position + 1,
-											() => {
-												const input = document.createElement("input");
-												input.type = "checkbox";
-												input.contentEditable = "false";
-												input.className = "document-generation-checkbox";
-												input.setAttribute("aria-label", `选择 ${node.textContent}`);
-												input.checked = selection?.checked.includes(id) ?? false;
-												input.disabled =
-													!id ||
-													!store.eligible.includes(id) ||
-													Boolean(selection?.submitting || selection?.uncertain);
-												input.addEventListener("change", () =>
-													useDocumentGenerationStore.getState().toggle(scope, id),
-												);
-												return input;
-											},
-											{ side: -1, stopEvent: () => true, ignoreSelection: true },
-										),
-									);
 								}
 								if (node.textContent.trim() || node.type.name !== "paragraph") sectionId = "";
 							});
@@ -63,7 +40,8 @@ export const createDocumentGenerationSelection = (getScope: () => string) =>
 						},
 					},
 					view(view) {
-						const unsubscribe = useDocumentGenerationStore.subscribe(() => {
+						const unsubscribe = useDocumentGenerationStore.subscribe((state, previous) => {
+							if (state.activeScope === previous.activeScope) return;
 							if (!view.isDestroyed)
 								view.dispatch(
 									view.state.tr

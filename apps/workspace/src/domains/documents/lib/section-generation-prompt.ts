@@ -13,7 +13,7 @@ export const stripSectionGenerationPromptNoise = (markdown: string) =>
 		stripLeadingSectionHeadingLine(stripSectionIdCommentLines(markdown)),
 	).replace(/\n{3,}/g, "\n\n");
 
-const stripLeadingSectionHeadingLine = (markdown: string) => {
+export const stripLeadingSectionHeadingLine = (markdown: string) => {
 	const lines = markdown.split("\n");
 	const firstContentIndex = lines.findIndex((line) => line.trim());
 	if (firstContentIndex < 0) return "";

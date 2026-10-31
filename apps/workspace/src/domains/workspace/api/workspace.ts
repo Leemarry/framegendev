@@ -188,6 +188,16 @@ export interface ExportWorkspaceEpisodeJianyingDraftResponse {
 	skippedCount: number;
 }
 
+export type WorkspaceEpisodeVideoResolution = "1080p" | "720p";
+
+export interface WorkspaceEpisodeVideoExportResult {
+	blob: Blob;
+	filename: string;
+	durationSeconds: number;
+	skippedClips: number;
+	clipCount: number;
+}
+
 export type CreateWorkspaceDocumentRequest = Omit<
 	GeneratedCreateWorkspaceDocumentRequest,
 	"category" | "comments" | "folderId" | "parentId" | "workbenchDraft"
@@ -567,6 +577,29 @@ export const exportWorkspaceEpisodeJianyingDraft = async (
 	return response.data;
 };
 
+export const exportWorkspaceEpisodeVideo = async (
+	documentId: string,
+	episode: Episode,
+	resolution: WorkspaceEpisodeVideoResolution,
+	projectId?: string | null,
+	signal?: AbortSignal,
+): Promise<WorkspaceEpisodeVideoExportResult> => {
+	const response = await httpClient.postBlob(
+		workspaceEpisodeVideoExportKey(documentId, projectId),
+		{ episode, resolution },
+		{ signal, timeout: 0 },
+	);
+	const headers = response.headers;
+	return {
+		blob: response.data,
+		filename:
+			contentDispositionFilename(headers["content-disposition"]) ?? `${documentId}-成片.mp4`,
+		durationSeconds: numberHeader(headers["x-export-duration"]),
+		skippedClips: numberHeader(headers["x-export-skipped-clips"]),
+		clipCount: numberHeader(headers["x-export-clip-count"]),
+	};
+};
+
 export const workspaceDocumentsKey = (projectId?: string | null) =>
 	projectAPIPath(projectId, "/workspace/documents");
 
@@ -636,6 +669,10 @@ const workspaceEpisodeJianyingDraftKey = (documentId: string, projectId?: string
 	return `${workspaceEpisodeKey(documentId, projectId)}/jianying-draft`;
 };
 
+const workspaceEpisodeVideoExportKey = (documentId: string, projectId?: string | null) => {
+	return `${workspaceEpisodeKey(documentId, projectId)}/export.mp4`;
+};
+
 const workspaceEventSourceURL = (projectId?: string | null) => {
 	return apiURL(projectAPIPath(projectId, "/workspace/events"));
 };
@@ -645,3 +682,27 @@ const isNotFoundError = (error: unknown) =>
 	error !== null &&
 	"code" in error &&
 	(error as ApiError).code === ErrorCode.NOT_FOUND;
+
+const headerValue = (value: unknown) => {
+	if (Array.isArray(value)) return typeof value[0] === "string" ? value[0] : undefined;
+	return typeof value === "string" ? value : undefined;
+};
+
+const numberHeader = (value: unknown) => {
+	const parsed = Number(headerValue(value));
+	return Number.isFinite(parsed) ? parsed : 0;
+};
+
+const contentDispositionFilename = (value: unknown) => {
+	const header = headerValue(value);
+	if (!header) return undefined;
+	const encoded = header.match(/filename\*=UTF-8''([^;]+)/i)?.[1];
+	if (encoded) {
+		try {
+			return decodeURIComponent(encoded);
+		} catch {
+			return encoded;
+		}
+	}
+	return header.match(/filename="?([^";]+)"?/i)?.[1];
+};

@@ -1,7 +1,8 @@
-import { useState, type ReactNode } from "react";
-import { Download, Plus } from "lucide-react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { Download, Plus, RefreshCw } from "lucide-react";
 import useSWR, { useSWRConfig } from "swr";
 import { Button } from "@/shared/components/ui/button";
+import { cn } from "@/shared/lib/utils";
 import { useToast } from "@/hooks/useToast";
 import { generationModelsKey } from "@/domains/generation/api/generation";
 import { isAgentRuntimeConfigKey } from "@/domains/agent/api/agent";
@@ -11,13 +12,31 @@ import {
 	customProviderModeOf,
 	customProvidersKey,
 	getCustomProviders,
+	syncDSHProviders,
 	type CustomProvider,
+	type DSHProviderSyncResult,
 } from "../../api/custom-providers";
 import { CustomProviderCard } from "./CustomProviderCard";
 import { AggregateProviderDialog } from "./AggregateProviderDialog";
 import { CustomProviderDialog } from "./CustomProviderDialog";
 import { ProviderTestDialog } from "./ProviderTestDialog";
 import { ProviderCardsGrid, ProviderSection } from "./ProviderSection";
+
+const dshProviderName = (id: string) => id.replace(/^dsh-/, "");
+
+const dshSyncDetail = (result: DSHProviderSyncResult) => {
+	const changed = [...result.added, ...result.adopted, ...result.updated, ...result.removed].map(
+		dshProviderName,
+	);
+	const counts = [
+		result.added.length ? `新增 ${result.added.length}` : "",
+		result.adopted.length ? `接管 ${result.adopted.length}` : "",
+		result.updated.length ? `更新 ${result.updated.length}` : "",
+		result.removed.length ? `移除 ${result.removed.length}` : "",
+	].filter(Boolean);
+	const summary = counts.length ? counts.join("，") : "没有变化";
+	return changed.length ? `${summary}：${changed.join("、")}` : summary;
+};
 
 export function CustomProvidersSection({ children }: { children?: ReactNode }) {
 	const { data, error, isLoading, mutate } = useSWR(customProvidersKey, getCustomProviders);
@@ -29,12 +48,14 @@ export function CustomProvidersSection({ children }: { children?: ReactNode }) {
 	}>();
 	const [testing, setTesting] = useState<{ provider: CustomProvider; modelIndex: number }>();
 	const [pending, setPending] = useState<string>();
-	const refresh = async () => {
+	const [syncing, setSyncing] = useState(false);
+	const autoSynced = useRef(false);
+	const refresh = useCallback(async () => {
 		await mutate();
 		void mutateGlobal(generationProvidersKey);
 		void mutateGlobal(generationModelsKey);
 		void mutateGlobal(isAgentRuntimeConfigKey);
-	};
+	}, [mutate, mutateGlobal]);
 	const run = async (provider: CustomProvider, operation: () => Promise<unknown>) => {
 		setPending(provider.definition.id);
 		try {
@@ -47,6 +68,39 @@ export function CustomProvidersSection({ children }: { children?: ReactNode }) {
 			setPending(undefined);
 		}
 	};
+	// DSH 应用是这些托管供应商的唯一来源：打开页面先静默对齐一次，
+	// 之后用户随时可以手动重跑。失败不打断设置页，只有主动点击才提示。
+	const syncDSH = useCallback(
+		async (silent: boolean) => {
+			setSyncing(true);
+			try {
+				const result = await syncDSHProviders();
+				if (!result.available) return;
+				const changed =
+					result.added.length +
+					result.adopted.length +
+					result.updated.length +
+					result.removed.length;
+				if (changed > 0) await refresh();
+				if (!silent || changed > 0) {
+					toast.success("DSH 供应商已同步", { description: dshSyncDetail(result) });
+				}
+				if (result.skipped.length > 0) {
+					toast.error("部分 DSH 供应商未同步", { description: result.skipped.join("；") });
+				}
+			} catch (err) {
+				if (!silent) toast.error(customProviderError(err));
+			} finally {
+				setSyncing(false);
+			}
+		},
+		[refresh, toast],
+	);
+	useEffect(() => {
+		if (autoSynced.current) return;
+		autoSynced.current = true;
+		void syncDSH(true);
+	}, [syncDSH]);
 	const editorProps = {
 		provider: editor?.provider,
 		existing: data?.providers ?? [],
@@ -63,6 +117,15 @@ export function CustomProvidersSection({ children }: { children?: ReactNode }) {
 			testid="providers-section"
 			actions={
 				<>
+					<Button
+						size="sm"
+						variant="outline"
+						disabled={syncing}
+						onClick={() => void syncDSH(false)}
+						title="只增删改由 DSH 同步生成的供应商，自己添加的不受影响"
+					>
+						<RefreshCw className={cn("size-4", syncing && "animate-spin")} />从 DSH 同步
+					</Button>
 					<Button size="sm" variant="outline" onClick={() => setEditor({ method: "discover" })}>
 						<Plus className="size-4" />
 						自动获取

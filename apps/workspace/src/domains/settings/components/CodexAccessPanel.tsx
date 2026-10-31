@@ -1,218 +1,158 @@
-import { LogOut } from "lucide-react";
-import type React from "react";
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import useSWR, { useSWRConfig } from "swr";
-import { isAgentRuntimeConfigKey } from "@/domains/agent/api/agent";
+import { isAgentRuntimeConfigKey, agentBackendsKey } from "@/domains/agent/api/agent";
 import {
-	type CodexLoginAttempt,
-	beginCodexAccountLogin,
-	cancelCodexAccountLogin,
-	codexAccountKey,
-	getCodexAccount,
-	getCodexAccountLogin,
-	importLocalCodex,
-	codexRelaySettingsKey,
-	logoutCodexAccount,
+	codexRuntimeKey,
+	getCodexRuntime,
+	saveCodexRuntime,
+	type CodexRuntimeSettings,
 } from "@/domains/settings/api/settings";
-import { CodexRelayPanel } from "@/domains/settings/components/CodexRelayPanel";
-import { useToast } from "@/hooks/useToast";
-import { confirmDialog } from "@/shared/components/callable/ConfirmDialog";
+import { ManagedCodexAccessPanel } from "./ManagedCodexAccessPanel";
 import { Button } from "@/shared/components/ui/button";
-import { openExternalUrl } from "@/shared/desktop/actions";
+import { Input } from "@/shared/components/ui/input";
+import { Label } from "@/shared/components/ui/label";
+import { useToast } from "@/hooks/useToast";
 
 export const CodexAccessPanel: React.FC<{ embedded?: boolean }> = ({ embedded = false }) => {
 	const toast = useToast();
 	const { mutate: mutateGlobal } = useSWRConfig();
-	const {
-		data: account,
-		error: accountError,
-		isLoading,
-		mutate,
-	} = useSWR(codexAccountKey, getCodexAccount);
-	const [attempt, setAttempt] = useState<CodexLoginAttempt>();
-	const [busy, setBusy] = useState("");
-
-	const refreshAccount = useCallback(async () => {
-		await mutate();
-		void mutateGlobal(isAgentRuntimeConfigKey, undefined, { revalidate: true });
-	}, [mutate, mutateGlobal]);
-
+	const { data, error, isLoading, isValidating, mutate } = useSWR(
+		codexRuntimeKey,
+		getCodexRuntime,
+		{ revalidateOnFocus: true, refreshInterval: 60000, shouldRetryOnError: false },
+	);
+	const [draft, setDraft] = useState<CodexRuntimeSettings>({
+		mode: "local",
+		executable: "",
+		home: "",
+	});
+	const [saving, setSaving] = useState(false);
+	const mode = data?.settings.mode;
+	const executable = data?.settings.executable;
+	const home = data?.settings.home;
 	useEffect(() => {
-		if (!attempt || attempt.status !== "pending") return;
-		let disposed = false;
-		let checking = false;
-		const check = async () => {
-			if (checking || disposed) return;
-			checking = true;
-			try {
-				const next = await getCodexAccountLogin(attempt.loginId);
-				if (disposed) return;
-				setAttempt((current) =>
-					current?.loginId === attempt.loginId && current.status === "pending" ? next : current,
-				);
-				if (next.status === "completed") {
-					await refreshAccount();
-					toast.success("ChatGPT 登录成功", { description: "已保存到项目独立 Codex 目录。" });
-				} else if (next.status !== "pending" && next.status !== "canceled") {
-					toast.error("ChatGPT 登录失败", { description: next.error || "请重新发起登录。" });
-				}
-			} catch (error) {
-				if (!disposed) {
-					toast.error("检查登录状态失败", { description: errorMessage(error) });
-					setAttempt(undefined);
-				}
-			} finally {
-				checking = false;
-			}
-		};
-		const interval = window.setInterval(() => void check(), 1500);
-		void check();
-		return () => {
-			disposed = true;
-			window.clearInterval(interval);
-		};
-	}, [attempt?.loginId, attempt?.status, refreshAccount, toast]);
-
-	const connectLocal = async () => {
-		setBusy("local");
+		if (mode) setDraft({ mode, executable, home });
+	}, [mode, executable, home]);
+	const save = async () => {
+		setSaving(true);
 		try {
-			await importLocalCodex();
-			await refreshAccount();
-			await mutateGlobal(codexRelaySettingsKey);
-			toast.success("已接入本地 Codex", {
-				description: "已保存到项目独立运行目录，可返回对话选择模型。",
+			await saveCodexRuntime(draft);
+			await mutate();
+			await mutateGlobal(isAgentRuntimeConfigKey);
+			await mutateGlobal(agentBackendsKey);
+			await mutateGlobal("/agent/backends/codex/health");
+			toast.success("Codex 运行来源已保存", {
+				description: "下一轮对话生效，正在执行的任务不受影响。",
 			});
-		} catch (error) {
-			toast.error("接入本地 Codex 失败", { description: errorMessage(error) });
+		} catch (cause) {
+			toast.error("保存失败", { description: message(cause) });
 		} finally {
-			setBusy("");
+			setSaving(false);
 		}
 	};
-
-	const startLogin = async (forceBrowser = false) => {
-		setBusy("login");
-		try {
-			const next = await beginCodexAccountLogin(forceBrowser);
-			setAttempt(next);
-			if (next.authUrl) await openExternalUrl(next.authUrl);
-			toast.info("ChatGPT 登录页已打开", { description: "请在浏览器中完成授权。" });
-		} catch (error) {
-			toast.error("无法开始登录", { description: errorMessage(error) });
-		} finally {
-			setBusy("");
-		}
-	};
-
-	const reopenLogin = async () => {
-		if (!attempt?.authUrl) return;
-		try {
-			await openExternalUrl(attempt.authUrl);
-		} catch (error) {
-			toast.error("打开登录页失败", { description: errorMessage(error) });
-		}
-	};
-
-	const cancelLogin = async () => {
-		if (!attempt) return;
-		setBusy("cancel");
-		try {
-			const next = await cancelCodexAccountLogin(attempt.loginId);
-			setAttempt(next);
-			toast.info("登录已取消");
-		} catch (error) {
-			toast.error("取消失败", { description: errorMessage(error) });
-		} finally {
-			setBusy("");
-		}
-	};
-
-	const logout = async () => {
-		setBusy("logout");
-		try {
-			const next = await logoutCodexAccount();
-			await mutate(next, false);
-			toast.success("已退出项目 Codex 账号");
-			return true;
-		} catch (error) {
-			toast.error("退出失败", { description: errorMessage(error) });
-			return false;
-		} finally {
-			setBusy("");
-		}
-	};
-
-	const confirmLogout = () => {
-		void confirmDialog({
-			title: "退出项目 Codex 账号？",
-			description: "仅退出本项目的 ChatGPT 登录，桌面 Codex 账号不受影响。",
-			confirmLabel: "退出账号",
-			confirmIcon: <LogOut />,
-			onConfirm: logout,
-		});
-	};
-
-	const loggedIn = account?.status === "loggedIn";
-	const pending = attempt?.status === "pending";
-	const status = isLoading
-		? ("loading" as const)
-		: accountError || account?.status === "unavailable"
-			? ("error" as const)
-			: pending
-				? ("pending" as const)
-				: loggedIn
-					? ("loggedIn" as const)
-					: ("loggedOut" as const);
-
+	const unavailable = !!error || data?.state === "error";
 	return (
-		<div className="space-y-3">
-			<CodexRelayPanel
-				embedded={embedded}
-				title="Codex 接入"
-				description="选择 ChatGPT 官方订阅，或通过中转平台接入 Codex。"
-				officialChannel={{
-					status,
-					email: account?.email,
-					detail: loggedIn ? `${planLabel(account.planType)} · ${account.codexHome}` : undefined,
-					busy: busy !== "",
-					onCancel: () => void cancelLogin(),
-					onLogin: () => void startLogin(),
-					onLogout: confirmLogout,
-					onReopen: () => void reopenLogin(),
-					onSwitchAccount: () => void startLogin(true),
-				}}
-			/>
-			<div className="rounded-lg border border-border bg-card p-4">
-				<div className="flex flex-wrap items-center justify-between gap-3">
-					<div className="min-w-0">
-						<p className="text-sm font-medium text-foreground">本机 Codex 配置</p>
-						<p className="mt-1 text-xs leading-5 text-muted-foreground">
-							一键导入本机已有的 Codex
-							配置，在项目独立目录里运行。本机配置改动后需重新接入；也可以直接编辑上方中转。
-						</p>
-					</div>
-					<Button
-						variant="outline"
-						size="sm"
-						disabled={!!busy || isLoading}
-						onClick={() => void connectLocal()}
-					>
-						{busy === "local" ? "正在接入…" : "接入本地 Codex"}
-					</Button>
+		<section className="space-y-3" data-testid="codex-runtime-panel">
+			<div className="flex flex-wrap items-center justify-between gap-3">
+				<div>
+					<h3 className="text-sm font-semibold text-foreground">Codex 本机 Agent</h3>
+					<p className="mt-1 text-xs text-muted-foreground">
+						默认使用本机 Codex 的配置和认证，官方服务或中转均由 Codex 管理。
+					</p>
 				</div>
+				<Button variant="outline" size="sm" disabled={isValidating} onClick={() => void mutate()}>
+					{isValidating ? "检测中…" : "重新检测"}
+				</Button>
 			</div>
-		</div>
+			<div className="space-y-3 rounded-lg border border-border bg-card p-4">
+				<p className="text-sm font-medium">
+					{error
+						? "连接状态未知"
+						: data?.settings.mode === "managed"
+							? "项目独立配置"
+							: "跟随本机配置"}
+				</p>
+				{isLoading ? (
+					<p className="text-xs text-muted-foreground">正在检测本机 Codex…</p>
+				) : (
+					<p
+						role={unavailable ? "alert" : "status"}
+						className={unavailable ? "text-xs text-destructive" : "text-xs text-muted-foreground"}
+					>
+						{error
+							? "无法连接应用后端：" + message(error)
+							: isValidating
+								? "正在重新检测，连接状态未知…"
+								: data?.detail}
+					</p>
+				)}
+				{!error && data ? (
+					<dl className="grid min-w-0 gap-2 text-xs sm:grid-cols-[5rem_1fr]">
+						<dt className="text-muted-foreground">程序</dt>
+						<dd className="break-all font-mono">{data.executable || "未找到"}</dd>
+						<dt className="text-muted-foreground">版本</dt>
+						<dd>{data.version || "未读取"}</dd>
+						<dt className="text-muted-foreground">配置目录</dt>
+						<dd className="break-all font-mono">{data.home || "未读取"}</dd>
+						<dt className="text-muted-foreground">当前模型</dt>
+						<dd>{data.model || "由本机配置决定"}</dd>
+					</dl>
+				) : null}
+				<p className="text-xs text-muted-foreground">
+					检测不调用模型，不产生生成任务。模型调用未验证；实际结果以对话为准。
+				</p>
+			</div>
+			<details className="rounded-lg border border-border bg-card p-4">
+				<summary className="cursor-pointer text-sm font-medium">高级设置</summary>
+				<div className="mt-4 space-y-4">
+					<div className="space-y-2">
+						<Label htmlFor="codex-runtime-mode">配置来源</Label>
+						<select
+							id="codex-runtime-mode"
+							className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+							value={draft.mode}
+							onChange={(e) =>
+								setDraft({ ...draft, mode: e.target.value as CodexRuntimeSettings["mode"] })
+							}
+						>
+							<option value="local">跟随本机配置</option>
+							<option value="managed">项目独立配置</option>
+						</select>
+					</div>
+					<div className="space-y-2">
+						<Label htmlFor="codex-executable">Codex 程序路径（可选）</Label>
+						<Input
+							id="codex-executable"
+							value={draft.executable ?? ""}
+							placeholder="留空：桌面运行时 → PATH 中的 codex"
+							onChange={(e) => setDraft({ ...draft, executable: e.target.value })}
+						/>
+					</div>
+					{draft.mode === "local" ? (
+						<div className="space-y-2">
+							<Label htmlFor="codex-home">Codex 配置目录（可选）</Label>
+							<Input
+								id="codex-home"
+								value={draft.home ?? ""}
+								placeholder="留空：CODEX_HOME 或本机默认目录"
+								onChange={(e) => setDraft({ ...draft, home: e.target.value })}
+							/>
+						</div>
+					) : null}
+					<p className="text-xs leading-5 text-muted-foreground">
+						旧登录信息、中转配置和密钥继续保留；只有保存并启用“项目独立配置”后才用于运行。不会改写本机
+						Codex 配置。
+					</p>
+					<Button disabled={saving || isLoading || !!error} onClick={() => void save()}>
+						{saving ? "保存中…" : "保存运行来源"}
+					</Button>
+					{!error && data?.settings.mode === "managed" ? (
+						<ManagedCodexAccessPanel embedded={embedded} />
+					) : null}
+				</div>
+			</details>
+		</section>
 	);
 };
-
-const planLabel = (value?: string) => {
-	if (!value) return "ChatGPT 订阅";
-	return `ChatGPT ${value.charAt(0).toUpperCase()}${value.slice(1)}`;
-};
-
-const errorMessage = (error: unknown) =>
-	typeof error === "object" &&
-	error !== null &&
-	"message" in error &&
-	typeof error.message === "string"
-		? error.message
-		: "操作失败，请重试。";
+const message = (value: unknown): string =>
+	value && typeof value === "object" && "message" in value ? String(value.message) : String(value);

@@ -2,7 +2,7 @@ import { createDocumentGenerationSelection } from "./extensions/document-generat
 import { documentGenerationScope } from "@/domains/documents/stores/document-generation";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { BookOpen, History, Menu, MessageSquare, MessageSquareOff } from "lucide-react";
+import { BookOpen, FileText, History, Menu, MessageSquare, MessageSquareOff } from "lucide-react";
 import { useLocation } from "react-router-dom";
 import useSWR from "swr";
 import { getMediaAssets, type MediaAsset } from "@/domains/workspace/api/media";
@@ -262,8 +262,16 @@ export const WritingEditor: React.FC<WritingEditorProps> = ({
 	);
 	if (!activeDocument) {
 		return (
-			<main className="grid h-full min-h-0 flex-1 place-items-center overflow-hidden bg-ide-editor">
-				<p className="text-sm text-muted-foreground">创建文档后开始写作。</p>
+			<main className="grid h-full min-h-0 flex-1 place-items-center overflow-hidden bg-ide-editor p-6">
+				<div className="flex w-full max-w-sm flex-col items-center gap-3 rounded-2xl border border-dashed border-border bg-card px-8 py-10 text-center">
+					<span className="grid size-12 place-items-center rounded-full border border-border bg-surface-section text-muted-foreground">
+						<FileText className="size-5" />
+					</span>
+					<p className="text-sm font-semibold text-foreground">创建文档后开始写作</p>
+					<p className="text-xs leading-5 text-muted-foreground">
+						从左侧选择一篇文档，或新建文档后在这里编辑正文。
+					</p>
+				</div>
 			</main>
 		);
 	}
@@ -365,6 +373,7 @@ export const WritingEditor: React.FC<WritingEditorProps> = ({
 							value={activeDocument.title}
 							onChange={(event) => renameDocument(activeDocument.id, event.target.value)}
 							placeholder="未命名"
+							aria-label="文档标题"
 							className="mb-2 w-full border-0 bg-transparent text-2xl font-semibold leading-tight text-foreground outline-none placeholder:text-muted-foreground md:text-3xl"
 						/>
 

@@ -61,9 +61,12 @@
 	height: 35px;
 	font-size: 16px;
 }
+/* 正文编辑区：右侧常驻 356px 的「生成结果」栏，左右各 95px 的固定内边距会把正文压到 ~700px，
+   长句频繁折行。这里放宽最大宽度，并把左右留白改成流式：
+   左侧必须保留 ≥68px 给悬浮的块级工具栏（.tiptap-block-menu 定位在 -3.75rem）。 */
 .project-workspace-shell .project-writing-page {
-	max-width: none;
-	padding: 16px 95px;
+	max-width: 88rem;
+	padding: 16px clamp(28px, 3vw, 48px) 96px clamp(68px, 4vw, 88px);
 }
 .project-category-directory .group\/document,
 .project-workspace-sidebar .group\/file {
@@ -169,7 +172,7 @@
 		width: 64px !important;
 	}
 	.project-workspace-shell .project-writing-page {
-		padding: 16px 16px 16px 48px;
+		padding: 16px 16px 96px 48px;
 	}
 	.project-workspace-shell .native-sidebar-panel {
 		position: absolute;
@@ -194,4 +197,77 @@
 	.project-settings-content section > div {
 		padding: 20px 16px;
 	}
+}
+
+/* Project cards without a cover get a deterministic, quiet gradient instead of a flat empty box. */
+.project-cover-fallback {
+	position: absolute;
+	inset: 0;
+	overflow: hidden;
+	background:
+		radial-gradient(
+			120% 90% at 18% 0%,
+			color-mix(in srgb, var(--project-cover-glow, var(--info-foreground)) 22%, transparent) 0%,
+			transparent 55%
+		),
+		linear-gradient(
+			155deg,
+			var(--surface-section) 0%,
+			var(--surface-inset) 58%,
+			var(--background) 100%
+		);
+}
+
+.project-cover-fallback::after {
+	content: "";
+	position: absolute;
+	inset: 0;
+	background-image:
+		linear-gradient(to right, var(--border) 1px, transparent 1px),
+		linear-gradient(to bottom, var(--border) 1px, transparent 1px);
+	background-size: 28px 28px;
+	opacity: 0.14;
+	mask-image: linear-gradient(to bottom, black, transparent 78%);
+}
+
+.project-cover-fallback[data-tone="info"] {
+	--project-cover-glow: var(--info-foreground);
+}
+
+.project-cover-fallback[data-tone="success"] {
+	--project-cover-glow: var(--success-foreground);
+}
+
+.project-cover-fallback[data-tone="warning"] {
+	--project-cover-glow: var(--warning-foreground);
+}
+
+.project-cover-fallback[data-tone="accent"] {
+	--project-cover-glow: var(--accent-foreground);
+}
+
+.project-cover-fallback__glow {
+	position: absolute;
+	right: -25%;
+	bottom: -30%;
+	width: 80%;
+	aspect-ratio: 1;
+	border-radius: var(--radius-scale-full);
+	background: var(--project-cover-glow, var(--info-foreground));
+	opacity: 0.16;
+	filter: blur(48px);
+}
+
+.project-cover-fallback__mark {
+	position: absolute;
+	top: 43%;
+	left: 50%;
+	color: var(--foreground);
+	font-size: 5.5rem;
+	font-weight: 700;
+	letter-spacing: -0.06em;
+	line-height: 0.9;
+	opacity: 0.07;
+	transform: translate(-50%, -50%);
+	user-select: none;
 }

@@ -10,7 +10,7 @@ import {
 	importLocalCodex,
 } from "@/domains/settings/api/settings";
 import { openExternalUrl } from "@/shared/desktop/actions";
-import { CodexAccessPanel } from "./CodexAccessPanel";
+import { ManagedCodexAccessPanel as CodexAccessPanel } from "./ManagedCodexAccessPanel";
 
 vi.mock("@/domains/settings/api/settings", async (importOriginal) => {
 	const actual = await importOriginal<typeof import("@/domains/settings/api/settings")>();
@@ -138,19 +138,19 @@ describe("CodexAccessPanel", () => {
 		vi.mocked(importLocalCodex).mockRejectedValueOnce({ message: "本地中转没有可读取的 API Key" });
 		renderPanel();
 		await waitFor(() =>
-			expect(screen.getByRole("button", { name: "接入本地 Codex" })).toBeEnabled(),
+			expect(screen.getByRole("button", { name: "复制本机配置到独立目录" })).toBeEnabled(),
 		);
-		fireEvent.click(screen.getByRole("button", { name: "接入本地 Codex" }));
+		fireEvent.click(screen.getByRole("button", { name: "复制本机配置到独立目录" }));
 		await waitFor(() =>
-			expect(toast.error).toHaveBeenCalledWith("接入本地 Codex 失败", {
+			expect(toast.error).toHaveBeenCalledWith("复制本机配置到独立目录 失败", {
 				description: "本地中转没有可读取的 API Key",
 			}),
 		);
 		expect(toast.success).not.toHaveBeenCalled();
 		vi.mocked(importLocalCodex).mockResolvedValueOnce({ enabled: true, profiles: [] });
-		fireEvent.click(screen.getByRole("button", { name: "接入本地 Codex" }));
+		fireEvent.click(screen.getByRole("button", { name: "复制本机配置到独立目录" }));
 		await waitFor(() =>
-			expect(toast.success).toHaveBeenCalledWith("已接入本地 Codex", expect.anything()),
+			expect(toast.success).toHaveBeenCalledWith("已复制本机配置", expect.anything()),
 		);
 		expect(getCodexAccount).toHaveBeenCalledTimes(2);
 	});

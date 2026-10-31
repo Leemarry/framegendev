@@ -16,6 +16,7 @@ const api = vi.hoisted(() => ({
 	template: vi.fn(),
 	test: vi.fn(),
 	export: vi.fn(),
+	sync: vi.fn(),
 }));
 vi.mock("../../api/custom-providers", async (original) => ({
 	...(await original<typeof import("../../api/custom-providers")>()),
@@ -26,6 +27,7 @@ vi.mock("../../api/custom-providers", async (original) => ({
 	getCustomProviderTemplate: api.template,
 	testCustomProvider: api.test,
 	exportCustomProvider: api.export,
+	syncDSHProviders: api.sync,
 }));
 vi.mock("@/hooks/useToast", () => ({ useToast: () => ({ success: vi.fn(), error: vi.fn() }) }));
 vi.mock("@/domains/agent/api/agent", () => ({ isAgentRuntimeConfigKey: () => false }));
@@ -69,6 +71,14 @@ beforeEach(() => {
 	vi.clearAllMocks();
 	api.save.mockResolvedValue(provider);
 	api.list.mockResolvedValue({ providers: [] });
+	api.sync.mockResolvedValue({
+		available: false,
+		added: [],
+		adopted: [],
+		updated: [],
+		removed: [],
+		skipped: [],
+	});
 });
 afterEach(cleanup);
 
@@ -97,6 +107,56 @@ describe("unified providers", () => {
 		expect(screen.getByTestId("custom-provider-imported")).toBeInTheDocument();
 		expect(screen.getByRole("button", { name: "自动获取" })).toBeInTheDocument();
 		expect(screen.getByRole("button", { name: "导入配置" })).toBeInTheDocument();
+	});
+	it("对齐 DSH 供应商：打开页面自动同步一次，列表按结果重拉", async () => {
+		api.sync.mockResolvedValue({
+			available: true,
+			added: ["dsh-kkrich", "dsh-lk888"],
+			adopted: [],
+			updated: [],
+			removed: [],
+			skipped: [],
+		});
+		render(
+			<SWRConfig value={{ provider: () => new Map() }}>
+				<CustomProvidersSection />
+			</SWRConfig>,
+		);
+		await waitFor(() => expect(api.sync).toHaveBeenCalledTimes(1));
+		await waitFor(() => expect(api.list.mock.calls.length).toBeGreaterThan(1));
+	});
+	it("手动同步按钮会重新拉取 DSH 配置", async () => {
+		render(
+			<SWRConfig value={{ provider: () => new Map() }}>
+				<CustomProvidersSection />
+			</SWRConfig>,
+		);
+		await waitFor(() => expect(api.sync).toHaveBeenCalledTimes(1));
+		fireEvent.click(screen.getByRole("button", { name: "从 DSH 同步" }));
+		await waitFor(() => expect(api.sync).toHaveBeenCalledTimes(2));
+	});
+	it("由 DSH 同步生成的供应商标注来源并提示会被覆盖", async () => {
+		api.list.mockResolvedValue({
+			providers: [
+				{
+					...provider,
+					definition: {
+						...provider.definition,
+						id: "dsh-kkrich",
+						name: "kkrich",
+						source: "dsh",
+					},
+				},
+			],
+		});
+		render(
+			<SWRConfig value={{ provider: () => new Map() }}>
+				<CustomProvidersSection />
+			</SWRConfig>,
+		);
+		expect(await screen.findByTestId("custom-provider-dsh-kkrich")).toBeInTheDocument();
+		expect(screen.getByText(/DSH 同步 ·/)).toBeInTheDocument();
+		expect(screen.getByText(/同步会覆盖/)).toBeInTheDocument();
 	});
 	it("never selects discovered models automatically and saves server capabilities intact", async () => {
 		api.discover.mockResolvedValue({

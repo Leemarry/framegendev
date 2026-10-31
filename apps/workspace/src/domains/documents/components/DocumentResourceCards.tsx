@@ -1,4 +1,13 @@
-import { ArrowUpRight, Check, Loader2, Pause, Play } from "lucide-react";
+import {
+	ArrowUpRight,
+	AudioLines,
+	Check,
+	ImageIcon,
+	ImagePlus,
+	Loader2,
+	Pause,
+	Play,
+} from "lucide-react";
 import type React from "react";
 import { PhotoView } from "react-photo-view";
 import "react-photo-view/dist/react-photo-view.css";
@@ -160,22 +169,23 @@ export const DocumentResourceCard: React.FC<{
 	return (
 		<article
 			className={cn(
-				"flex h-full min-w-0 flex-col overflow-hidden rounded-sm border bg-card transition-colors",
-				selected ? "border-primary" : "border-border",
+				"flex h-full min-w-0 flex-col overflow-hidden rounded-md border bg-card shadow-sm transition-colors",
+				selected ? "border-primary" : "border-border hover:border-muted-foreground/50",
 			)}
 		>
-			<div className="relative flex aspect-video items-center justify-center overflow-hidden bg-ide-toolbar">
+			<div className="relative flex aspect-video items-center justify-center overflow-hidden border-b border-border bg-muted/50">
 				{preview ? (
 					<PhotoView src={preview.src}>
 						<img
 							src={preview.src}
 							alt={preview.title || resource.title}
-							className="max-h-full max-w-full cursor-zoom-in"
+							className="h-full w-full cursor-zoom-in object-contain"
 						/>
 					</PhotoView>
 				) : (
-					<div className="grid size-full place-items-center px-3 text-center text-xs text-muted-foreground">
-						暂无已选图片
+					<div className="flex size-full flex-col items-center justify-center gap-2 px-3 text-center text-xs text-muted-foreground">
+						<ImageIcon aria-hidden="true" className="size-6 opacity-50" />
+						<span>暂无已选图片</span>
 					</div>
 				)}
 				<ResourceCardSelectionButton
@@ -206,9 +216,9 @@ export const DocumentResourceCard: React.FC<{
 					</div>
 				) : null}
 			</div>
-			<div className="flex min-h-0 flex-1 flex-col gap-3 p-3">
-				<div className="flex min-w-0 flex-wrap items-center gap-2">
-					<h3 className="min-w-0 max-w-full truncate text-sm font-semibold text-foreground">
+			<div className="flex min-h-0 flex-1 flex-col gap-4 p-3">
+				<div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+					<h3 className="min-w-0 max-w-full break-words text-sm font-semibold text-foreground">
 						{resource.title}
 					</h3>
 					<Badge variant="secondary" className="shrink-0">
@@ -226,7 +236,7 @@ export const DocumentResourceCard: React.FC<{
 						disabled={!resource.canGenerate}
 						onClick={() => onGenerate(resource)}
 					>
-						<ArrowUpRight className="size-4" />
+						<ImagePlus className="size-4" />
 						<span>生成图片</span>
 					</Button>
 					{canSelectAudio ? (
@@ -238,7 +248,7 @@ export const DocumentResourceCard: React.FC<{
 							disabled={!resource.canGenerate}
 							onClick={() => onSelectAudio(resource)}
 						>
-							<ArrowUpRight className="size-4" />
+							<AudioLines className="size-4" />
 							<span>选择音频</span>
 						</Button>
 					) : null}
@@ -265,7 +275,7 @@ export const BatchSelectionToolbar: React.FC<{
 	onGenerate,
 	onSelectAll,
 }) => (
-	<div className="flex shrink-0 flex-col gap-2 border-b border-border bg-card px-4 py-3 md:flex-row md:items-center md:justify-between">
+	<div className="flex shrink-0 flex-col gap-2 border-b border-border bg-card px-4 py-3 sm:px-5 md:flex-row md:items-center md:justify-between">
 		<p className="text-xs text-muted-foreground">
 			已选择 {selectedCount} / {totalCount} 项
 		</p>
@@ -320,7 +330,7 @@ export const ResourceCardSelectionButton: React.FC<{
 		aria-label={disabled ? `${label} 暂不可生成` : selected ? `取消选择 ${label}` : `选择 ${label}`}
 		title={disabled ? "暂不可生成" : selected ? "取消选择" : "选择"}
 		className={cn(
-			"absolute left-2 top-2 z-10 flex size-7 items-center justify-center rounded-sm border shadow-sm ring-1 ring-black/10 transition-colors",
+			"absolute left-2 top-2 z-10 flex size-7 items-center justify-center rounded-sm border shadow-sm transition-colors",
 			selected
 				? "border-primary bg-primary text-primary-foreground"
 				: "border-white/80 bg-background/90 text-transparent hover:bg-background",
@@ -337,7 +347,7 @@ export const ResourceCardSelectionButton: React.FC<{
 	</button>
 );
 
-const ResourceAudioPreviewButton: React.FC<{
+export const ResourceAudioPreviewButton: React.FC<{
 	audio: DocumentResourceSelectedAudio;
 	playing: boolean;
 	onToggle: () => void;

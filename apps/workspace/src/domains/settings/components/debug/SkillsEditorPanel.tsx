@@ -3,15 +3,7 @@ import * as DialogPrimitive from "@radix-ui/react-dialog";
 import type React from "react";
 import { useEffect, useMemo, useState } from "react";
 import useSWR, { useSWRConfig } from "swr";
-import {
-	createSkill,
-	deleteSkill,
-	getSkill,
-	listSkills,
-	resetSkill,
-	skillsKey,
-	updateSkill,
-} from "@/domains/settings/api/skills";
+import { createSkill, listSkills, skillsKey } from "@/domains/settings/api/skills";
 import { confirmDialog } from "@/shared/components/callable/ConfirmDialog";
 import { Alert, AlertDescription } from "@/shared/components/ui/alert";
 import { Button } from "@/shared/components/ui/button";
@@ -25,13 +17,8 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@/shared/components/ui/select";
-import {
-	composeSkillMarkdown,
-	splitSkillMarkdown,
-	updateSkillDescription,
-} from "@/domains/settings/lib/skill-markdown";
 import { sanitizeSkillName } from "@/domains/settings/lib/skill-name";
-import { orderSkillsByPackTag } from "@/domains/settings/lib/skill-order";
+import { buildSkillCatalog } from "@/domains/settings/lib/skill-catalog";
 import {
 	collectSkillGroups,
 	filterSkillsByGroup,
@@ -42,8 +29,16 @@ import { dialogContentMotion } from "@/shared/components/ui/dialog-motion";
 import { Textarea } from "@/shared/components/ui/textarea";
 import { cn } from "@/shared/lib/utils";
 import { isPromptPackContentCacheKey } from "@/domains/settings/lib/prompt-pack-cache";
-import { listPromptPacks, promptPacksKey } from "@/domains/settings/api/packs";
+import {
+	getPromptPackContents,
+	listPromptPacks,
+	promptPacksKey,
+	removePromptPackEntry,
+	resetPromptPackEntry,
+	updatePromptPackEntry,
+} from "@/domains/settings/api/packs";
 import { PromptPackActions } from "./PromptPackActionsSlot";
+import { DefaultSkillSwitch } from "./DefaultSkillSwitch";
 import { PromptPackMembershipBadge } from "./PromptPackMembershipBadge";
 import { SettingsFilterChip } from "./SettingsFilterChip";
 import { SettingsMarkdownEditor, SettingsMarkdownPreview } from "./SettingsMarkdownEditor";
@@ -51,15 +46,37 @@ import { SettingsMarkdownEditor, SettingsMarkdownPreview } from "./SettingsMarkd
 export const SkillsEditorPanel: React.FC<{ showActions?: boolean }> = ({ showActions = true }) => {
 	const toast = useToast();
 	const { mutate: mutateGlobal } = useSWRConfig();
-	const { data: skills = [], isLoading, mutate: mutateSkills } = useSWR(skillsKey, listSkills);
-	const { data: packs = [], isLoading: isPacksLoading } = useSWR(promptPacksKey, listPromptPacks);
+	const {
+		data: skills = [],
+		error: skillsError,
+		isLoading: isSkillsLoading,
+	} = useSWR(skillsKey, listSkills);
+	const {
+		data: packs = [],
+		error: packsError,
+		isLoading: isPacksLoading,
+	} = useSWR(promptPacksKey, listPromptPacks);
+	const catalogKey = packs.length
+		? `/packs/@skill-catalog-${encodeURIComponent(packs.map((pack) => `${pack.id}:${pack.source}`).join("|"))}/contents`
+		: null;
+	const {
+		data: contents = [],
+		error: catalogError,
+		isLoading: isCatalogLoading,
+	} = useSWR(catalogKey, () =>
+		Promise.all(
+			packs
+				.filter((pack) => pack.source !== "imported")
+				.map((pack) => getPromptPackContents(pack.id)),
+		),
+	);
 	const importedPackIDs = useMemo(
 		() => new Set(packs.filter((pack) => pack.source === "imported").map((pack) => pack.id)),
 		[packs],
 	);
 	const orderedSkills = useMemo(
-		() => orderSkillsByPackTag(isPacksLoading ? [] : skills, packs),
-		[isPacksLoading, packs, skills],
+		() => buildSkillCatalog(packs, contents, skills),
+		[packs, contents, skills],
 	);
 	const skillGroups = useMemo(() => collectSkillGroups(orderedSkills), [orderedSkills]);
 	const [activeGroup, setActiveGroup] = useState(skillGroupAll);
@@ -73,62 +90,67 @@ export const SkillsEditorPanel: React.FC<{ showActions?: boolean }> = ({ showAct
 	);
 	const editablePacks = useMemo(() => packs.filter((pack) => pack.source === "local"), [packs]);
 	const [selectedName, setSelectedName] = useState("");
-	const [frontmatterDraft, setFrontmatterDraft] = useState("");
 	const [descriptionDraft, setDescriptionDraft] = useState("");
 	const [bodyDraft, setBodyDraft] = useState("");
 	const selectedMeta = useMemo(
-		() => selectableSkills.find((skill) => skill.name === selectedName) ?? selectableSkills[0],
+		() => selectableSkills.find((skill) => skill.key === selectedName) ?? selectableSkills[0],
 		[selectableSkills, selectedName],
 	);
-	const skillDetailKey = selectedMeta ? `${skillsKey}/${selectedMeta.name}` : null;
-	const {
-		data: selectedSkill,
-		isLoading: isSkillLoading,
-		mutate: mutateSkill,
-	} = useSWR(skillDetailKey, () => getSkill(selectedMeta?.name ?? ""));
+	const selectedSkill = selectedMeta?.entry
+		? { ...selectedMeta, content: selectedMeta.entry.body }
+		: undefined;
+	const isLoading = isSkillsLoading || isCatalogLoading;
+	const loadError = packsError || skillsError || catalogError;
 	const [error, setError] = useState("");
 	const [isSaving, setIsSaving] = useState(false);
 	const [isDeleting, setIsDeleting] = useState(false);
 	const [isResetting, setIsResetting] = useState(false);
 	const [isCreating, setIsCreating] = useState(false);
 	const [editDialogOpen, setEditDialogOpen] = useState(false);
+	const [editingSnapshot, setEditingSnapshot] = useState<
+		ReturnType<typeof buildSkillCatalog>[number] | undefined
+	>(undefined);
 	const [newSkillName, setNewSkillName] = useState("");
 	const [newSkillDescription, setNewSkillDescription] = useState("");
 	const [newSkillPackID, setNewSkillPackID] = useState("");
 	const [createError, setCreateError] = useState("");
-	const draft = useMemo(
-		() =>
-			composeSkillMarkdown({
-				body: bodyDraft,
-				frontmatter: updateSkillDescription(frontmatterDraft, descriptionDraft),
-			}),
-		[bodyDraft, descriptionDraft, frontmatterDraft],
-	);
-
 	useEffect(() => {
 		if (!selectableSkills.length) return;
-		if (!selectedName || !selectableSkills.some((skill) => skill.name === selectedName)) {
-			setSelectedName(selectableSkills[0].name);
+		if (!selectedName || !selectableSkills.some((skill) => skill.key === selectedName)) {
+			setSelectedName(selectableSkills[0].key);
 		}
 	}, [selectableSkills, selectedName]);
 
 	useEffect(() => {
-		const parts = splitSkillMarkdown(selectedSkill?.content ?? "");
-		setFrontmatterDraft(parts.frontmatter);
-		setDescriptionDraft(selectedSkill?.description ?? "");
-		setBodyDraft(parts.body);
+		if (editDialogOpen) return;
+		setDescriptionDraft(selectedMeta?.description ?? "");
+		setBodyDraft(selectedMeta?.entry?.body ?? "");
 		setError("");
-	}, [selectedSkill]);
+	}, [selectedMeta, editDialogOpen]);
 
 	const selectedEntry = selectedSkill ?? selectedMeta;
-	const selectedPack = packs.find((pack) => pack.id === (selectedEntry?.packId || "builtin"));
-	const selectedPackReadonly = selectedPack?.source !== "local";
-	const canDelete = Boolean(selectedEntry) && !selectedPackReadonly;
+	const selectedPack = packs.find((pack) => pack.id === selectedEntry?.packId);
+	const selectedPackReadonly =
+		selectedPack?.source !== "local" || Boolean(selectedMeta?.entry?.linked);
+	const canDelete = Boolean(
+		!selectedPackReadonly &&
+		selectedMeta?.entry?.source === "user" &&
+		!selectedMeta.entry.overriddenFrom,
+	);
 	const canReset = Boolean(
 		!selectedPackReadonly &&
-		selectedSkill &&
-		(selectedEntry?.source !== "user" || selectedEntry?.overridden),
+		selectedMeta?.entry &&
+		(selectedMeta.entry.source !== "user" || selectedMeta.entry.overriddenFrom),
 	);
+	const takeover = orderedSkills.find((skill) => skill.key === selectedMeta?.takeoverKey);
+	const dependents =
+		selectedPack?.source === "default" && selectedMeta
+			? packs.filter(
+					(pack) =>
+						pack.enabled &&
+						pack.runtime?.dependsOn?.includes(`${selectedPack.id}/${selectedMeta.name}`),
+				)
+			: [];
 
 	useEffect(() => {
 		if (!editablePacks.length) {
@@ -139,7 +161,9 @@ export const SkillsEditorPanel: React.FC<{ showActions?: boolean }> = ({ showAct
 			setNewSkillPackID(editablePacks[0].id);
 		}
 	}, [editablePacks, newSkillPackID]);
-	const refreshSkillCaches = () => mutateGlobal(isPromptPackContentCacheKey);
+	const refreshSkillCaches = async () => {
+		await mutateGlobal(isPromptPackContentCacheKey);
+	};
 	const cancelCreateSkill = () => {
 		setIsCreating(false);
 		setNewSkillName("");
@@ -149,19 +173,16 @@ export const SkillsEditorPanel: React.FC<{ showActions?: boolean }> = ({ showAct
 	};
 
 	const openEditDialog = () => {
-		const parts = splitSkillMarkdown(selectedSkill?.content ?? "");
-		setFrontmatterDraft(parts.frontmatter);
-		setDescriptionDraft(selectedSkill?.description ?? "");
-		setBodyDraft(parts.body);
+		setEditingSnapshot(selectedMeta);
+		setDescriptionDraft(selectedMeta?.description ?? "");
+		setBodyDraft(selectedMeta?.entry?.body ?? "");
 		setError("");
 		setEditDialogOpen(true);
 	};
 
 	const closeEditDialog = () => {
-		const parts = splitSkillMarkdown(selectedSkill?.content ?? "");
-		setFrontmatterDraft(parts.frontmatter);
-		setDescriptionDraft(selectedSkill?.description ?? "");
-		setBodyDraft(parts.body);
+		setDescriptionDraft(selectedMeta?.description ?? "");
+		setBodyDraft(selectedMeta?.entry?.body ?? "");
 		setError("");
 		setEditDialogOpen(false);
 	};
@@ -175,13 +196,25 @@ export const SkillsEditorPanel: React.FC<{ showActions?: boolean }> = ({ showAct
 		setIsSaving(true);
 		setError("");
 		try {
-			const saved = await updateSkill(selectedSkill.name, draft);
-			await mutateSkill(saved, false);
+			const entry = editingSnapshot?.entry;
+			if (!entry) throw new Error("当前技能条目不可编辑。");
+			const fresh = await getPromptPackContents(entry.packId);
+			const current = fresh.entries.find((item) => item.id === entry.id);
+			if (
+				!current ||
+				current.body !== entry.body ||
+				current.description !== entry.description ||
+				JSON.stringify(current.metadata) !== JSON.stringify(entry.metadata)
+			) {
+				throw new Error("技能已被其他操作修改，请刷新后重新编辑。");
+			}
+			await updatePromptPackEntry(entry.packId, entry.id, {
+				name: current.title || current.name,
+				description: descriptionDraft.trim(),
+				body: bodyDraft,
+				metadata: current.metadata,
+			});
 			await refreshSkillCaches();
-			const parts = splitSkillMarkdown(saved.content);
-			setFrontmatterDraft(parts.frontmatter);
-			setDescriptionDraft(saved.description);
-			setBodyDraft(parts.body);
 			setEditDialogOpen(false);
 			toast.success("Skill 已保存");
 		} catch (err) {
@@ -206,11 +239,7 @@ export const SkillsEditorPanel: React.FC<{ showActions?: boolean }> = ({ showAct
 			}
 			const created = await createSkill(name, newSkillTemplate(name, description), newSkillPackID);
 			await refreshSkillCaches();
-			setSelectedName(created.name);
-			const parts = splitSkillMarkdown(created.content);
-			setFrontmatterDraft(parts.frontmatter);
-			setDescriptionDraft(created.description);
-			setBodyDraft(parts.body);
+			setSelectedName(`${newSkillPackID}/skill/${created.name}`);
 			setNewSkillName("");
 			setNewSkillDescription("");
 			setNewSkillPackID(editablePacks[0]?.id ?? "");
@@ -231,11 +260,11 @@ export const SkillsEditorPanel: React.FC<{ showActions?: boolean }> = ({ showAct
 		setIsDeleting(true);
 		setError("");
 		try {
-			await deleteSkill(selectedSkill.name);
-			const nextSkills = skills.filter((skill) => skill.name !== selectedSkill.name);
-			await mutateSkills(nextSkills, false);
+			const entry = selectedMeta?.entry;
+			if (!entry) throw new Error("当前技能条目不可删除。");
+			await removePromptPackEntry(entry.packId, entry.id);
 			await refreshSkillCaches();
-			setSelectedName(nextSkills[0]?.name ?? "");
+			setSelectedName("");
 			toast.success("Skill 已删除");
 			return true;
 		} catch (err) {
@@ -267,13 +296,12 @@ export const SkillsEditorPanel: React.FC<{ showActions?: boolean }> = ({ showAct
 		setIsResetting(true);
 		setError("");
 		try {
-			const reset = await resetSkill(selectedSkill.name);
-			await mutateSkill(reset, false);
+			const entry = selectedMeta?.entry;
+			if (!entry) throw new Error("当前技能条目不可恢复。");
+			const reset = await resetPromptPackEntry(entry.packId, entry.id);
 			await refreshSkillCaches();
-			const parts = splitSkillMarkdown(reset.content);
-			setFrontmatterDraft(parts.frontmatter);
-			setDescriptionDraft(reset.description);
-			setBodyDraft(parts.body);
+			setDescriptionDraft(reset.description ?? "");
+			setBodyDraft(reset.body);
 			setEditDialogOpen(false);
 			toast.success("Skill 已恢复默认", { description: reset.title || reset.name });
 			return true;
@@ -316,6 +344,16 @@ export const SkillsEditorPanel: React.FC<{ showActions?: boolean }> = ({ showAct
 							<Plus className="size-4" />
 							<span>新建</span>
 						</Button>
+						{selectedPack?.source === "default" && selectedMeta?.entry ? (
+							<DefaultSkillSwitch
+								pack={selectedPack}
+								entry={selectedMeta.entry}
+								onChanged={async () => {
+									await mutateGlobal(promptPacksKey);
+									await refreshSkillCaches();
+								}}
+							/>
+						) : null}
 						{!selectedPackReadonly ? (
 							<>
 								<Button type="button" onClick={openEditDialog} disabled={!selectedSkill}>
@@ -403,78 +441,83 @@ export const SkillsEditorPanel: React.FC<{ showActions?: boolean }> = ({ showAct
 			) : null}
 
 			<div className="flex h-full min-h-0 flex-col overflow-hidden px-5 py-5">
-				<div className="grid min-h-0 flex-1 grid-rows-[minmax(10rem,16rem)_minmax(0,1fr)] gap-3 md:grid-cols-[15rem_minmax(0,1fr)] md:grid-rows-1">
-					<div className="flex min-h-0 min-w-0 flex-col gap-2">
-						<div aria-label="Skill 分组筛选" className="flex flex-wrap gap-1" role="group">
-							{[skillGroupAll, ...skillGroups].map((group) => (
-								<SettingsFilterChip
-									key={group}
-									active={activeGroup === group}
-									label={group === skillGroupAll ? "全部" : group}
-									onClick={() => setActiveGroup(group)}
-								/>
-							))}
-						</div>
-						<nav
-							aria-label="Skill 列表"
-							className="min-h-0 flex-1 overflow-y-auto rounded-md border border-border"
-						>
-							{isLoading || isPacksLoading ? (
-								<div className="flex items-center gap-2 p-3 text-xs text-muted-foreground">
-									<Loader2 className="size-4 animate-spin" />
-									<span>加载中</span>
-								</div>
-							) : groupedSkills.length === 0 ? (
-								<p className="p-3 text-xs text-muted-foreground">
-									{orderedSkills.length === 0 ? "没有可用技能。" : "该分组下没有技能。"}
-								</p>
-							) : (
-								<>
-									{groupedSkills.map((skill) => {
-										const title = skill.title || skill.name;
-										const imported = Boolean(skill.packId && importedPackIDs.has(skill.packId));
-										const selected = selectedMeta?.name === skill.name;
-										return (
-											<button
-												key={skill.name}
-												type="button"
-												aria-label={`查看 Skill ${title}`}
-												aria-current={selected ? "page" : undefined}
-												disabled={imported}
-												className={cn(
-													"flex w-full items-center gap-3 border-l-2 px-3 py-2 text-left disabled:cursor-not-allowed disabled:opacity-50",
-													selected
-														? "border-primary bg-ide-list-hover"
-														: "border-transparent enabled:hover:bg-ide-list-hover",
-												)}
-												onClick={() => setSelectedName(skill.name)}
-											>
-												<span className="min-w-0 flex-1">
-													<span className="block truncate text-xs font-medium text-foreground">
-														{title}
-													</span>
-													<span className="block truncate font-mono text-[11px] leading-4 text-muted-foreground">
-														{skill.name}
-													</span>
-												</span>
-												<PromptPackMembershipBadge
-													className="max-w-24 shrink-0"
-													packId={skill.packId}
-													packs={packs}
-												/>
-											</button>
-										);
-									})}
-								</>
-							)}
-						</nav>
+				<div className="mb-3 flex shrink-0 flex-wrap items-center gap-2">
+					<div aria-label="Skill 分组筛选" className="flex flex-wrap gap-1" role="group">
+						{[skillGroupAll, ...skillGroups].map((group) => (
+							<SettingsFilterChip
+								key={group}
+								active={activeGroup === group}
+								label={group === skillGroupAll ? "全部" : group}
+								onClick={() => setActiveGroup(group)}
+							/>
+						))}
 					</div>
+				</div>
+
+				<div className="grid min-h-0 flex-1 grid-rows-[minmax(10rem,16rem)_minmax(0,1fr)] gap-3 md:grid-cols-[15rem_minmax(0,1fr)] md:grid-rows-1">
+					<nav
+						aria-label="Skill 列表"
+						className="min-h-0 overflow-y-auto rounded-md border border-border"
+					>
+						{isLoading || isPacksLoading ? (
+							<div className="flex items-center gap-2 p-3 text-xs text-muted-foreground">
+								<Loader2 className="size-4 animate-spin" />
+								<span>加载中</span>
+							</div>
+						) : loadError ? (
+							<p role="alert" className="p-3 text-xs text-destructive">
+								技能目录加载失败：{errorMessage(loadError)}
+							</p>
+						) : groupedSkills.length === 0 ? (
+							<p className="p-3 text-xs text-muted-foreground">
+								{orderedSkills.length === 0 ? "没有可用技能。" : "该分组下没有技能。"}
+							</p>
+						) : (
+							<>
+								{groupedSkills.map((skill) => {
+									const title = skill.title || skill.name;
+									const imported = Boolean(skill.packId && importedPackIDs.has(skill.packId));
+									const selected = selectedMeta?.key === skill.key;
+									return (
+										<button
+											key={skill.key}
+											type="button"
+											aria-label={`查看 Skill ${title}`}
+											aria-current={selected ? "page" : undefined}
+											disabled={imported}
+											className={cn(
+												"flex w-full items-center gap-3 border-l-2 px-3 py-2 text-left disabled:cursor-not-allowed disabled:opacity-50",
+												selected
+													? "border-primary bg-ide-list-hover"
+													: "border-transparent enabled:hover:bg-ide-list-hover",
+											)}
+											onClick={() => setSelectedName(skill.key)}
+										>
+											<span className="min-w-0 flex-1">
+												<span className="block truncate text-xs font-medium text-foreground">
+													{title}
+												</span>
+												<span className="block truncate font-mono text-[11px] leading-4 text-muted-foreground">
+													{skill.name}
+												</span>
+											</span>
+											<PromptPackMembershipBadge
+												className="max-w-24 shrink-0"
+												packId={skill.packId}
+												packs={packs}
+											/>
+										</button>
+									);
+								})}
+							</>
+						)}
+					</nav>
 
 					<section
 						aria-label="Skill 详情"
 						className="flex min-h-0 min-w-0 flex-col overflow-y-auto rounded-md border border-border p-3"
 					>
-						{!selectedSkill && isSkillLoading ? (
+						{!selectedSkill && (isLoading || isPacksLoading) ? (
 							<div className="flex items-center gap-2 py-2 text-sm text-muted-foreground">
 								<Loader2 className="size-4 animate-spin" />
 								<span>加载中</span>
@@ -504,6 +547,43 @@ export const SkillsEditorPanel: React.FC<{ showActions?: boolean }> = ({ showAct
 										</span>
 									</p>
 								</div>
+								{selectedMeta && !selectedMeta.active ? (
+									<p className="text-sm text-muted-foreground">
+										{selectedPack?.enabled ? "默认技能已停用" : "所属技能包已停用"}
+									</p>
+								) : null}
+								{selectedPack?.source === "default" && !selectedPack.skillToggleSupported ? (
+									<p className="text-sm text-muted-foreground">
+										当前后端尚未支持单项开关，需要更新后端才能使用。
+									</p>
+								) : null}
+								{dependents.length > 0 ? (
+									<p className="text-sm text-muted-foreground">
+										{dependents.map((pack) => pack.name).join("、")}{" "}
+										依赖此默认技能；停用后相关功能不可用，重新启用可恢复。
+									</p>
+								) : null}
+								{takeover ? (
+									<p className="text-sm text-muted-foreground">
+										调用时由 {packs.find((pack) => pack.id === takeover.packId)?.name} 的
+										<button
+											type="button"
+											className="text-primary underline"
+											onClick={() => {
+												setActiveGroup(skillGroupAll);
+												setSelectedName(takeover.key);
+											}}
+										>
+											{takeover.title || takeover.name}
+										</button>{" "}
+										接管。
+									</p>
+								) : null}
+								{selectedMeta?.aliases.length ? (
+									<p className="text-sm text-muted-foreground">
+										兼容名称：{selectedMeta.aliases.join("、")}
+									</p>
+								) : null}
 								<div className={settingsFormRowClassName}>
 									<Label className="text-sm font-medium text-foreground">Skill 描述</Label>
 									<p className="py-2 text-sm leading-5 text-muted-foreground">
@@ -523,7 +603,7 @@ export const SkillsEditorPanel: React.FC<{ showActions?: boolean }> = ({ showAct
 											{countLines(bodyDraft)} 行
 										</span>
 									</div>
-									{error ? (
+									{error && !editDialogOpen ? (
 										<Alert variant="destructive" className="rounded-md">
 											<AlertDescription>{error}</AlertDescription>
 										</Alert>

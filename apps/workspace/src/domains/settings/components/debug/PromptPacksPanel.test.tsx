@@ -35,6 +35,12 @@ vi.mock("./PromptLibraryEditorPanel", () => ({
 	),
 }));
 
+vi.mock("./SystemPromptTemplatesPanel", () => ({
+	SystemPromptTemplatesPanel: ({ category }: { category?: "agent" | "assistant" }) => (
+		<div>{category === "agent" ? "Agent instruction editor" : "System prompt editor"}</div>
+	),
+}));
+
 describe("PromptPacksPanel", () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
@@ -57,6 +63,25 @@ describe("PromptPacksPanel", () => {
 		expect(screen.getByRole("tab", { name: "技能" })).toHaveAttribute("data-state", "active");
 		expect(screen.getByText("Skills editor")).toHaveAttribute("data-show-actions", "false");
 		expect(screen.queryByRole("tab", { name: "技能包" })).not.toBeInTheDocument();
+	});
+
+	it("exposes the system prompt tabs after the prompt library", async () => {
+		renderPanel();
+
+		const tabs = screen.getAllByRole("tab").map((tab) => tab.textContent?.trim());
+		expect(tabs).toEqual(["技能", "提示词库", "系统助手提示词", "智能体指令"]);
+
+		fireEvent.mouseDown(screen.getByRole("tab", { name: "系统助手提示词" }));
+		fireEvent.click(screen.getByRole("tab", { name: "系统助手提示词" }));
+		expect(await screen.findByText("System prompt editor")).toBeInTheDocument();
+	});
+
+	it("opens the agent instruction editor from the same tab bar", async () => {
+		renderPanel();
+
+		fireEvent.mouseDown(screen.getByRole("tab", { name: "智能体指令" }));
+		fireEvent.click(screen.getByRole("tab", { name: "智能体指令" }));
+		expect(await screen.findByText("Agent instruction editor")).toBeInTheDocument();
 	});
 
 	it("imports a selected mgpack file", async () => {

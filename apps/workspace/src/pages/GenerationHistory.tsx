@@ -1,5 +1,6 @@
 import type React from "react";
 import { useEffect } from "react";
+import { Clock3 } from "lucide-react";
 import { Navigate, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import useSWR from "swr";
 import {
@@ -11,6 +12,7 @@ import {
 import { GenerationWorkspace } from "@/domains/generation/components/GenerationWorkspace";
 import type { StudioTab } from "@/domains/workspace/components/ProjectNavigatorTypes";
 import { getRouteProjectId, historyPath } from "@/domains/workspace/lib/workbench-route";
+import { Button } from "@/shared/components/ui/button";
 import { useWorkModeStore } from "@/lib/stores/work-mode";
 
 const kindLabels: Record<StudioTab, string> = {
@@ -161,12 +163,19 @@ const HistoryPagePlaceholder: React.FC = () => (
 
 const HistoryEmptyState: React.FC<{ kind?: StudioTab }> = ({ kind }) => {
 	const label = kind ? kindLabels[kind] : "";
+	const navigate = useNavigate();
 
 	return (
-		<div className="flex h-full min-h-0 flex-col overflow-hidden bg-ide-editor text-ide-editor-foreground">
-			<div className="flex min-h-0 flex-1 items-center justify-center px-6 text-center">
-				<div className="max-w-sm" data-testid="generation-history-empty">
-					<h1 className="text-sm font-medium text-foreground">
+		<div className="flex h-full min-h-0 flex-col overflow-hidden bg-background text-foreground">
+			<div className="flex min-h-0 flex-1 items-center justify-center px-6 py-10">
+				<div
+					className="w-full max-w-md rounded-2xl border border-border bg-card px-8 py-10 text-center shadow-sm"
+					data-testid="generation-history-empty"
+				>
+					<span className="mx-auto grid size-12 place-items-center rounded-full border border-border bg-surface-section text-muted-foreground">
+						<Clock3 className="size-5" />
+					</span>
+					<h1 className="mt-4 text-base font-semibold text-foreground">
 						{kind ? `暂无${label}生成记录` : "暂无生成记录"}
 					</h1>
 					<p className="mt-2 text-xs leading-5 text-muted-foreground">
@@ -174,6 +183,14 @@ const HistoryEmptyState: React.FC<{ kind?: StudioTab }> = ({ kind }) => {
 							? `完成一次${label}生成后，记录会显示在这里。`
 							: "完成一次生成后，记录会按类型显示在左侧。"}
 					</p>
+					<Button
+						type="button"
+						className="mt-5"
+						variant="secondary"
+						onClick={() => navigate("/toolbox")}
+					>
+						打开工具箱
+					</Button>
 				</div>
 			</div>
 		</div>

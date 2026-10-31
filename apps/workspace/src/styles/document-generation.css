@@ -274,126 +274,39 @@
 }
 .document-result-actions {
 	display: flex;
+	flex-wrap: wrap;
 	gap: 6px;
 }
+/* 三个操作按钮统一为「选择音频」那种中性描边样式：默认、强调、禁用三态一致。 */
 .document-result-actions > button {
-	flex: 1;
+	flex: 1 1 90px;
 	height: 30px;
 	padding: 0 6px;
 	gap: 5px;
 	border-radius: var(--radius-scale-sm);
 	font-size: 11px;
 	font-weight: 500;
+	color: var(--foreground);
+	background: var(--ide-editor);
+	border-color: var(--input);
 	box-shadow: none;
 }
 .document-result-actions > button svg {
 	width: 13px;
 	height: 13px;
 }
-.document-result-actions > .document-result-regenerate {
-	color: var(--primary);
-	border-color: color-mix(in srgb, var(--primary) 20%, var(--border));
-	background: color-mix(in srgb, var(--primary) 8%, var(--card));
-}
-.document-result-actions > .document-result-select {
-	color: var(--muted-foreground);
-	background: var(--muted);
-}
-.document-result-actions > .document-result-regenerate[aria-expanded="true"] {
-	color: var(--primary-foreground);
-	border-color: var(--primary);
-	background: var(--primary);
-}
-.document-regenerate-panel {
-	margin: 10px -2px -2px;
-	padding: 12px;
-	border: 1px solid var(--border);
-	border-radius: 9px;
-	background: var(--muted);
-	animation: document-generation-reveal 0.18s ease-out;
-}
-.document-regenerate-heading {
-	display: flex;
-	align-items: flex-start;
-	justify-content: space-between;
-}
-.document-regenerate-heading h4 {
-	font-size: 13px;
-}
-.document-regenerate-heading p {
-	margin-top: 3px;
-	font-size: 11px;
-}
-.document-regenerate-close {
-	display: grid;
-	place-items: center;
-	width: 23px;
-	height: 23px;
-	border-radius: 6px;
-	color: var(--muted-foreground);
-}
-.document-regenerate-close:hover {
-	background: var(--background);
+.document-result-actions > button:hover:not(:disabled) {
 	color: var(--foreground);
+	background: var(--ide-list-hover);
+	border-color: var(--input);
 }
-.document-regenerate-source {
-	display: flex;
-	align-items: center;
-	gap: 5px;
-	margin-top: 10px;
-	padding: 7px 8px;
-	border-radius: 6px;
-	font-size: 10px;
+.document-result-actions > button:active:not(:disabled) {
+	background: color-mix(in srgb, var(--ide-list-hover) 82%, var(--foreground) 8%);
+}
+.document-result-actions > button:disabled {
 	color: var(--muted-foreground);
-	background: var(--background);
-}
-.document-regenerate-source strong {
-	max-width: 150px;
-	font-size: 11px;
-}
-.document-regenerate-label {
-	display: block;
-	margin-top: 10px;
-	font-size: 11px;
-	font-weight: 500;
-	color: var(--muted-foreground);
-}
-.document-regenerate-prompt {
-	display: block;
-	width: 100%;
-	min-height: 68px;
-	margin-top: 6px;
-	padding: 8px 9px;
-	resize: vertical;
-	border: 1px solid var(--input);
-	border-radius: var(--radius-scale-sm);
-	background: var(--background);
-	color: var(--foreground);
-	font-size: 12px;
-	line-height: 1.55;
-	outline: none;
-}
-.document-regenerate-prompt:focus {
-	border-color: var(--ring);
-}
-.document-regenerate-options {
-	display: flex;
-	align-items: center;
-	gap: 3px;
-	margin-top: 8px;
-	font-size: 10px;
-	color: var(--muted-foreground);
-}
-.document-regenerate-options svg {
-	color: var(--success-foreground);
-}
-.document-regenerate-panel > .document-regenerate-confirm {
-	width: 100%;
-	height: 32px;
-	margin-top: 10px;
-	gap: 6px;
-	border-radius: var(--radius-scale-sm);
-	font-size: 12px;
+	background: var(--ide-editor);
+	border-color: var(--input);
 }
 .document-resource-empty {
 	min-height: 300px;
@@ -417,21 +330,6 @@
 }
 .document-empty-illustration {
 	color: var(--muted-foreground);
-}
-@keyframes document-generation-reveal {
-	from {
-		opacity: 0;
-		transform: translateY(-4px);
-	}
-	to {
-		opacity: 1;
-		transform: translateY(0);
-	}
-}
-@media (prefers-reduced-motion: reduce) {
-	.document-regenerate-panel {
-		animation: none;
-	}
 }
 /* 评论栏与生成结果栏同宽；窄屏仍是覆盖层，宽度不超过 90vw。 */
 .document-comments-rail {

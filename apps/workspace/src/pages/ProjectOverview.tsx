@@ -5,7 +5,6 @@ import {
 	GitBranch,
 	List,
 	Loader2,
-	Palette,
 	ReceiptText,
 	Rows3,
 	X,
@@ -53,11 +52,16 @@ import { generationPreferenceCategory } from "@/domains/generation/lib/generatio
 import { imageSpecPromptIdForResources } from "@/domains/documents/lib/image-spec-prompts";
 import {
 	documentResourceToSectionContext,
-	isFailedGenerationBatchStatus,
 	sectionBatchGenerationItems,
 	storyboardReelToSectionContext,
 	type SectionBatchGenerationDialogState,
 } from "@/domains/generation/lib/section-batch-requests";
+import {
+	applyBatchGenerationReceipt,
+	markBatchGenerationSubmitFailed,
+	markBatchGenerationSubmitting,
+	pruneSettledOptimisticStatuses,
+} from "@/domains/generation/lib/batch-generation-status";
 import {
 	generationStatusForSection,
 	generationTaskTime,
@@ -66,7 +70,6 @@ import {
 	mergeResourceGenerationStatusMaps,
 	type ResourceGenerationStatus,
 	resourceGenerationStatusKind,
-	resourceGenerationStatusTime,
 	visibleResourceGenerationStatus,
 } from "@/domains/generation/lib/resource-generation-status";
 import {
@@ -93,6 +96,7 @@ import { Badge } from "@/shared/components/ui/badge";
 import { Button } from "@/shared/components/ui/button";
 import { DialogClose } from "@/shared/components/ui/dialog-dismiss";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/shared/components/ui/tabs";
+import { PageIntro } from "@/shared/components/ui/page-intro";
 import { useToast } from "@/hooks/useToast";
 import { apiResourceURL } from "@/shared/lib/api-base";
 import { cn } from "@/shared/lib/utils";
@@ -118,9 +122,6 @@ export const ProjectOverview: React.FC = () => {
 	const [mediaGenerationRequest, setMediaGenerationRequest] =
 		useState<MediaGenerationDialogRequest | null>(null);
 	const optimisticGenerationStatuses = useMediaGenerationStore((state) => state.optimisticStatuses);
-	const markGenerating = useMediaGenerationStore((state) => state.markGenerating);
-	const markFailed = useMediaGenerationStore((state) => state.markFailed);
-	const clearStatus = useMediaGenerationStore((state) => state.clearStatus);
 	const clearStatuses = useMediaGenerationStore((state) => state.clearStatuses);
 	const [storyboardVideoDocumentId, setStoryboardVideoDocumentId] = useState<string | null>(null);
 	const refreshedSelectedAssetTaskKeysRef = useRef<Set<string>>(new Set());
@@ -262,20 +263,8 @@ export const ProjectOverview: React.FC = () => {
 			...documentResourceTaskStatuses.entries(),
 			...storyboardReelTaskStatuses.entries(),
 		]);
-		if (realStatuses.size === 0) return;
-
-		for (const [resourceId, status] of Object.entries(
-			useMediaGenerationStore.getState().optimisticStatuses,
-		)) {
-			const realStatus = realStatuses.get(resourceId);
-			if (
-				realStatus &&
-				resourceGenerationStatusTime(realStatus) >= resourceGenerationStatusTime(status)
-			) {
-				clearStatus(resourceId);
-			}
-		}
-	}, [clearStatus, documentResourceTaskStatuses, storyboardReelTaskStatuses]);
+		pruneSettledOptimisticStatuses(realStatuses);
+	}, [documentResourceTaskStatuses, storyboardReelTaskStatuses]);
 
 	useEffect(() => {
 		if (!projectId) return;
@@ -388,15 +377,12 @@ export const ProjectOverview: React.FC = () => {
 			if (items.length === 0) return;
 
 			setBatchGenerationDialog(null);
-			for (const item of items) {
-				if (!item.id) continue;
-				markGenerating(item.id, {
-					message: "正在提交服务端批量生成。",
-					taskId: `local:${item.id}`,
-				});
-			}
+			markBatchGenerationSubmitting(
+				items.map((item) => item.id),
+				"正在提交服务端批量生成。",
+			);
 			const submissionToastKey = toast.info("正在提交批量生成", {
-				description: `本次共 ${items.length} 项，将由服务端统一创建任务。`,
+				description: `本次共 ${items.length} 项，服务端受理后逐项生成。`,
 			});
 
 			try {
@@ -409,38 +395,24 @@ export const ProjectOverview: React.FC = () => {
 					sessionId: conversation?.conversationId,
 					items,
 				});
-				for (const result of response.items) {
-					const resourceId = result.id.trim();
-					if (!resourceId) continue;
-					if (result.taskId && !isFailedGenerationBatchStatus(result.status)) {
-						markGenerating(resourceId, {
-							message: result.message || "批量生成任务已提交。",
-							taskId: result.taskId,
-						});
-					} else {
-						markFailed(resourceId, {
-							message: result.error || "批量生成子任务提交失败。",
-							taskId: `batch:${response.id}:${result.index}`,
-						});
-					}
-				}
+				applyBatchGenerationReceipt(response);
 				if (kind === "image") void mutateImageTasks();
 				if (kind === "video") void mutateVideoTasks();
 				if (response.failed > 0) {
-					toast.update(submissionToastKey, "部分批量任务提交失败", "error", {
-						description: `成功 ${response.accepted} 项，失败 ${response.failed} 项。`,
+					toast.update(submissionToastKey, "部分批量任务未受理", "error", {
+						description: `已受理 ${response.accepted} 项，未受理 ${response.failed} 项。`,
 					});
 				} else {
-					toast.update(submissionToastKey, "批量任务已提交", "success", {
-						description: `服务端批次 ${response.id} 已创建 ${response.accepted} 个任务。`,
+					toast.update(submissionToastKey, "批量任务已受理", "success", {
+						description: `服务端批次 ${response.id} 已排队 ${response.accepted} 项，正在逐项优化并提交。`,
 					});
 				}
 			} catch (error) {
 				const message = error instanceof Error ? error.message : "批量生成提交失败。";
-				for (const item of items) {
-					if (!item.id) continue;
-					markFailed(item.id, { message, taskId: `local:${item.id}` });
-				}
+				markBatchGenerationSubmitFailed(
+					items.map((item) => item.id),
+					message,
+				);
 				toast.update(submissionToastKey, "批量生成提交失败", "error", {
 					description: message,
 				});
@@ -449,8 +421,6 @@ export const ProjectOverview: React.FC = () => {
 		[
 			batchGenerationDialog,
 			config?.name,
-			markFailed,
-			markGenerating,
 			mentionAssets,
 			mentionDocuments,
 			mutateImageTasks,
@@ -473,21 +443,18 @@ export const ProjectOverview: React.FC = () => {
 			<div className="flex h-full min-h-0 w-full overflow-hidden bg-background text-foreground">
 				<div className="min-h-0 flex-1 overflow-y-auto bg-ide-editor">
 					<main className="mx-auto flex min-h-full w-full max-w-5xl flex-col gap-4 px-4 py-4">
-						<header className="flex flex-col gap-3 border-b border-border pb-3 md:flex-row md:items-center">
-							<div className="flex min-w-0 items-center gap-2">
-								<Palette className="size-5 shrink-0 text-muted-foreground" />
-								<div className="min-w-0">
-									<p className="truncate text-sm font-medium text-foreground">
-										{config?.name || projectId}
-									</p>
-									{createdAtLabel ? (
-										<p className="truncate text-xs text-muted-foreground">
-											创建于 {createdAtLabel}
-										</p>
-									) : null}
-								</div>
-							</div>
-						</header>
+						<PageIntro
+							className="border-b border-border pb-4"
+							description={[
+								createdAtLabel ? `创建于 ${createdAtLabel}` : null,
+								`${mentionDocuments.length} 篇文档`,
+								`${mentionAssets.length} 项素材`,
+							]
+								.filter(Boolean)
+								.join(" · ")}
+							eyebrow="项目总览"
+							title={config?.name || projectId}
+						/>
 
 						{isLoading ? (
 							<div className="grid min-h-56 place-items-center border border-border bg-card">
@@ -618,7 +585,7 @@ const DocumentResourcesSummary: React.FC<{
 	}, [assets, resources]);
 
 	return (
-		<section className="bg-card">
+		<section className="rounded-xl border border-border bg-card p-4">
 			<div className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
 				<div className="flex min-w-0 items-center gap-2">
 					<FileText className="size-4 shrink-0 text-muted-foreground" />
@@ -674,7 +641,7 @@ const StoryboardVideoResourcesSummary: React.FC<{
 	onOpen: (documentId: string) => void;
 }> = ({ error, groups, isLoading, onOpen }) => {
 	return (
-		<section className="bg-card">
+		<section className="rounded-xl border border-border bg-card p-4">
 			<div className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
 				<div className="flex min-w-0 items-center gap-2">
 					<Film className="size-4 shrink-0 text-muted-foreground" />
@@ -1091,7 +1058,7 @@ const ProjectUsageSummary: React.FC<{
 	const currencies = data?.currencies ?? [];
 
 	return (
-		<section className="bg-card">
+		<section className="rounded-xl border border-border bg-card p-4">
 			<div className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
 				<div className="flex min-w-0 items-center gap-2">
 					<ReceiptText className="size-4 shrink-0 text-muted-foreground" />

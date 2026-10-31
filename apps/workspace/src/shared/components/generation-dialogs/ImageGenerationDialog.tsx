@@ -12,6 +12,15 @@ import type { MarkdownSectionContext } from "@/domains/documents/components/Mark
 import { sectionGenerationIdentityKey } from "@/domains/documents/lib/section-generation";
 import { GlobalToolboxButton } from "@/domains/workspace/components/GlobalToolboxDrawer";
 import { Button } from "@/shared/components/ui/button";
+import useSWR from "swr";
+import {
+	getWorkspaceDocumentResources,
+	workspaceDocumentResourcesKey,
+} from "@/domains/workspace/api/workspace";
+import { documentResourceToSectionContext } from "@/domains/generation/lib/section-batch-requests";
+import { useSelectedGenerationAssets } from "@/domains/generation/hooks/useSelectedGenerationAssets";
+import { generationAssetSource } from "@/domains/generation/hooks/useGenerationWorkspace.helpers";
+import { GenerationTargetRail } from "./GenerationTargetRail";
 
 interface ImageGenerationDialogProps {
 	onAssetSelectionPersisted?: () => void;
@@ -79,8 +88,46 @@ interface ImageGenerationDialogPanelController {
 }
 
 export const ImageGenerationDialog: React.FC<ImageGenerationDialogProps> = (props) => {
-	const controller = useImageGenerationDialogController(props);
-	return <ImageGenerationDialogView controller={controller} />;
+	const [activeSection, setActiveSection] = useState(props.section);
+	const [drafts, setDrafts] = useState<Record<string, string>>({});
+	const { data, error, mutate } = useSWR(
+		props.open && props.projectId ? workspaceDocumentResourcesKey(props.projectId) : null,
+		() => getWorkspaceDocumentResources(props.projectId!),
+	);
+	const { assets: projectAssets } = useSelectedGenerationAssets(props.projectId, {
+		enabled: props.open && !props.selectedGenerationAssets,
+	});
+	useEffect(() => {
+		setActiveSection(props.section);
+		setDrafts({});
+	}, [props.open, props.section?.documentId, props.section?.blockId]);
+	const current = activeSection ?? props.section;
+	const targets = current
+		? (data?.resources ?? [])
+				.filter((item) => item.documentId === current.documentId)
+				.map(documentResourceToSectionContext)
+		: [];
+	const controller = useImageGenerationDialogController({
+		...props,
+		section: current,
+	});
+	return (
+		<ImageGenerationDialogView
+			controller={controller}
+			targets={targets}
+			activeSection={current}
+			selectedImages={props.selectedGenerationAssets ?? projectAssets}
+			resourceError={Boolean(error)}
+			onRetryResources={() => void mutate()}
+			onSelectSection={setActiveSection}
+			drafts={drafts}
+			onDraftChange={(id, prompt) =>
+				setDrafts((previous) =>
+					previous[id] === prompt ? previous : { ...previous, [id]: prompt },
+				)
+			}
+		/>
+	);
 };
 
 const useImageGenerationDialogController = ({
@@ -200,23 +247,107 @@ const useImageGenerationDialogController = ({
 	};
 };
 
-const ImageGenerationDialogView: React.FC<{ controller: ImageGenerationDialogController }> = ({
+const ImageGenerationDialogView: React.FC<{
+	controller: ImageGenerationDialogController;
+	targets: MarkdownSectionContext[];
+	activeSection: MarkdownSectionContext | null;
+	onSelectSection: (section: MarkdownSectionContext) => void;
+	drafts: Record<string, string>;
+	onDraftChange: (id: string, prompt: string) => void;
+	resourceError: boolean;
+	onRetryResources: () => void;
+	selectedImages: SelectedGenerationAsset[];
+}> = ({
 	controller,
+	targets,
+	activeSection,
+	onSelectSection,
+	drafts,
+	onDraftChange,
+	resourceError,
+	onRetryResources,
+	selectedImages,
 }) => (
 	<>
-		{controller.dialogs.map((dialog) => (
-			<ImageGenerationDialogPanel key={dialog.dialogId} controller={dialog} />
+		{controller.dialogs.map((dialog, index) => (
+			<ImageGenerationDialogPanel
+				key={index === 0 ? "root" : dialog.dialogId}
+				controller={dialog}
+				targets={index === 0 ? targets : []}
+				activeSection={activeSection}
+				selectedImages={selectedImages}
+				resourceError={index === 0 && resourceError}
+				onRetryResources={onRetryResources}
+				onSelectSection={onSelectSection}
+				draft={drafts[sectionGenerationIdentityKey(dialog.section)]}
+				onDraftChange={(prompt) =>
+					onDraftChange(sectionGenerationIdentityKey(dialog.section), prompt)
+				}
+			/>
 		))}
 	</>
 );
 
 const ImageGenerationDialogPanel: React.FC<{
 	controller: ImageGenerationDialogPanelController;
-}> = ({ controller }) => (
+	targets: MarkdownSectionContext[];
+	activeSection: MarkdownSectionContext | null;
+	onSelectSection: (section: MarkdownSectionContext) => void;
+	draft?: string;
+	onDraftChange: (prompt: string) => void;
+	resourceError: boolean;
+	onRetryResources: () => void;
+	selectedImages: SelectedGenerationAsset[];
+}> = ({
+	controller,
+	targets,
+	activeSection,
+	onSelectSection,
+	draft,
+	onDraftChange,
+	resourceError,
+	onRetryResources,
+	selectedImages,
+}) => (
 	<GenerationModalShell
 		open={controller.open}
 		title={controller.title}
 		titleId={controller.titleId}
+		rightPane={
+			targets.length > 0 || resourceError ? (
+				<div>
+					{resourceError && (
+						<div role="alert" className="p-2 text-xs text-destructive">
+							读取素材列表失败{" "}
+							<Button type="button" variant="ghost" size="sm" onClick={onRetryResources}>
+								重试
+							</Button>
+						</div>
+					)}
+					<GenerationTargetRail
+						kind="image"
+						activeId={activeSection ? sectionGenerationIdentityKey(activeSection) : undefined}
+						targets={targets.map((target) => {
+							const image = selectedImages.find(
+								(asset) =>
+									asset.kind === "image" &&
+									asset.resourceId === target.blockId &&
+									(!asset.sourceDocumentId || asset.sourceDocumentId === target.documentId),
+							);
+							return {
+								id: sectionGenerationIdentityKey(target),
+								title: target.headingText,
+								thumbnailUrl: image ? generationAssetSource(image) : undefined,
+							};
+						})}
+						onSelect={(id) => {
+							const target = targets.find((item) => sectionGenerationIdentityKey(item) === id);
+							if (target) onSelectSection(target);
+						}}
+					/>
+				</div>
+			) : undefined
+		}
 		titleAside={
 			<div className="flex items-center gap-2">
 				<Button
@@ -240,6 +371,8 @@ const ImageGenerationDialogPanel: React.FC<{
 			projectId={controller.projectId}
 			resolveLatestSection={controller.resolveLatestSection}
 			section={controller.section}
+			promptDraft={draft}
+			onPromptDraftChange={onDraftChange}
 			selectedAssetKeys={controller.selectedAssetKeys}
 			selectedGenerationAssets={controller.selectedGenerationAssets}
 			viewMode="history"

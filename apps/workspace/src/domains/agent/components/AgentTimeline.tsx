@@ -645,7 +645,10 @@ const TimelineAction: React.FC<{
 	const isError = message.status === "error";
 
 	return (
-		<article className={cn("agent-action-card text-xs", kind === "plan" && "agent-plan-card")}>
+		<article
+			className={cn("agent-action-card text-xs", kind === "plan" && "agent-plan-card")}
+			data-status={message.status}
+		>
 			<div className="flex items-start gap-2 px-2.5 py-2">
 				<span
 					className={cn(

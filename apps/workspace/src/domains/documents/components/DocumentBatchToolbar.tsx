@@ -11,6 +11,12 @@ export const DocumentBatchToolbar = ({
 }) => {
 	const { state, eligible } = controller;
 	const checked = state.checked.filter((id) => eligible.includes(id));
+	// 生成中的段落会离开 eligible，但仍属于本次选择：计数继续显示，
+	// 避免点完「批量生成」后角标突然掉成 0。
+	const pendingChecked = state.checked.filter(
+		(id) => !eligible.includes(id) && controller.statusFor(id)?.kind === "pending",
+	);
+	const selectedCount = checked.length + pendingChecked.length;
 	const locked = state.submitting || state.uncertain;
 	const allChecked = eligible.length > 0 && eligible.every((id) => state.checked.includes(id));
 	return (
@@ -41,7 +47,7 @@ export const DocumentBatchToolbar = ({
 			>
 				<Sparkles className="size-4" />
 				{state.submitting ? "正在提交…" : "批量生成"}
-				{checked.length > 0 && <span className="document-batch-count">{checked.length}</span>}
+				{selectedCount > 0 && <span className="document-batch-count">{selectedCount}</span>}
 			</Button>
 		</div>
 	);

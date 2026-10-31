@@ -10,7 +10,7 @@ afterEach(() =>
 	useDocumentGenerationStore.setState({ activeScope: null, eligible: [], scopes: {} }),
 );
 
-it("toggles both widget and external selection without changing Markdown, undo history or autosave", () => {
+it("keeps heading anchors without inserting selection widgets or changing document content", () => {
 	const onUpdate = vi.fn();
 	const editor = new Editor({
 		extensions: [
@@ -27,15 +27,11 @@ it("toggles both widget and external selection without changing Markdown, undo h
 	const original = editor.getMarkdown();
 	const json = editor.getJSON();
 	useDocumentGenerationStore.getState().activate("scope", ["section_a"]);
-	const inputs = editor.view.dom.querySelectorAll<HTMLInputElement>('input[type="checkbox"]');
-	expect(inputs).toHaveLength(2);
-	expect(inputs[1].disabled).toBe(true);
-	expect(inputs[0].disabled).toBe(false);
-	inputs[0].click();
+	expect(editor.view.dom.querySelectorAll('input[type="checkbox"]')).toHaveLength(0);
+	expect(editor.view.dom.querySelector('[data-generation-heading="section_a"]')).not.toBeNull();
+	useDocumentGenerationStore.getState().toggle("scope", "section_a");
 	expect(useDocumentGenerationStore.getState().scopes.scope.checked).toEqual(["section_a"]);
-	expect(editor.view.dom.querySelector<HTMLInputElement>("input")?.checked).toBe(true);
 	useDocumentGenerationStore.getState().patch("scope", { checked: [] });
-	expect(editor.view.dom.querySelector<HTMLInputElement>("input")?.checked).toBe(false);
 	expect(editor.getMarkdown()).toBe(original);
 	expect(editor.getJSON()).toEqual(json);
 	expect(editor.can().undo()).toBe(false);

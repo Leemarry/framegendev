@@ -5,6 +5,7 @@ import type { PropsWithChildren } from "react";
 import { useDocumentsStore, type MarkdownDocument } from "@/domains/documents/stores";
 import { useDocumentGenerationStore } from "@/domains/documents/stores/document-generation";
 import { useBatchGenerationSettingsPreferenceStore } from "@/domains/generation/stores/batch-generation-settings";
+import { useMediaGenerationStore } from "@/domains/generation/stores/media-generation";
 import type { GenerationBatchResponse } from "@/domains/generation/api/generation";
 import type { WorkspaceDocumentResource } from "@/domains/workspace/api/workspace";
 import { useDocumentGeneration } from "./useDocumentGeneration";
@@ -117,6 +118,7 @@ beforeEach(() => {
 	vi.clearAllMocks();
 	useDocumentsStore.setState({ projectId: "p", documents: [document], assets: [] });
 	useDocumentGenerationStore.setState({ activeScope: null, eligible: [], scopes: {} });
+	useMediaGenerationStore.setState({ optimisticStatuses: {} });
 	useBatchGenerationSettingsPreferenceStore.setState({
 		settingsByCategory: { prop: { image: { routeId: "r" } } },
 		settingsByKind: {},
@@ -143,6 +145,11 @@ it("submits remembered settings directly, snapshots the section and refuses over
 	});
 	await waitFor(() => expect(mocks.submit).toHaveBeenCalledTimes(1));
 	expect(result.current.settingsOpen).toBe(false);
+	// 提交还没回执时，资源卡先显示「生成中」占位。
+	expect(useMediaGenerationStore.getState().optimisticStatuses[resource.id]).toMatchObject({
+		kind: "pending",
+		message: "正在排队生成任务",
+	});
 	const request = mocks.submit.mock.calls[0][0];
 	expect(request.items[0].request).toMatchObject({
 		projectId: "p",
@@ -199,8 +206,18 @@ it("retains the original all-rejected receipt and blocks automatic retries after
 	await waitFor(() => expect(result.current.eligible).toHaveLength(1));
 	act(() => result.current.start(["section_a"]));
 	await waitFor(() => expect(result.current.state.receipts).toEqual([rejected]));
+	// 服务端明确拒绝的子项不能停留在「生成中」。
+	expect(useMediaGenerationStore.getState().optimisticStatuses[resource.id]).toMatchObject({
+		kind: "failed",
+		message: "没有额度",
+	});
 	act(() => result.current.start(["section_a"]));
 	await waitFor(() => expect(result.current.state.uncertain).toBe(true));
+	// 已发出但没有回执：保持占位并提示核对，而不是误报失败。
+	expect(useMediaGenerationStore.getState().optimisticStatuses[resource.id]).toMatchObject({
+		kind: "pending",
+		message: "提交结果未知，请核对创作台任务",
+	});
 	act(() => result.current.start(["section_a"]));
 	expect(mocks.submit).toHaveBeenCalledTimes(2);
 	expect(result.current.state.receipts).toEqual([rejected]);

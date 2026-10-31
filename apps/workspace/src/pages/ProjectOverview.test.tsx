@@ -998,13 +998,13 @@ describe("ProjectOverview", () => {
 
 		await waitFor(() => expect(httpClient.post).toHaveBeenCalledTimes(1));
 		expect(toastMocks.info).toHaveBeenCalledWith("正在提交批量生成", {
-			description: "本次共 2 项，将由服务端统一创建任务。",
+			description: "本次共 2 项，服务端受理后逐项生成。",
 		});
 		expect(toastMocks.update).toHaveBeenCalledWith(
 			"batch-submission-toast",
-			"批量任务已提交",
+			"批量任务已受理",
 			"success",
-			{ description: "服务端批次 generation-batch-server 已创建 2 个任务。" },
+			{ description: "服务端批次 generation-batch-server 已排队 2 项，正在逐项优化并提交。" },
 		);
 		expect(toastMocks.success).not.toHaveBeenCalled();
 		const [url, payload] = vi.mocked(httpClient.post).mock.calls[0];
@@ -1027,7 +1027,18 @@ describe("ProjectOverview", () => {
 							projectId: "project-a",
 							sectionId: "section_lintong",
 						},
+						documentId: "characters",
+						familyId: "image-family",
 						kind: "image",
+						model: "image-model",
+						modelId: "",
+						// 批量项自带章节通知目标，生成完成后能定位回对应章节。
+						notificationTarget: expect.objectContaining({
+							documentId: "characters",
+							documentTitle: "角色设定",
+							kind: "document-section",
+							projectId: "project-a",
+						}),
 						params: { n: 2, ratio: "16:9" },
 						prompt: "## 林书彤\n\n冷静的调查记者。",
 						promptSupplements: [
@@ -1036,8 +1047,23 @@ describe("ProjectOverview", () => {
 								referencePrompt: "补充电影感光影。",
 							},
 						],
-						referenceAssetIds: ["batch-ref"],
+						provider: "provider",
+						// 章节正文里的配图作为参考图一起带上，避免同章节人物换了长相。
+						referenceAssetIds: ["batch-ref", "character-a"],
+						referenceBindings: [
+							{
+								assetId: "character-a",
+								blockId: "section_lintong",
+								documentId: "characters",
+								kind: "section",
+								referenceName: "林书彤",
+							},
+						],
+						referenceUrls: [],
+						resourceType: "character",
 						routeId: "image-route",
+						sectionId: "section_lintong",
+						versionId: "image-version",
 					}),
 				}),
 				expect.objectContaining({

@@ -1,38 +1,52 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { SWRConfig } from "swr";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { getSkill, listSkills } from "@/domains/settings/api/skills";
-import { listPromptPacks } from "@/domains/settings/api/packs";
+import { listSkills } from "@/domains/settings/api/skills";
+import {
+	getPromptPackContents,
+	listPromptPacks,
+	removePromptPackEntry,
+	resetPromptPackEntry,
+	setDefaultSkillEnabled,
+	updatePromptPackEntry,
+} from "@/domains/settings/api/packs";
+import type { PromptPack, PromptPackContents, PromptPackEntry } from "@/domains/settings/api/packs";
+import { confirmDialog } from "@/shared/components/callable/ConfirmDialog";
 import { SkillsEditorPanel } from "./SkillsEditorPanel";
 
 vi.mock("@/domains/settings/api/skills", () => ({
 	createSkill: vi.fn(),
-	deleteSkill: vi.fn(),
-	getSkill: vi.fn(),
 	listSkills: vi.fn(),
-	resetSkill: vi.fn(),
 	skillsKey: "/skills",
-	updateSkill: vi.fn(),
 }));
-
 vi.mock("@/domains/settings/api/packs", () => ({
+	getPromptPackContents: vi.fn(),
 	listPromptPacks: vi.fn(),
+	updatePromptPackEntry: vi.fn(),
+	removePromptPackEntry: vi.fn(),
+	resetPromptPackEntry: vi.fn(),
+	setDefaultSkillEnabled: vi.fn(),
 	promptPacksKey: "/packs",
 }));
-
-vi.mock("@/hooks/useToast", () => ({
-	useToast: () => ({
-		error: vi.fn(),
-		success: vi.fn(),
-	}),
+vi.mock("@/hooks/useToast", () => ({ useToast: () => ({ error: vi.fn(), success: vi.fn() }) }));
+vi.mock("@/shared/components/callable/ConfirmDialog", () => ({ confirmDialog: vi.fn() }));
+vi.mock("./PromptPackActionsSlot", () => ({
+	PromptPackActions: ({ children }: { children: React.ReactNode }) => children,
 }));
-
-vi.mock("@/shared/components/callable/ConfirmDialog", () => ({
-	confirmDialog: vi.fn(),
-}));
-
 vi.mock("./SettingsMarkdownEditor", () => ({
-	SettingsMarkdownEditor: () => null,
+	SettingsMarkdownEditor: ({
+		value,
+		onChange,
+	}: {
+		value: string;
+		onChange: (value: string) => void;
+	}) => (
+		<textarea
+			aria-label="编辑正文"
+			value={value}
+			onChange={(event) => onChange(event.target.value)}
+		/>
+	),
 	SettingsMarkdownPreview: ({ className, value }: { className?: string; value: string }) => (
 		<div aria-label="Skill Markdown 预览" className={className}>
 			{value}
@@ -40,196 +54,258 @@ vi.mock("./SettingsMarkdownEditor", () => ({
 	),
 }));
 
-describe("SkillsEditorPanel layout", () => {
+const pack = (id: string, source: PromptPack["source"], enabled = true): PromptPack => ({
+	id,
+	name: id,
+	version: "1",
+	source,
+	enabled,
+	skillToggleSupported: source === "default",
+});
+const entry = (
+	packId: string,
+	slug: string,
+	title: string,
+	body: string,
+	group: string,
+): PromptPackEntry => ({
+	id: `${packId}/skill/${slug}`,
+	packId,
+	kind: "skill",
+	slug,
+	name: slug,
+	title,
+	body,
+	description: `${title}说明`,
+	source: "pack",
+	metadata: { group, hint: { document_category: "character" } },
+});
+let packs: PromptPack[];
+let contents: Record<string, PromptPackContents>;
+const renderPanel = () =>
+	render(
+		<SWRConfig value={{ provider: () => new Map() }}>
+			<SkillsEditorPanel />
+		</SWRConfig>,
+	);
+
+describe("skill catalog displays owned entries", () => {
 	beforeEach(() => {
-		vi.mocked(listPromptPacks).mockResolvedValue([
+		packs = [
+			pack("builtin", "default"),
 			{
-				id: "builtin",
-				name: "MediaGo 默认技能包",
-				version: "1.0.0",
-				source: "default",
-				enabled: true,
+				...pack("drama-plus", "local"),
+				runtime: {
+					priority: 200,
+					overrides: {
+						"character-writer": "drama-character-writer",
+						"character-image": "drama-character-prompt",
+					},
+				},
 			},
-			{
-				id: "local.story-tools",
-				name: "本地写作包",
-				version: "1.0.0",
-				source: "local",
-				enabled: true,
+			pack("protected", "imported"),
+		];
+		contents = {
+			builtin: {
+				pack: packs[0],
+				entries: [
+					entry("builtin", "character-writer", "角色设定写作", "默认人物原文", "写作"),
+					entry("builtin", "character-image", "角色出图规范", "默认出图原文", "出图规范"),
+				],
 			},
-			{
-				id: "marketplace.hidden-pack",
-				name: "导入包",
-				version: "1.0.0",
-				source: "imported",
-				enabled: true,
+			"drama-plus": {
+				pack: packs[1],
+				entries: [
+					entry(
+						"drama-plus",
+						"drama-character-writer",
+						"Plus 角色设定",
+						"Plus 完整外观设定",
+						"设定写作",
+					),
+					entry("drama-plus", "drama-character-prompt", "Plus 角色出图", "Plus 出图正文", "出图"),
+				],
 			},
-		]);
+		};
+		vi.mocked(listPromptPacks).mockImplementation(async () => packs);
+		vi.mocked(getPromptPackContents).mockImplementation(async (id) => contents[id]);
 		vi.mocked(listSkills).mockResolvedValue([
 			{
-				description: "图片生成指导",
-				name: "image-generation",
-				packId: "builtin",
+				name: "character-writer",
+				title: "Plus 角色设定",
+				description: "",
+				packId: "drama-plus",
 				source: "pack",
-				title: "图片生成与选片",
 			},
 			{
-				description: "场景写作指导",
-				name: "scene-writing",
-				packId: "local.story-tools",
-				source: "user",
-				title: "场景写作",
+				name: "character-image",
+				title: "Plus 角色出图",
+				description: "",
+				packId: "drama-plus",
+				source: "pack",
 			},
 			{
-				description: "不应展示",
-				name: "unnamed-imported-skill",
-				packId: "marketplace.hidden-pack",
+				name: "drama-character-writer",
+				title: "Plus 角色设定",
+				description: "",
+				packId: "drama-plus",
 				source: "pack",
-				title: "未命名 Skill",
 			},
+			{
+				name: "drama-character-prompt",
+				title: "Plus 角色出图",
+				description: "",
+				packId: "drama-plus",
+				source: "pack",
+			},
+			{ name: "restricted", title: "受保护", description: "", packId: "protected", source: "pack" },
 		]);
-		vi.mocked(getSkill).mockImplementation(async (name) => {
-			if (name === "scene-writing") {
-				return {
-					content:
-						"---\nname: scene-writing\ndescription: 场景写作指导\n---\n# 场景写作\n\n场景正文",
-					description: "场景写作指导",
-					name,
-					packId: "local.story-tools",
-					source: "user",
-					title: "场景写作",
-				};
-			}
-			return {
-				content:
-					"---\nname: image-generation\ndescription: 图片生成指导\n---\n# 图片生成与选片\n\n正文",
-				description: "图片生成指导",
-				name: "image-generation",
-				packId: "builtin",
-				source: "pack",
-				title: "图片生成与选片",
-			};
-		});
 	});
-
 	afterEach(() => {
 		cleanup();
-		vi.clearAllMocks();
+		vi.resetAllMocks();
 	});
 
-	it("renders a left skill list and a right scrollable detail pane", async () => {
-		render(
-			<SWRConfig value={{ provider: () => new Map() }}>
-				<SkillsEditorPanel />
-			</SWRConfig>,
+	it("shows default source and takeover without listing aliases as extra Plus entries", async () => {
+		renderPanel();
+		expect(await screen.findByText("默认人物原文")).toBeInTheDocument();
+		const nav = screen.getByRole("navigation", { name: "Skill 列表" });
+		expect(within(nav).getAllByRole("button")).toHaveLength(5);
+		expect(within(nav).getByRole("button", { name: "查看 Skill 受保护" })).toBeDisabled();
+		expect(vi.mocked(getPromptPackContents)).not.toHaveBeenCalledWith("protected");
+		expect(screen.getByText(/调用时由/)).toHaveTextContent("drama-plus");
+		fireEvent.click(screen.getByRole("button", { name: "Plus 角色设定" }));
+		expect(await screen.findByText("Plus 完整外观设定")).toBeInTheDocument();
+		expect(screen.getByText("兼容名称：character-writer")).toBeInTheDocument();
+		expect(screen.getByRole("button", { name: "设定写作" })).toBeInTheDocument();
+	});
+
+	it("keeps two identical slugs in separate packs and writes the selected pack only", async () => {
+		contents["drama-plus"].entries.push(
+			entry("drama-plus", "character-writer", "同名本地条目", "本地旧正文", "写作"),
 		);
-
-		const preview = await screen.findByLabelText("Skill Markdown 预览");
-		const navigation = screen.getByRole("navigation", { name: "Skill 列表" });
-		const detail = screen.getByRole("region", { name: "Skill 详情" });
-
-		expect(screen.queryByRole("combobox", { name: "当前 Skill" })).not.toBeInTheDocument();
-		expect(
-			within(navigation).getByRole("button", { name: "查看 Skill 图片生成与选片" }),
-		).toBeInTheDocument();
-		expect(
-			within(navigation).getByRole("button", { name: "查看 Skill 场景写作" }),
-		).toBeInTheDocument();
-		const importedSkill = within(navigation).getByRole("button", {
-			name: "查看 Skill 未命名 Skill",
+		vi.mocked(updatePromptPackEntry).mockImplementation(async (_packId, _entryId, input) => ({
+			...contents["drama-plus"].entries[2],
+			body: input.body,
+		}));
+		renderPanel();
+		fireEvent.click(await screen.findByRole("button", { name: "查看 Skill 同名本地条目" }));
+		expect(await screen.findByText("本地旧正文")).toBeInTheDocument();
+		fireEvent.click(screen.getByRole("button", { name: "编辑" }));
+		fireEvent.change(screen.getByRole("textbox", { name: "编辑正文" }), {
+			target: { value: "本地新正文" },
 		});
-		expect(importedSkill).toBeDisabled();
-		expect(importedSkill).toHaveTextContent("未命名 Skill");
-		expect(screen.getByText("图片生成指导")).toBeInTheDocument();
-		expect(screen.getAllByLabelText("所属技能包：默认技能包")).toHaveLength(2);
-		expect(preview).toHaveClass("min-h-0", "flex-1", "overflow-y-auto");
-		expect(navigation).toHaveClass("overflow-y-auto", "rounded-md", "border", "border-border");
-		expect(detail).toHaveClass(
-			"min-w-0",
-			"overflow-y-auto",
-			"rounded-md",
-			"border",
-			"border-border",
+		fireEvent.click(screen.getByRole("button", { name: "保存" }));
+		await waitFor(() =>
+			expect(updatePromptPackEntry).toHaveBeenCalledWith(
+				"drama-plus",
+				"drama-plus/skill/character-writer",
+				expect.objectContaining({
+					name: "同名本地条目",
+					body: "本地新正文",
+					metadata: { group: "写作", hint: { document_category: "character" } },
+				}),
+			),
 		);
-		expect(
-			within(navigation).getByRole("button", { name: "查看 Skill 图片生成与选片" }),
-		).toHaveClass("border-l-2", "border-primary", "bg-ide-list-hover");
-
-		const bodySection = preview.parentElement;
-		expect(bodySection).toHaveClass("flex", "min-h-0", "flex-1", "flex-col");
-		const detailRequestCount = vi.mocked(getSkill).mock.calls.length;
-		fireEvent.click(importedSkill);
-		expect(getSkill).toHaveBeenCalledTimes(detailRequestCount);
-
-		fireEvent.click(within(navigation).getByRole("button", { name: "查看 Skill 场景写作" }));
-		await waitFor(() => expect(getSkill).toHaveBeenLastCalledWith("scene-writing"));
-		expect(await screen.findByText("场景写作指导")).toBeInTheDocument();
+		expect(contents.builtin.entries[0].body).toBe("默认人物原文");
 	});
 
-	it("filters the skill list by group and shows each skill's technical name", async () => {
+	it("stops before overwriting an entry changed by another operation", async () => {
+		renderPanel();
+		fireEvent.click(await screen.findByRole("button", { name: "查看 Skill Plus 角色设定" }));
+		fireEvent.click(screen.getByRole("button", { name: "编辑" }));
+		fireEvent.change(screen.getByRole("textbox", { name: "编辑正文" }), {
+			target: { value: "我的草稿" },
+		});
+		contents["drama-plus"] = {
+			...contents["drama-plus"],
+			entries: contents["drama-plus"].entries.map((item, index) =>
+				index === 0 ? { ...item, body: "其他人已保存" } : item,
+			),
+		};
+		fireEvent.click(screen.getByRole("button", { name: "保存" }));
+		expect(await screen.findByText("技能已被其他操作修改，请刷新后重新编辑。")).toBeInTheDocument();
+		expect(updatePromptPackEntry).not.toHaveBeenCalled();
+		expect(screen.getByRole("textbox", { name: "编辑正文" })).toHaveValue("我的草稿");
+	});
+
+	it("resets and removes only the selected local package entry", async () => {
+		vi.mocked(resetPromptPackEntry).mockResolvedValue(contents["drama-plus"].entries[0]);
+		vi.mocked(removePromptPackEntry).mockResolvedValue();
+		contents["drama-plus"].entries.push({
+			...entry("drama-plus", "custom-skill", "新增技能", "自定义正文", "写作"),
+			source: "user",
+		});
+		renderPanel();
+		fireEvent.click(await screen.findByRole("button", { name: "查看 Skill Plus 角色设定" }));
+		fireEvent.click(screen.getByRole("button", { name: "恢复默认" }));
+		await act(async () => {
+			await vi.mocked(confirmDialog).mock.calls.at(-1)?.[0].onConfirm?.();
+		});
+		expect(resetPromptPackEntry).toHaveBeenCalledWith(
+			"drama-plus",
+			"drama-plus/skill/drama-character-writer",
+		);
+		expect(screen.getByRole("button", { name: "删除" })).toBeDisabled();
+		fireEvent.click(screen.getByRole("button", { name: "查看 Skill 新增技能" }));
+		fireEvent.click(screen.getByRole("button", { name: "删除" }));
+		await act(async () => {
+			await vi.mocked(confirmDialog).mock.calls.at(-1)?.[0].onConfirm?.();
+		});
+		expect(removePromptPackEntry).toHaveBeenCalledWith(
+			"drama-plus",
+			"drama-plus/skill/custom-skill",
+		);
+		expect(contents.builtin.entries[0].body).toBe("默认人物原文");
+	});
+
+	it("marks disabled packs while keeping their entries readable", async () => {
+		packs = packs.map((item) => (item.id === "drama-plus" ? { ...item, enabled: false } : item));
 		vi.mocked(listSkills).mockResolvedValue([
 			{
-				description: "剧本写作规范",
-				group: "写作",
-				name: "screenplay-writer",
+				name: "character-writer",
+				title: "角色设定写作",
+				description: "",
 				packId: "builtin",
 				source: "pack",
-				title: "剧本写作",
-			},
-			{
-				description: "角色出图规范",
-				group: "出图规范",
-				name: "character-image",
-				packId: "builtin",
-				source: "pack",
-				title: "角色出图规范",
-			},
-			{
-				description: "老技能没有分组",
-				name: "legacy-helper",
-				packId: "local.story-tools",
-				source: "user",
-				title: "老技能",
 			},
 		]);
+		renderPanel();
+		fireEvent.click(await screen.findByRole("button", { name: "查看 Skill Plus 角色设定" }));
+		expect(await screen.findByText("Plus 完整外观设定")).toBeInTheDocument();
+		expect(screen.getByText("所属技能包已停用")).toBeInTheDocument();
+	});
 
-		render(
-			<SWRConfig value={{ provider: () => new Map() }}>
-				<SkillsEditorPanel />
-			</SWRConfig>,
+	it("toggles only the default entry and keeps an arbitrary external override visible", async () => {
+		vi.mocked(setDefaultSkillEnabled).mockImplementation(async (packId, slug, enabled) => {
+			packs = packs.map((pack) =>
+				pack.id === packId
+					? { ...pack, runtime: { ...pack.runtime, disabledSkills: enabled ? [] : [slug] } }
+					: pack,
+			);
+			return packs[0];
+		});
+		renderPanel();
+		expect(await screen.findByText("默认人物原文")).toBeInTheDocument();
+		fireEvent.click(screen.getByRole("switch", { name: "启用默认技能 角色设定写作" }));
+		await waitFor(() =>
+			expect(setDefaultSkillEnabled).toHaveBeenCalledWith("builtin", "character-writer", false),
 		);
+		expect(await screen.findByText("默认技能已停用")).toBeInTheDocument();
+		expect(screen.getByText(/调用时由/)).toHaveTextContent("drama-plus");
+		expect(screen.getByRole("switch", { name: "启用默认技能 角色设定写作" })).not.toBeChecked();
+	});
 
-		const navigation = await screen.findByRole("navigation", { name: "Skill 列表" });
-		const filters = screen.getByRole("group", { name: "Skill 分组筛选" });
-		expect(within(filters).getByRole("button", { name: "全部" })).toHaveAttribute(
-			"aria-pressed",
-			"true",
+	it("does not offer a working switch when connected to an older backend", async () => {
+		packs = packs.map((item) =>
+			item.source === "default" ? { ...item, skillToggleSupported: undefined } : item,
 		);
-		for (const label of ["写作", "出图规范", "未分组"]) {
-			expect(within(filters).getByRole("button", { name: label })).toBeInTheDocument();
-		}
-
-		// 列表每项同时给出中文标题与技术标识，便于对上 frontmatter 里的文件名。
-		const screenplayRow = within(navigation).getByRole("button", { name: "查看 Skill 剧本写作" });
-		expect(screenNameWithin(screenplayRow)).toBe("screenplay-writer");
-
-		fireEvent.click(within(filters).getByRole("button", { name: "写作" }));
+		renderPanel();
+		expect(await screen.findByText("默认人物原文")).toBeInTheDocument();
+		expect(screen.getByRole("switch", { name: "启用默认技能 角色设定写作" })).toBeDisabled();
 		expect(
-			within(navigation).getByRole("button", { name: "查看 Skill 剧本写作" }),
+			screen.getByText("当前后端尚未支持单项开关，需要更新后端才能使用。"),
 		).toBeInTheDocument();
-		expect(
-			within(navigation).queryByRole("button", { name: "查看 Skill 角色出图规范" }),
-		).not.toBeInTheDocument();
-
-		fireEvent.click(within(filters).getByRole("button", { name: "未分组" }));
-		expect(
-			within(navigation).getByRole("button", { name: "查看 Skill 老技能" }),
-		).toBeInTheDocument();
-		expect(
-			within(navigation).queryByRole("button", { name: "查看 Skill 剧本写作" }),
-		).not.toBeInTheDocument();
+		expect(setDefaultSkillEnabled).not.toHaveBeenCalled();
 	});
 });
-
-const screenNameWithin = (row: HTMLElement) =>
-	row.querySelector(".font-mono")?.textContent?.trim() ?? "";

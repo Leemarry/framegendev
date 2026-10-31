@@ -16,7 +16,7 @@ import {
 } from "lucide-react";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import useSWR, { mutate as mutateSWR } from "swr";
+import useSWR from "swr";
 import {
 	capabilitiesKey,
 	getCapabilities,
@@ -24,12 +24,16 @@ import {
 } from "@/domains/capabilities/api/capabilities";
 import { iconByName } from "@/domains/capabilities/components/iconByName";
 import {
-	createGenerationConversation,
 	deleteGenerationConversation,
 	generationConversationsQueryKey,
 	getGenerationConversations,
 	type GenerationConversation,
 } from "@/domains/generation/api/generation";
+import {
+	defaultStudioConversationKind,
+	studioConversationGroups,
+} from "@/domains/generation/lib/studio-kinds";
+import { useCreateGenerationConversation } from "@/domains/generation/hooks/useCreateGenerationConversation";
 import type { GenerationSuccessNotification } from "@/domains/generation/stores/generation-notifications";
 import { Button } from "@/shared/components/ui/button";
 import { confirmDialog } from "@/shared/components/callable/ConfirmDialog";
@@ -43,10 +47,8 @@ import { useToast } from "@/hooks/useToast";
 import { projectSettingsGeneralTab, type SettingsTabValue } from "@/lib/stores/settings";
 import { openExternalUrl } from "@/shared/desktop/actions";
 import { cn } from "@/shared/lib/utils";
-import { debugTabs, type DebugTabValue } from "@/pages/Debug";
 import { officialSettingsGroups } from "@/domains/settings/lib/settings-navigation";
 import { GenerationNotificationButton } from "./GenerationNotificationButton";
-import { openGenerationConversationCreateDialog } from "./GenerationConversationCreateDialog";
 import { GlobalToolboxButton } from "./GlobalToolboxDrawer";
 import { AssetLibraryButton } from "./AssetLibraryButton";
 import { SidebarUserFooter } from "./ProjectNavigatorProjectPanels";
@@ -172,42 +174,14 @@ export const StudioSessionsScreen: React.FC<{
 	onSelectConversation,
 	scopeId = "studio",
 }) => {
-	const toast = useToast();
-	const [isCreatingConversation, setIsCreatingConversation] = useState(false);
+	const { isCreating: isCreatingConversation, openCreateDialog } = useCreateGenerationConversation({
+		onCreated: onSelectConversation,
+		scopeId,
+	});
 
-	const openCreateDialog = async () => {
-		const result = await openGenerationConversationCreateDialog({
-			initialKind: activeTab ?? defaultStudioConversationKind,
-			groups: studioConversationGroups,
-		});
-		if (!result) return;
-		await createConversation(result.kind, result.title);
+	const openCreateDialogWithDefaults = async () => {
+		await openCreateDialog(activeTab ?? defaultStudioConversationKind);
 	};
-
-	const createConversation = useCallback(
-		async (kind: StudioTab, title: string) => {
-			if (isCreatingConversation) return;
-			const trimmedTitle = title.trim();
-			if (!trimmedTitle) return;
-
-			setIsCreatingConversation(true);
-			try {
-				const conversation = await createGenerationConversation({
-					kind,
-					scopeId,
-					title: trimmedTitle,
-				});
-				await mutateSWR(generationConversationsQueryKey(kind, scopeId));
-				onSelectConversation(kind, conversation.id);
-			} catch (err) {
-				const message = err instanceof Error ? err.message : "创建会话失败。";
-				toast.error("创建会话失败", { description: message });
-			} finally {
-				setIsCreatingConversation(false);
-			}
-		},
-		[isCreatingConversation, onSelectConversation, scopeId, toast],
-	);
 
 	return (
 		<>
@@ -219,7 +193,7 @@ export const StudioSessionsScreen: React.FC<{
 						size="sm"
 						className="h-8 w-full justify-start rounded-sm border border-border/70 bg-ide-toolbar/40 px-2 text-sm font-semibold shadow-none hover:border-border hover:bg-ide-list-hover"
 						disabled={isCreatingConversation}
-						onClick={() => void openCreateDialog()}
+						onClick={() => void openCreateDialogWithDefaults()}
 					>
 						{isCreatingConversation ? (
 							<Loader2 className="size-3.5 animate-spin" />
@@ -344,19 +318,6 @@ const studioTabOrder: Record<StudioTab, number> = {
 	audio: 3,
 };
 
-const defaultStudioConversationKind: StudioTab = "video";
-
-const studioConversationGroups: Array<{
-	icon: React.ReactNode;
-	kind: StudioTab;
-	label: string;
-}> = [
-	{ icon: <Film />, kind: "video", label: "视频生成" },
-	{ icon: <ImageIcon />, kind: "image", label: "图片生成" },
-	{ icon: <FileText />, kind: "text", label: "文本生成" },
-	{ icon: <AudioLines />, kind: "audio", label: "音频生成" },
-];
-
 const studioToolItemsFromCapabilities = (capabilities: CapabilityRecord[]): StudioToolItem[] =>
 	capabilities
 		.flatMap((record, sourceIndex): StudioToolItem[] => {
@@ -425,6 +386,7 @@ const StudioConversationGroup: React.FC<{
 }> = ({ activeConversationId, activeTab, group, onSelectConversation, scopeId = "studio" }) => {
 	const toast = useToast();
 	const { kind } = group;
+	const GroupIcon = group.icon;
 	const conversationsKey = generationConversationsQueryKey(kind, scopeId, { allScopes: true });
 	const {
 		data,
@@ -458,7 +420,7 @@ const StudioConversationGroup: React.FC<{
 		<section className="space-y-0.5">
 			<div className="flex h-6 items-center gap-1.5 px-1.5 text-xs font-semibold text-muted-foreground">
 				<span className="flex size-4 shrink-0 items-center justify-center rounded-sm [&_svg]:size-3.5">
-					{group.icon}
+					<GroupIcon />
 				</span>
 				<span className="min-w-0 flex-1 truncate">{group.label}</span>
 				{!isLoading && !error ? (
@@ -612,18 +574,12 @@ type SettingsNavGroup = {
 	label: string;
 };
 
-const debugNavItem = (value: DebugTabValue): SettingsNavItem => {
-	const tab = debugTabs.find((entry) => entry.value === value);
-	if (!tab) throw new Error(`Unknown settings tab: ${value}`);
-	return { value: tab.value, label: tab.label, icon: tab.icon };
-};
-
 const settingsNavGroups = (): SettingsNavGroup[] => {
 	// API 密钥与 Codex 接入已并入「模型接入」整合页，不再作为独立侧边栏入口。
+	// 技能包、系统助手提示词与智能体指令都在同一个「技能包」页内分标签管理。
 	const generationItems: SettingsNavItem[] = [
 		{ value: "codex-skills", label: "Codex 技能", icon: Blocks },
 	];
-	generationItems.push(debugNavItem("instructions"));
 	return officialSettingsGroups.map((group) => ({
 		...group,
 		items: group.label === "生成配置" ? [...group.items, ...generationItems] : group.items,

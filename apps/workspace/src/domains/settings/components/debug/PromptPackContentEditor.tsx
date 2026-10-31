@@ -19,6 +19,7 @@ export interface PromptPackEntryDraft {
 interface PromptPackEntryEditorProps {
 	draft: PromptPackEntryDraft;
 	entry: PromptPackEntry;
+	headerAction?: React.ReactNode;
 	error?: string;
 	isEditing: boolean;
 	onChange: (draft: PromptPackEntryDraft) => void;
@@ -27,6 +28,7 @@ interface PromptPackEntryEditorProps {
 export const PromptPackEntryEditor: React.FC<PromptPackEntryEditorProps> = ({
 	draft,
 	entry,
+	headerAction,
 	error,
 	isEditing,
 	onChange,
@@ -42,14 +44,17 @@ export const PromptPackEntryEditor: React.FC<PromptPackEntryEditorProps> = ({
 					</div>
 				) : null}
 
-				<input
-					aria-label={entry.kind === "skill" ? "Skill 名称" : "提示词名称"}
-					readOnly={!isEditing}
-					value={draft.name}
-					onChange={(event) => updateDraft({ name: event.target.value })}
-					className={`${entry.kind === "prompt" && isEditing ? "mt-4 " : ""}w-full border-0 bg-transparent p-0 text-3xl font-semibold text-foreground outline-none placeholder:text-muted-foreground read-only:cursor-default`}
-					placeholder={entry.kind === "skill" ? "未命名 Skill" : "未命名提示词"}
-				/>
+				<div className="flex items-center gap-4">
+					<input
+						aria-label={entry.kind === "skill" ? "Skill 名称" : "提示词名称"}
+						readOnly={!isEditing}
+						value={draft.name}
+						onChange={(event) => updateDraft({ name: event.target.value })}
+						className={`${entry.kind === "prompt" && isEditing ? "mt-4 " : ""}min-w-0 flex-1 border-0 bg-transparent p-0 text-3xl font-semibold text-foreground outline-none placeholder:text-muted-foreground read-only:cursor-default`}
+						placeholder={entry.kind === "skill" ? "未命名 Skill" : "未命名提示词"}
+					/>
+					{headerAction}
+				</div>
 
 				{entry.kind === "skill" ? (
 					<div className="mt-5">

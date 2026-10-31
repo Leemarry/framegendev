@@ -18,7 +18,7 @@ const cards = [
 		icon: FilePenLine,
 		description: "梳理题材、角色与节奏，搭好可直接制作的剧本",
 		prompt:
-			"我想创建一套可持续制作的 AI 漫剧项目。请先调用 MCP `load_skill` 装载 `screenplay-writer`（剧本写作），再读取当前项目的 README、项目圣经、人物圣经、全季计划、剧情状态账、角色/场景/道具索引和当前集任务书。先确认或建立项目定位、受众、基调、集数、单集时长和主要角色；然后按“项目圣经→人物与场景资产→全季逐集卡片→当前集逐字剧本→分镜→生图/视频提示词→配音稿→剪辑时间线→验收清单”的顺序工作。若已有霸总甜宠项目，沿用已确认的人物、ID、时间线、伏笔和视觉规则，不要重新发明；若资料缺失，建立最小骨架并标注待确认。每次只推进一个正式单集，输出要包含开场钩子、冲突升级、反转、甜点、结尾钩子和本集状态变化。",
+			"我想从一个创意开始创建多集漫剧。请先调用 MCP `load_skill` 装载 `screenplay-writer`，使用当前启用技能包按优先级解析的版本；如该技能不可用，说明原因。先读取相关资料并沿用已有剧情、角色、ID 和风格。创意确定后，先在资料分类保存完整立项书和覆盖已确定或暂定集数的全季逐集总表，记录主线、人物变化、伏笔与集间交接，再依据规划写第一集；已有资料只补缺项。未指定集数等信息时提出合理假设并标明，不冒称我已确认。仅在关键方向无法判断时询问；在我已授权的范围内连续完成，不反复询问是否继续。",
 		title: "从灵感开始写剧本",
 	},
 	{
@@ -26,7 +26,7 @@ const cards = [
 		icon: Clapperboard,
 		description: "按镜头整理画面、动作、运镜、台词与时长",
 		prompt:
-			"请把我的故事或剧本拆解成可直接用于漫剧制作的分镜脚本。先请我提供或引用原文，再按镜头整理景别、画面主体、人物动作、场景、运镜、光影、台词／旁白和建议时长，并保证角色与场景连续。",
+			"请把我的故事或剧本拆解成可直接用于漫剧制作的分镜脚本。先调用 MCP `load_skill` 装载 `storyboard-writer`，使用当前启用技能包按优先级解析的版本；如该技能不可用，说明原因。读取我提供或引用的原文，按镜头整理景别、画面主体、人物动作、场景、运镜、光影、台词／旁白和建议时长，并保证角色与场景连续。",
 		title: "把故事拆成分镜",
 	},
 	{
@@ -121,14 +121,14 @@ export function AgentQuickStarts({ globalScope = false }: { globalScope?: boolea
 						<button
 							key={key}
 							type="button"
-							className="flex min-h-28 cursor-pointer flex-col items-start rounded-lg border border-border bg-surface-interactive px-3.5 py-3 text-left text-foreground transition-colors hover:border-ring/50 hover:bg-surface-interactive-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+							className="flex min-h-28 cursor-pointer flex-col items-start rounded-xl border border-border bg-surface-interactive px-4 py-4 text-left text-foreground transition-[border-color,background-color,box-shadow,transform] duration-200 hover:-translate-y-0.5 hover:border-ring/50 hover:bg-surface-interactive-hover hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
 							onClick={() => useAgentStore.getState().seedComposer({ text: prompt })}
 						>
-							<span className="mb-4 flex size-7 items-center justify-center rounded-md bg-primary/10 text-primary">
-								<Icon className="size-3.5" />
+							<span className="mb-4 flex size-8 items-center justify-center rounded-lg bg-primary/10 text-primary">
+								<Icon className="size-4" />
 							</span>
-							<span className="text-xs font-medium leading-5">{title}</span>
-							<span className="mt-1 text-xs leading-4 text-muted-foreground">{description}</span>
+							<span className="text-sm font-medium leading-5">{title}</span>
+							<span className="mt-1.5 text-xs leading-4 text-muted-foreground">{description}</span>
 						</button>
 					))}
 				</div>

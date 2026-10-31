@@ -31,6 +31,9 @@ class HttpClient {
 
 		this.instance.interceptors.response.use(
 			(response: AxiosResponse<ApiResponse>) => {
+				if (response.config.responseType === "blob") {
+					return response;
+				}
 				const { data } = response;
 
 				if (data.success && data.code === ErrorCode.SUCCESS) {
@@ -47,10 +50,14 @@ class HttpClient {
 			},
 			(error) => {
 				if (error.response) {
+					const data = error.response.data;
+					if (isBlob(data)) {
+						return parseBlobError(data, error.response.status, error.message);
+					}
 					const apiError: ApiError = {
 						code: error.response.status,
-						message: error.response.data?.message || error.message,
-						details: error.response.data,
+						message: data?.message || error.message,
+						details: data,
 					};
 					return Promise.reject(apiError);
 				}
@@ -90,6 +97,14 @@ class HttpClient {
 		return response.data;
 	}
 
+	async postBlob(
+		url: string,
+		data?: unknown,
+		config?: AxiosRequestConfig,
+	): Promise<AxiosResponse<Blob>> {
+		return this.instance.post<Blob>(url, data, { ...config, responseType: "blob" });
+	}
+
 	async put<T = unknown>(
 		url: string,
 		data?: unknown,
@@ -117,6 +132,45 @@ class HttpClient {
 const isRequestTimeout = (error: { code?: unknown; message?: unknown }) =>
 	error.code === "ECONNABORTED" ||
 	(typeof error.message === "string" && error.message.toLowerCase().includes("timeout"));
+
+const isBlob = (value: unknown): value is Blob =>
+	typeof Blob !== "undefined" && value instanceof Blob;
+
+const parseBlobError = async (
+	blob: Blob,
+	status: number,
+	fallbackMessage: string,
+): Promise<never> => {
+	let details: unknown = blob;
+	let message = fallbackMessage;
+	try {
+		const text = await blob.text();
+		if (text) {
+			try {
+				const parsed: unknown = JSON.parse(text);
+				details = parsed;
+				if (
+					typeof parsed === "object" &&
+					parsed !== null &&
+					"message" in parsed &&
+					typeof parsed.message === "string" &&
+					parsed.message
+				) {
+					message = parsed.message;
+				}
+			} catch {
+				// Non-JSON error bodies keep the HTTP/client fallback message.
+			}
+		}
+	} catch {
+		// A failed blob read must not hide the original HTTP error.
+	}
+	throw {
+		code: status,
+		message,
+		details,
+	} satisfies ApiError;
+};
 
 export const httpClient = new HttpClient();
 export default httpClient;

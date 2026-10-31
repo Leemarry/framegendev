@@ -129,6 +129,7 @@ export const AgentRuntimeConfigControls: React.FC<AgentRuntimeConfigControlsProp
 				value={modelValue}
 				disabled={disabled}
 				onChange={onModelChange}
+				onOpenRefresh={onRetry}
 			/>
 			<AgentRuntimeConfigSelect
 				label="推理强度"
@@ -157,6 +158,8 @@ interface AgentRuntimeModelOption {
 	modelLabel: string;
 	option: AgentRuntimeSelectOption;
 	providerLabel: string;
+	/** Label for the closed trigger: includes the vendor when one is known. */
+	triggerLabel: string;
 }
 
 interface AgentRuntimeModelCategory {
@@ -268,14 +271,9 @@ const runtimeOptionLabel = (label: string, name: string) => {
 	return name;
 };
 
-const AgentRuntimeModelSelect: React.FC<AgentRuntimeConfigSelectProps> = ({
-	label,
-	icon: Icon,
-	config,
-	value,
-	disabled,
-	onChange,
-}) => {
+const AgentRuntimeModelSelect: React.FC<
+	AgentRuntimeConfigSelectProps & { onOpenRefresh?: () => void }
+> = ({ label, icon: Icon, config, value, disabled, onChange, onOpenRefresh }) => {
 	const options = useMemo(() => runtimeConfigOptions(config), [config]);
 	const resolvedValue = normalizeRuntimeConfigValue(config, value);
 	const parsedOptions = useMemo(() => options.map(parseAgentRuntimeModelOption), [options]);
@@ -463,6 +461,8 @@ const AgentRuntimeModelSelect: React.FC<AgentRuntimeConfigSelectProps> = ({
 		clearSafeTriangle();
 		if (nextOpen) {
 			setActiveCategoryKey(selectedOption.categoryKey);
+			// 打开模型菜单时重读一次后端配置：DSH 应用里刚加的供应商/模型不用重启应用。
+			onOpenRefresh?.();
 		}
 	};
 
@@ -593,7 +593,7 @@ const AgentRuntimeModelSelect: React.FC<AgentRuntimeConfigSelectProps> = ({
 						providerBrand={selectedProviderBrand}
 						className="shrink-0"
 					/>
-					<span className="agent-config-value">{selectedOption.option.name}</span>
+					<span className="agent-config-value">{selectedOption.triggerLabel}</span>
 					<ChevronDown className="ml-auto size-4 shrink-0 text-muted-foreground" />
 				</Button>
 			</PopoverTrigger>
@@ -683,6 +683,10 @@ const AgentRuntimeModelSelect: React.FC<AgentRuntimeConfigSelectProps> = ({
 						>
 							{(activeCategory?.options ?? []).map((option) => {
 								const selected = option.option.value === resolvedValue;
+								// A provider whose credential is missing stays listed but
+								// not selectable: the marker is what tells the user which
+								// relay broke instead of silently hiding it.
+								const unavailable = Boolean(option.option.description?.trim());
 								const modelBrand = generationModelBrand({
 									version: {
 										id: option.modelKey,
@@ -701,7 +705,7 @@ const AgentRuntimeModelSelect: React.FC<AgentRuntimeConfigSelectProps> = ({
 												modelButtonRefs.current.delete(option.option.value);
 											}
 										}}
-										disabled={disabled}
+										disabled={disabled || unavailable}
 										title={option.option.description}
 										className={cn(
 											"flex h-[var(--generation-model-popover-option-height)] min-w-0 items-center gap-1.5 rounded-[var(--generation-control-radius)] px-[var(--generation-control-padding-x)] text-left text-2xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-45",
@@ -721,6 +725,11 @@ const AgentRuntimeModelSelect: React.FC<AgentRuntimeConfigSelectProps> = ({
 											className="size-3.5 border-0 bg-transparent p-0 text-[0.45rem] shadow-none"
 										/>
 										<span className="min-w-0 flex-1 truncate">{option.modelLabel}</span>
+										{unavailable ? (
+											<span className="shrink-0 rounded-sm bg-warning-surface px-1 py-0.5 text-[0.6rem] font-medium text-warning-foreground">
+												不可用
+											</span>
+										) : null}
 										{selected ? <Check className="size-4 shrink-0 text-primary" /> : null}
 									</button>
 								);
@@ -789,6 +798,12 @@ const parseAgentRuntimeModelOption = (
 	const providerLabel = agentProviderLabel(providerSource);
 	const modelKey = normalizeAgentOptionKey(modelLabel);
 	const categoryKey = normalizeAgentOptionKey(providerLabel);
+	// The trigger has to name the vendor as well as the model: with several
+	// relays configured, a bare model id does not say which one is running.
+	const triggerLabel =
+		providerSource && providerLabel !== DEFAULT_AGENT_PROVIDER_LABEL
+			? `${providerLabel} · ${modelLabel}`
+			: option.name;
 
 	return {
 		categoryKey: categoryKey || "default",
@@ -797,6 +812,7 @@ const parseAgentRuntimeModelOption = (
 		modelLabel,
 		option,
 		providerLabel,
+		triggerLabel,
 	};
 };
 
