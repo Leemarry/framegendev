@@ -42,6 +42,7 @@ export const rememberedImageBatchSettings = (
 			params: stored.params,
 			promptOptimization: {
 				enabled: stored.usePromptOptimization === true,
+				instructions: stored.promptOptimizeInstructions,
 				referenceId: stored.promptOptimizeItemId,
 				routeId: stored.promptOptimizeRouteId,
 			},

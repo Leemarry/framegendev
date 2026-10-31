@@ -1,4 +1,5 @@
 import {
+	act,
 	cleanup,
 	fireEvent,
 	render as testingRender,
@@ -21,6 +22,7 @@ import {
 	useGenerationWorkspacePreferenceStore,
 } from "@/domains/generation/hooks/useGenerationWorkspace.helpers";
 import { useGenerationWorkspace } from "@/domains/generation/hooks/useGenerationWorkspace";
+import { useSoftFirstFrameStore } from "@/domains/generation/lib/soft-first-frame-store";
 import { ConfirmDialog } from "@/shared/components/callable/ConfirmDialog";
 import { MediaGenerationWorkspace } from "./MediaGenerationWorkspace";
 
@@ -29,6 +31,14 @@ const toastMocks = vi.hoisted(() => ({
 	error: vi.fn(),
 	success: vi.fn(),
 	warning: vi.fn(),
+}));
+const inputPanelProps = vi.hoisted(() => ({
+	lastCall: undefined as
+		| {
+				firstFrameAssetId?: string;
+				onToggleFirstFrame?: (asset: MediaAsset) => void;
+		  }
+		| undefined,
 }));
 const generationApiMocks = vi.hoisted(() => ({
 	createGenerationConversation: vi.fn(
@@ -161,8 +171,10 @@ vi.mock("@/domains/generation/components/useMediaGenerationWorkspaceLayout", () 
 vi.mock("@/domains/generation/components/MediaGenerationInputPanel", () => ({
 	MediaGenerationInputPanel: ({
 		error,
+		firstFrameAssetId,
 		imageSpecControl,
 		modelControls,
+		onToggleFirstFrame,
 		previewReferenceAssets = [],
 		primaryParamControls,
 		promptEditor,
@@ -173,8 +185,10 @@ vi.mock("@/domains/generation/components/MediaGenerationInputPanel", () => ({
 		videoSettingsControl,
 	}: {
 		error?: string | null;
+		firstFrameAssetId?: string;
 		imageSpecControl?: React.ReactNode;
 		modelControls?: React.ReactNode;
+		onToggleFirstFrame?: (asset: MediaAsset) => void;
 		previewReferenceAssets?: MediaAsset[];
 		primaryParamControls?: React.ReactNode;
 		promptEditor?: React.ReactNode;
@@ -187,6 +201,8 @@ vi.mock("@/domains/generation/components/MediaGenerationInputPanel", () => ({
 		const promptEditorClassName = React.isValidElement<{ className?: string }>(promptEditor)
 			? (promptEditor.props.className ?? "")
 			: "";
+		// 把这两个 props 记下来：软首帧的界面契约就是“标记 + 切换回调”，本文件把面板 mock 掉了。
+		inputPanelProps.lastCall = { firstFrameAssetId, onToggleFirstFrame };
 
 		return (
 			<div data-testid="generation-input-panel">
@@ -211,16 +227,27 @@ vi.mock("@/domains/generation/components/MediaGenerationInputPanel", () => ({
 
 vi.mock("@/domains/generation/components/MediaGenerationWorkspaceDialogs", () => ({
 	MediaGenerationWorkspaceDialogs: ({
+		externalReferenceCount = 0,
+		onRemoveReference,
 		onToggleInlineReference,
+		referencePreviews = [],
 		referenceShortcutGroups = [],
 	}: {
+		externalReferenceCount?: number;
+		onRemoveReference?: (asset: MediaAsset) => void;
 		onToggleInlineReference?: (asset: MediaAsset) => void;
+		referencePreviews?: MediaAsset[];
 		referenceShortcutGroups?: Array<{ items: Array<{ asset: MediaAsset; title: string }> }>;
 	}) => {
 		const shortcut = referenceShortcutGroups[0]?.items[0];
 
 		return (
-			<div data-testid="generation-dialogs">
+			<div data-external-reference-count={externalReferenceCount} data-testid="generation-dialogs">
+				{referencePreviews.map((asset) => (
+					<button key={asset.id} type="button" onClick={() => onRemoveReference?.(asset)}>
+						弹窗参考 {asset.filename}
+					</button>
+				))}
 				{shortcut ? (
 					<button type="button" onClick={() => onToggleInlineReference?.(shortcut.asset)}>
 						选择快捷参考 {shortcut.title}
@@ -546,6 +573,8 @@ describe("MediaGenerationWorkspace", () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 		layoutMocks.promptExpanded = false;
+		// 技能包/模型会被记成「上次使用」，逐例清空，避免默认选中渗到下一条。
+		window.localStorage.clear();
 		useGenerationWorkspacePreferenceStore.getState().setPromptOptimizeRouteId("");
 		generationApiMocks.streamGenerationText.mockReset();
 		window.requestAnimationFrame = ((callback: FrameRequestCallback) => {
@@ -835,6 +864,46 @@ describe("MediaGenerationWorkspace", () => {
 		);
 
 		expect(screen.getByTestId("reference-button-label").textContent).toBe("参考素材");
+	});
+
+	it("marks a reference image as the soft first frame without touching the request", async () => {
+		useSoftFirstFrameStore.setState({ byScope: {} });
+		vi.mocked(useGenerationWorkspace).mockReturnValue({
+			...workspaceDefaults,
+			kind: "video",
+			selectedReferenceAssetIds: [mediaAsset.id],
+			selectedReferenceAssets: [mediaAsset],
+			selectedRoute: {
+				...workspaceDefaults.selectedRoute,
+				kind: "video",
+			},
+		} as unknown as ReturnType<typeof useGenerationWorkspace>);
+
+		render(
+			<MediaGenerationWorkspace
+				continuityShotLabel="镜01 4s | 檐雨·上弦"
+				historyScopeId="history-a"
+				initialPrompt="初始提示词"
+				kind="video"
+				sectionId="section-a"
+			/>,
+		);
+
+		act(() => inputPanelProps.lastCall?.onToggleFirstFrame?.(mediaAsset));
+
+		await waitFor(() =>
+			expect(useSoftFirstFrameStore.getState().byScope["section-a"]).toBeTruthy(),
+		);
+		const marked = useSoftFirstFrameStore.getState().byScope["section-a"];
+		expect(marked?.ref).toBe(mediaAsset.id);
+		expect(marked?.fromShot).toBe("镜01 4s | 檐雨·上弦");
+		// 存下的地址用于跨层对上同一张图，可能与素材 url 同源化后不同，只校验指向同一资源。
+		expect(marked?.url).toContain(mediaAsset.url);
+		expect(inputPanelProps.lastCall?.firstFrameAssetId).toBe(mediaAsset.id);
+		// 标记透传给提交层，由它把这张排到参考第一位并补提示词；请求字段不变。
+		expect(vi.mocked(useGenerationWorkspace).mock.lastCall?.[0]).toMatchObject({
+			softFirstFrame: { ref: mediaAsset.id, fromShot: "镜01 4s | 檐雨·上弦" },
+		});
 	});
 
 	it("passes a 2-to-9-line prompt editor to the document input panel", () => {
@@ -1496,6 +1565,45 @@ describe("MediaGenerationWorkspace", () => {
 			/>,
 		);
 		expect(generationApiMocks.updateSelectedGenerationAsset).not.toHaveBeenCalled();
+	});
+
+	it("matches the selected primary image by task and slot when its URL differs", () => {
+		const entry: GenerationEntry = {
+			...imageEntry,
+			id: "task-primary",
+			assets: [{ kind: "image", url: "/history-image", slotIndex: 2 }],
+		};
+		vi.mocked(useGenerationWorkspace).mockReturnValue({
+			...workspaceDefaults,
+			orderedGenerationEntries: [entry],
+		} as unknown as ReturnType<typeof useGenerationWorkspace>);
+		render(
+			<MediaGenerationWorkspace
+				historyScopeId="history-a"
+				initialPrompt=""
+				kind="image"
+				projectId="project-a"
+				selectedAssetKeys={["image:/different-selected-url"]}
+				selectedAssetKeysPersisted
+				selectedGenerationAssets={[
+					{
+						id: "selected",
+						kind: "image",
+						resourceType: "storyboard",
+						assetIndex: 2,
+						sourceAssetIndex: 2,
+						sourceTaskId: "task-primary",
+					},
+				]}
+				selectedAssetResourceId="section-a"
+				taskType="storyboard"
+				viewMode="history"
+			/>,
+		);
+		expect(screen.getByRole("checkbox", { name: "取消选入结果" })).toHaveAttribute(
+			"aria-checked",
+			"true",
+		);
 	});
 
 	it("ignores an older failed selection save after a newer toggle", async () => {
@@ -2271,12 +2379,19 @@ describe("MediaGenerationWorkspace", () => {
 			title: "舔狗金 · 提示词生成",
 		});
 		const [request] = generationApiMocks.streamGenerationText.mock.calls[0];
-		expect(request.prompt).toContain("优化 prompt：\ncinematic lighting, detailed composition");
-		expect(request.prompt).toContain("用户的输入：\n原始角色提示词");
-		expect(request.prompt).toContain("请按“优化 prompt”的风格和质量要求改写“用户的输入”");
-		expect(request.prompt).toContain("只输出优化后的提示词正文");
-		expect(request.prompt).not.toContain("输出要求");
-		expect(request.prompt).not.toContain("赛璐珞");
+		// 默认路径由服务端拼装优化 prompt：客户端只发原文和优化参数，
+		// 避免“客户端包一层、服务端再包一层”让分镜出现两份提示词。
+		expect(request.prompt).toBe("原始角色提示词");
+		expect(request.promptOptimization).toMatchObject({
+			model: "text-model",
+			referenceName: "电影质感",
+			referencePrompt: "cinematic lighting, detailed composition",
+			routeId: "text-route",
+			targetKind: "image",
+		});
+		// 有内联正文时不能把本地包 ID 发给服务端去解析。
+		expect((request.promptOptimization as { referenceId?: string }).referenceId).toBeUndefined();
+		expect(request.prompt).not.toContain("优化 prompt：");
 		expect(request).toMatchObject({
 			capabilityId: "character",
 			conversationId: "project-a-text",
@@ -2295,6 +2410,78 @@ describe("MediaGenerationWorkspace", () => {
 		);
 		expect(setPrompt).toHaveBeenCalledWith("optimized");
 		expect(setPrompt).toHaveBeenCalledWith("optimized prompt");
+	});
+
+	it("uses typed text as the optimization reference when no prompt pack is selected", async () => {
+		vi.mocked(useGenerationWorkspace).mockReturnValue({
+			...workspaceDefaults,
+			catalog: textGenerationCatalog,
+			prompt: "原始角色提示词",
+			promptReferenceItems: [promptInsertItem],
+			setPrompt: vi.fn(),
+		} as unknown as ReturnType<typeof useGenerationWorkspace>);
+
+		render(
+			<MediaGenerationWorkspace
+				historyScopeId="history-a"
+				initialPrompt="原始角色提示词"
+				kind="image"
+				projectId="project-a"
+				taskType="character"
+			/>,
+		);
+
+		fireEvent.click(screen.getByRole("button", { name: "优化提示词" }));
+		fireEvent.change(screen.getByRole("textbox", { name: "优化参考或补充要求" }), {
+			target: { value: "电影感镜头，镜头更慢" },
+		});
+		await waitFor(() => expect(screen.getByRole("button", { name: "优化" })).toBeEnabled());
+		fireEvent.click(screen.getByRole("button", { name: "优化" }));
+
+		await waitFor(() => expect(generationApiMocks.streamGenerationText).toHaveBeenCalled());
+		const [request] = generationApiMocks.streamGenerationText.mock.calls[0];
+		expect(request.prompt).toBe("原始角色提示词");
+		expect(request.promptOptimization).toMatchObject({
+			referenceName: "自定义参考",
+			referencePrompt: "电影感镜头，镜头更慢",
+		});
+		expect((request.promptOptimization as { referenceId?: string }).referenceId).toBeUndefined();
+	});
+
+	it("sends typed text beside a selected prompt pack as extra requirements", async () => {
+		vi.mocked(useGenerationWorkspace).mockReturnValue({
+			...workspaceDefaults,
+			catalog: textGenerationCatalog,
+			prompt: "原始角色提示词",
+			promptReferenceItems: [promptInsertItem],
+			setPrompt: vi.fn(),
+		} as unknown as ReturnType<typeof useGenerationWorkspace>);
+
+		render(
+			<MediaGenerationWorkspace
+				historyScopeId="history-a"
+				initialPrompt="原始角色提示词"
+				kind="image"
+				projectId="project-a"
+				taskType="character"
+			/>,
+		);
+
+		fireEvent.click(screen.getByRole("button", { name: "优化提示词" }));
+		fireEvent.click(screen.getByRole("button", { name: /电影质感/ }));
+		fireEvent.change(screen.getByRole("textbox", { name: "优化参考或补充要求" }), {
+			target: { value: "保留风铃声音" },
+		});
+		await waitFor(() => expect(screen.getByRole("button", { name: "优化" })).toBeEnabled());
+		fireEvent.click(screen.getByRole("button", { name: "优化" }));
+
+		await waitFor(() => expect(generationApiMocks.streamGenerationText).toHaveBeenCalled());
+		const [request] = generationApiMocks.streamGenerationText.mock.calls[0];
+		expect(request.promptOptimization).toMatchObject({
+			instructions: "保留风铃声音",
+			referenceName: "电影质感",
+			referencePrompt: "cinematic lighting, detailed composition",
+		});
 	});
 
 	it("lists and resolves a protected prompt pack without exposing its body", async () => {
@@ -2339,6 +2526,7 @@ describe("MediaGenerationWorkspace", () => {
 				referenceName: "受保护电影质感",
 				referencePrompt: "",
 				routeId: "text-route",
+				targetKind: "video",
 			},
 		});
 		expect(JSON.stringify(request)).not.toContain("cinematic lighting, detailed composition");
@@ -2372,7 +2560,10 @@ describe("MediaGenerationWorkspace", () => {
 
 		await waitFor(() =>
 			expect(submitGeneration).toHaveBeenCalledWith({
-				prompt: "原始角色提示词",
+				/*
+				 * 提示词没改过时不传 override：服务端按 documentContext 回填段原文，
+				 * 分镜段的标题与时长只有文档里才有。
+				 */
 				promptOptimization: expect.objectContaining({
 					capabilityId: "studio",
 					conversationTitle: "项目 · 提示词生成",
@@ -2420,7 +2611,6 @@ describe("MediaGenerationWorkspace", () => {
 
 		await waitFor(() =>
 			expect(submitGeneration).toHaveBeenCalledWith({
-				prompt: "原始角色提示词",
 				promptOptimization: expect.objectContaining({
 					capabilityId: "studio",
 					conversationTitle: "项目 · 提示词生成",
@@ -2439,6 +2629,38 @@ describe("MediaGenerationWorkspace", () => {
 			"原始角色提示词\n\ncinematic lighting, detailed composition",
 		);
 		expect(generationApiMocks.streamGenerationText).not.toHaveBeenCalled();
+	});
+
+	it("still submits the edited prompt when optimizing and generating", async () => {
+		const submitGeneration = vi.fn(async () => undefined);
+		vi.mocked(useGenerationWorkspace).mockReturnValue({
+			...workspaceDefaults,
+			catalog: textGenerationCatalog,
+			prompt: "改过的角色提示词",
+			promptReferenceItems: [promptInsertItem],
+			setPrompt: vi.fn(),
+			submitGeneration,
+		} as unknown as ReturnType<typeof useGenerationWorkspace>);
+
+		renderWithIsolatedSWR(
+			<MediaGenerationWorkspace
+				historyScopeId="history-a"
+				initialPrompt="原始角色提示词"
+				kind="image"
+				projectId="project-a"
+			/>,
+		);
+
+		fireEvent.click(screen.getByRole("button", { name: "优化提示词" }));
+		fireEvent.click(screen.getByRole("button", { name: /电影质感/ }));
+		await waitFor(() => expect(screen.getByRole("button", { name: "优化并生成" })).toBeEnabled());
+		fireEvent.click(screen.getByRole("button", { name: "优化并生成" }));
+
+		await waitFor(() =>
+			expect(submitGeneration).toHaveBeenCalledWith(
+				expect.objectContaining({ prompt: "改过的角色提示词" }),
+			),
+		);
 	});
 
 	it("does not directly generate from optimize-and-generate when no text route is available", () => {
@@ -2556,7 +2778,7 @@ describe("MediaGenerationWorkspace", () => {
 			"原始角色提示词\n\ncinematic lighting, detailed composition",
 		);
 		expect(toastMocks.warning).toHaveBeenCalledWith("没有可用文本模型", {
-			description: "已追加技能包内容。",
+			description: "已追加参考内容。",
 		});
 		expect(generationApiMocks.streamGenerationText).not.toHaveBeenCalled();
 	});
@@ -2677,6 +2899,51 @@ describe("MediaGenerationWorkspace", () => {
 				window.location.origin,
 			).toString(),
 		);
+	});
+
+	it("passes prompt-derived references into the picker so they can be removed there", () => {
+		const onRemoveReferencePreview = vi.fn();
+		const mentionAsset: MediaAsset = {
+			createdAt: "2026-01-01T00:00:00.000Z",
+			filename: "沈砚.png",
+			id: "document-image:doc-1:/shen.png",
+			kind: "image",
+			mimeType: "image/png",
+			sizeBytes: 0,
+			updatedAt: "2026-01-01T00:00:00.000Z",
+			url: "/api/v1/media-assets/shen/content",
+		};
+
+		vi.mocked(useGenerationWorkspace).mockReturnValue({
+			...workspaceDefaults,
+			kind: "video",
+			referenceCount: 2,
+			selectedRoute: {
+				...workspaceDefaults.selectedRoute,
+				adapter: "test.video",
+				kind: "video",
+				maxReferenceUrls: 2,
+			},
+		} as unknown as ReturnType<typeof useGenerationWorkspace>);
+
+		render(
+			<MediaGenerationWorkspace
+				historyScopeId="history-a"
+				initialPrompt="初始提示词"
+				kind="video"
+				referencePreviewAssets={[mentionAsset]}
+				onRemoveReferencePreview={onRemoveReferencePreview}
+			/>,
+		);
+
+		// 弹窗拿到的是和输入面板同一份合并列表，并知道有几个是 @ 引用自动占掉的名额。
+		expect(
+			screen.getByTestId("generation-dialogs").getAttribute("data-external-reference-count"),
+		).toBe("2");
+
+		fireEvent.click(screen.getByRole("button", { name: "弹窗参考 沈砚.png" }));
+
+		expect(onRemoveReferencePreview).toHaveBeenCalledWith(mentionAsset);
 	});
 
 	it("shows image delete failures as a toast instead of an input panel error", async () => {

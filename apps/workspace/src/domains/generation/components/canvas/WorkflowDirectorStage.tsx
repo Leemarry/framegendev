@@ -8,6 +8,7 @@
 import { useCallback, useMemo, useState } from "react";
 
 import { GenerationModalShell } from "@/domains/documents/components/GenerationModalShell";
+import type { MarkdownSectionContext } from "@/domains/documents/components/tiptap/section-context";
 import useSWR from "swr";
 import { getMediaAssets, uploadMediaAsset, type MediaAsset } from "@/domains/workspace/api/media";
 import { useToast } from "@/hooks/useToast";
@@ -35,10 +36,12 @@ import type { WorkflowNode } from "../../lib/workflow-schema-v4";
 export interface WorkflowDirectorStageProps {
 	node: WorkflowNode;
 	projectId: string;
+	/** 当前视频片段/分镜；AI 会把它作为场景规划上下文。 */
+	storyboard?: MarkdownSectionContext | null;
 	/** 从工作流节点外的快速助手带进来的首句描述。 */
 	assistantPrompt?: string;
 	/** 写回节点配置；与画布其他配置编辑走同一条更新路径。 */
-	onConfigChange: (config: WorkflowNode["data"]["config"]) => void;
+	onConfigChange: (config: WorkflowNode["data"]["config"], saveImmediately?: boolean) => void;
 	onClose: () => void;
 	/** 截图/视频上传后交给画布新建素材节点。 */
 	onAssets: (assets: MediaAsset[]) => void;
@@ -53,6 +56,7 @@ export interface WorkflowDirectorStageProps {
 export const WorkflowDirectorStage = ({
 	node,
 	projectId,
+	storyboard,
 	assistantPrompt,
 	onConfigChange,
 	onClose,
@@ -89,9 +93,10 @@ export const WorkflowDirectorStage = ({
 
 	/** 写回文档。只更新自己这一个键，节点配置的其它字段原样保留。 */
 	const persist = useCallback(
-		(next: DirectorProject) => {
+		(next: DirectorProject, saveImmediately = false) => {
 			setProject(next);
 			const document: DirectorStageDocument = {
+				...(raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {}),
 				version: directorStageVersion,
 				project: next,
 				updatedAt: new Date().toISOString(),
@@ -99,9 +104,10 @@ export const WorkflowDirectorStage = ({
 			// 只并这一个键：老 params.director 与提示词、模型等字段必须原样留着。
 			onConfigChange(
 				mergeDirectorStageConfig(node.data.config, document) as WorkflowNode["data"]["config"],
+				saveImmediately,
 			);
 		},
-		[node, onConfigChange],
+		[node, onConfigChange, raw],
 	);
 
 	const dataUrlToFile = (dataUrl: string, fileName: string): File => {
@@ -200,6 +206,8 @@ export const WorkflowDirectorStage = ({
 						panoramas={panoramas}
 						onRemovePanorama={onRemovePanorama}
 						project={project}
+						projectId={projectId}
+						storyboard={storyboard}
 						assistantPrompt={assistantPrompt}
 						onChange={persist}
 						onExit={busy ? undefined : onClose}

@@ -23,6 +23,7 @@ import {
 import { Badge } from "@/shared/components/ui/badge";
 import { Popover, PopoverContent, PopoverTrigger } from "@/shared/components/ui/popover";
 import { Select, SelectContent, SelectItem, SelectTrigger } from "@/shared/components/ui/select";
+import { Textarea } from "@/shared/components/ui/textarea";
 import { cn } from "@/shared/lib/utils";
 import { GenerationBrandMark, generationFamilyBrand } from "./GenerationBrandMark";
 import { displayGenerationLabelWithoutAlias } from "./generationDisplayLabels";
@@ -65,7 +66,7 @@ export const GenerationSettingsForm: React.FC<GenerationSettingsFormProps> = ({
 		: `暂无可用${kindLabel(controller.value.kind)}生成供应商`;
 	const promptSupplementReady = controller.selectedPromptSupplementItems.length > 0;
 	const promptOptimizationReady = Boolean(
-		controller.selectedPromptOptimizationItem?.id &&
+		(controller.value.kind === "video" || controller.selectedPromptOptimizationItem?.id) &&
 		(controller.selectedPromptOptimizationModel?.route || controller.codexAvailable),
 	);
 	// 视频的比例/分辨率/时长/音频由共享的 VideoGenerationFields 统一渲染，
@@ -387,9 +388,25 @@ export const GenerationSettingsForm: React.FC<GenerationSettingsFormProps> = ({
 							/>
 						</LabeledInlineControl>
 					</div>
+					<div className="grid gap-1.5">
+						<span className="pl-1 text-2xs font-semibold text-muted-foreground">
+							优化要求（可选）
+						</span>
+						<Textarea
+							aria-label="优化要求"
+							className="min-h-16 resize-y border-0 bg-muted shadow-none"
+							disabled={effectiveDisabled || !controller.value.promptOptimization.enabled}
+							placeholder="可选：补充给优化模型的要求，例如「保持灰蓝色调、不要字幕」"
+							rows={2}
+							value={controller.value.promptOptimization.instructions ?? ""}
+							onChange={(event) => controller.setPromptOptimizationInstructions(event.target.value)}
+						/>
+					</div>
 					{controller.value.promptOptimization.enabled && !promptOptimizationReady ? (
 						<p className="text-xs text-muted-foreground">
-							需要可用的提示词和文本模型后才能优化并生成。
+							{isVideoKind
+								? "需要可用的文本模型后才能优化并生成。"
+								: "需要可用的提示词和文本模型后才能优化并生成。"}
 						</p>
 					) : null}
 				</section>

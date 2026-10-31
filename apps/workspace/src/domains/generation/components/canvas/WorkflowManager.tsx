@@ -213,6 +213,7 @@ function ShotWorkflows({ projectId, documentId, shotName, section }: WorkflowMan
 							<WorkflowCanvasEditor
 								key={activeWorkflow.id}
 								workflow={activeWorkflow}
+								storyboardSection={section}
 								onUpdate={saveGraph}
 							/>
 						) : (

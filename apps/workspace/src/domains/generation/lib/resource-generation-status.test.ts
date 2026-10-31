@@ -62,6 +62,10 @@ describe("isPendingGenerationStatus / hasPendingGenerationTasks", () => {
 });
 
 describe("resourceGenerationStatusFromTask", () => {
+	it("distinguishes queued tasks from running tasks", () => {
+		expect(resourceGenerationStatusFromTask(makeTask({ status: "queued" })).label).toBe("排队中");
+		expect(resourceGenerationStatusFromTask(makeTask({ status: "running" })).label).toBe("生成中");
+	});
 	it("carries the error message as the status message when present", () => {
 		const status = resourceGenerationStatusFromTask(
 			makeTask({ status: "failed", error: "boom", message: "ignored" }),

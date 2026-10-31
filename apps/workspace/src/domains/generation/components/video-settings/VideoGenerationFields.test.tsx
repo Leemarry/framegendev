@@ -136,7 +136,12 @@ describe("VideoGenerationFields", () => {
 		expect(slider).toHaveAttribute("min", "5");
 		expect(slider).toHaveAttribute("max", "10");
 		expect(slider).toHaveAttribute("step", "5");
-		expect(screen.getByText("10")).toBeInTheDocument();
+
+		// 旁边的数值是原生数字框，靠自带的上下箭头逐格加减，不用拖滑条。
+		const input = screen.getByLabelText("视频时长秒数");
+		expect(input).toHaveAttribute("type", "number");
+		expect(input).toHaveAttribute("step", "5");
+		expect(input).toHaveValue(10);
 		expect(screen.getByText("s")).toBeInTheDocument();
 	});
 
@@ -148,7 +153,34 @@ describe("VideoGenerationFields", () => {
 		const slider = screen.getByLabelText("视频时长");
 		expect(slider).toHaveAttribute("min", "3");
 		expect(slider).toHaveAttribute("max", "15");
-		expect(screen.getByText("6")).toBeInTheDocument();
+
+		const input = screen.getByLabelText("视频时长秒数");
+		expect(input).toHaveAttribute("min", "3");
+		expect(input).toHaveAttribute("max", "15");
+		expect(input).toHaveValue(6);
+	});
+
+	it("steps the duration from the number box one second at a time", () => {
+		const { onChange } = renderFields({ duration: 5 }, [
+			{ name: "duration", label: "时长", type: "number", min: 4, max: 15, step: 1 },
+		]);
+
+		// 原生上下箭头点一下就是这个 input 事件，一次一格
+		fireEvent.change(screen.getByLabelText("视频时长秒数"), { target: { value: "6" } });
+		expect(onChange).toHaveBeenCalledWith({ duration: 6 });
+	});
+
+	it("clamps a typed duration into the declared range on blur", () => {
+		const { onChange } = renderFields({ duration: 5 }, [
+			{ name: "duration", label: "时长", type: "number", min: 4, max: 15, step: 1 },
+		]);
+
+		const input = screen.getByLabelText("视频时长秒数");
+		fireEvent.change(input, { target: { value: "99" } });
+		expect(onChange).not.toHaveBeenCalled();
+
+		fireEvent.blur(input);
+		expect(onChange).toHaveBeenLastCalledWith({ duration: 15 });
 	});
 
 	it("falls back to option buttons when the declared values are not numbers", () => {

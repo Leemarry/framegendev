@@ -202,10 +202,17 @@ export const batchGenerationSettingsFromValue = (
 		);
 		const referenceId = value.promptOptimization.referenceId?.trim();
 		const referencePrompt = value.promptOptimization.referencePrompt?.trim() ?? "";
+		const instructions = value.promptOptimization.instructions?.trim() ?? "";
 		const usesCodex = value.promptOptimization.executor === "codex";
-		if ((!optimizationRoute && !usesCodex) || (!referenceId && !referencePrompt)) return null;
+		if (
+			(!optimizationRoute && !usesCodex) ||
+			(value.kind !== "video" && !referenceId && !referencePrompt)
+		)
+			return null;
 		promptOptimization = {
+			targetKind: value.kind,
 			...(usesCodex ? { executor: "codex" as const } : {}),
+			...(instructions ? { instructions } : {}),
 			model: optimizationRoute?.model,
 			referenceId,
 			referenceName: value.promptOptimization.referenceName,

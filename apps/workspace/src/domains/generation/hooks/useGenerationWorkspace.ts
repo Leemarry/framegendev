@@ -36,6 +36,7 @@ import {
 	type GenerationTaskType,
 } from "@/domains/generation/lib/prompt-categories";
 import { promptInsertItemsFromPresets } from "@/domains/generation/lib/prompt-insertions";
+import type { SoftFirstFrame } from "@/domains/generation/lib/generation-reference-continuity";
 import type { PromptInsertItem } from "@/domains/generation/components/PromptSlashCommand";
 import type { MediaAsset } from "@/domains/workspace/api/media";
 import {
@@ -85,6 +86,7 @@ export interface UseGenerationWorkspaceOptions {
 	initialModelSelection?: StoredGenerationModelSelection;
 	initialModelSelectionKey?: string;
 	initialPrompt?: string;
+	initialPromptDraft?: string;
 	mediaAssetProjectId?: string | null;
 	modelPreferenceScopeId?: string | null;
 	notificationTarget?: GenerationNotificationOpenTarget | null;
@@ -94,6 +96,8 @@ export interface UseGenerationWorkspaceOptions {
 	projectStyleOnly?: boolean;
 	requireConversation?: boolean;
 	sectionId?: string | null;
+	/** 软首帧衔接：只在提示词里声明“第 1 张是上一镜尾帧”，不新增请求字段。 */
+	softFirstFrame?: SoftFirstFrame | null;
 	taskType?: GenerationTaskType;
 	uploadIdPrefix?: string;
 	useRawPrompt?: boolean;
@@ -126,6 +130,7 @@ export const useGenerationWorkspace = ({
 	initialModelSelection,
 	initialModelSelectionKey,
 	initialPrompt = "",
+	initialPromptDraft,
 	mediaAssetProjectId: mediaAssetProjectIdOverride,
 	modelPreferenceScopeId,
 	notificationTarget,
@@ -141,13 +146,14 @@ export const useGenerationWorkspace = ({
 	projectStyleOnly = false,
 	requireConversation = false,
 	sectionId,
+	softFirstFrame = null,
 	taskType = "studio",
 	uploadIdPrefix = "generation",
 	useRawPrompt = false,
 }: UseGenerationWorkspaceOptions = {}) => {
-	const promptRef = useRef(initialPrompt);
+	const promptRef = useRef(initialPromptDraft ?? initialPrompt);
 	const [promptSourceRefs, setPromptSourceRefs] = useState<GenerationContentSourceRef[]>([]);
-	const [prompt, setPromptState] = useState(initialPrompt);
+	const [prompt, setPromptState] = useState(initialPromptDraft ?? initialPrompt);
 	const setPrompt = useCallback((next: React.SetStateAction<string>) => {
 		const resolved =
 			typeof next === "function" ? (next as (current: string) => string)(promptRef.current) : next;
@@ -379,8 +385,9 @@ export const useGenerationWorkspace = ({
 	});
 
 	useEffect(() => {
+		if (initialPromptDraft !== undefined) return;
 		setPrompt(initialPrompt);
-	}, [initialPrompt, setPrompt]);
+	}, [initialPrompt, initialPromptDraft, setPrompt]);
 
 	const { isSubmitting, submit, submitGeneration } = useGenerationSubmit({
 		assetTitle,
@@ -418,6 +425,7 @@ export const useGenerationWorkspace = ({
 		setError,
 		setMessages,
 		setPrompt,
+		softFirstFrame,
 		taskType,
 		useRawPrompt,
 	});

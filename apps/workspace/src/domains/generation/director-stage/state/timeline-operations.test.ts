@@ -7,6 +7,7 @@ import {
 	autoKeyframe,
 	fullTimelineView,
 	keyframeAt,
+	keyframeValueFor,
 	minTimelineSpan,
 	panTimelineView,
 	timeInView,
@@ -61,6 +62,13 @@ describe("关键帧写入", () => {
 	it("时间写进数据前已吸附", () => {
 		const project = upsertKeyframe(base(), ref, 0.71, [0, 0, 0]);
 		expect(trackOf(project)?.keyframes[0]?.time).toBeCloseTo(0.7, 6);
+	});
+
+	it("机位位置和 FOV 都能从项目里读取关键帧值", () => {
+		const project = base();
+		const camera = project.cameras[0]!;
+		expect(keyframeValueFor(project, camera.id, "position")).toEqual(camera.transform.position);
+		expect(keyframeValueFor(project, camera.id, "fov")).toBe(camera.fov);
 	});
 });
 

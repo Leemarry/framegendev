@@ -1,5 +1,5 @@
 import { ChevronUp, Volume2, VolumeX } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { GenerationParam } from "../../api/generation";
 import { Popover, PopoverContent, PopoverTrigger } from "@/shared/components/ui/popover";
 import { cn } from "@/shared/lib/utils";
@@ -32,14 +32,43 @@ export function VideoGenerationSettings({
 	triggerClassName?: string;
 }) {
 	const [open, setOpen] = useState(false);
+	const triggerRef = useRef<HTMLButtonElement>(null);
+	const contentRef = useRef<HTMLDivElement>(null);
 	const summary = resolveVideoSummary(params, values);
 	const ratio = findRatioParam(params);
 	const ratioValue = ratio ? String(paramValue(ratio, values)) : "";
+
+	// 点面板以外的任何地方都要收起。
+	//
+	// Radix 自带的 pointerdown-outside 挂在 document 捕获阶段，一旦上游
+	// （画布、富文本、代码块工具栏）先一步 stopPropagation，这条监听就再也收不到，
+	// 表现成"只能点某个固定位置才关得掉"。这里在 window 捕获阶段补一道兜底：
+	// 落点既不在面板里、也不在触发按钮上，就关。
+	useEffect(() => {
+		if (!open) return;
+		const closeOnOutsidePointer = (event: PointerEvent) => {
+			const target = event.target;
+			if (!(target instanceof Node)) {
+				setOpen(false);
+				return;
+			}
+			if (contentRef.current?.contains(target)) return;
+			if (triggerRef.current?.contains(target)) return;
+			// 面板里若嵌了二级浮层（下拉、取色等），点它属于面板内部操作，不该收面板。
+			if (target instanceof Element && target.closest("[data-radix-popper-content-wrapper]")) {
+				return;
+			}
+			setOpen(false);
+		};
+		window.addEventListener("pointerdown", closeOnOutsidePointer, true);
+		return () => window.removeEventListener("pointerdown", closeOnOutsidePointer, true);
+	}, [open]);
 
 	return (
 		<Popover open={open} onOpenChange={setOpen} modal={false}>
 			<PopoverTrigger asChild>
 				<button
+					ref={triggerRef}
 					type="button"
 					disabled={disabled}
 					aria-label="生成设置"
@@ -85,6 +114,7 @@ export function VideoGenerationSettings({
 				</button>
 			</PopoverTrigger>
 			<PopoverContent
+				ref={contentRef}
 				side="top"
 				align="end"
 				aria-label="生成设置"

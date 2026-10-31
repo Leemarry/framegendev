@@ -45,9 +45,9 @@ describe("导演台规格表", () => {
 		expect(jointAngleLimit("mannequin")).toBe(90);
 	});
 
-	it("有 20 组姿势且 id 唯一", () => {
-		expect(posePresets).toHaveLength(20);
-		expect(new Set(posePresets.map((item) => item.id)).size).toBe(20);
+	it("姿势 id 唯一，包含交替步态", () => {
+		expect(new Set(posePresets.map((item) => item.id)).size).toBe(posePresets.length);
+		expect(posePresets.some((preset) => preset.id === "walk-opposite")).toBe(true);
 	});
 
 	it("每个姿势通道都必须是关节骨架里存在的通道", () => {
@@ -138,6 +138,21 @@ describe("导演台文档", () => {
 		expect(objects[0]?.futureObjectField).toEqual(["keep"]);
 		const cameras = project.cameras as Record<string, unknown>[];
 		expect(cameras[0]?.futureCameraField).toBe(true);
+	});
+
+	it("无法识别的对象、轨道或全景图不会被静默丢弃", () => {
+		const original = createDefaultStageDocument(0);
+		for (const project of [
+			{ ...original.project, objects: [{ id: "future", kind: "future-kind" }] },
+			{ ...original.project, timeline: { tracks: [{ targetId: "", keyframes: [] }] } },
+			{ ...original.project, panorama: { kind: "future", url: "" } },
+			{ ...original.project, scene: { ...original.project.scene, position: [1, 2] } },
+		]) {
+			const input = { ...original, project };
+			const before = JSON.stringify(input);
+			expect(parseDirectorStage(input).ok).toBe(false);
+			expect(JSON.stringify(input)).toBe(before);
+		}
 	});
 
 	it("群众阵列缺失时按空数组读，成员关系不受影响", () => {

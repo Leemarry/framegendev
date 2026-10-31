@@ -302,6 +302,9 @@ function DurationControl({
 	disabled?: boolean;
 	onChange: (value: string | number) => void;
 }) {
+	// 数字框要允许「打到一半」的中间态（想输 12 时先出现 1），
+	// 所以编辑期间存草稿，失焦或回车才落成真实值。
+	const [draft, setDraft] = useState<string | null>(null);
 	const declared = (param.options ?? [])
 		.map((option) => Number(option.value))
 		.filter((option) => Number.isFinite(option));
@@ -347,6 +350,16 @@ function DurationControl({
 			? numeric[0]
 			: range.min;
 
+	/** 把输入框里的字符串收敛成合法值：取最近的可选档位，再夹到区间内。 */
+	const commitDraft = (raw: string) => {
+		setDraft(null);
+		const parsed = Number(raw);
+		if (raw.trim() === "" || !Number.isFinite(parsed)) return;
+		const stepped = numeric.length > 0 ? nearest(numeric, parsed) : parsed;
+		const next = Math.min(Math.max(stepped, range.min), range.max);
+		if (next !== clamped) onChange(next);
+	};
+
 	return (
 		<div className="flex items-center gap-2">
 			<input
@@ -363,8 +376,49 @@ function DurationControl({
 					onChange(numeric.length > 0 ? nearest(numeric, next) : next);
 				}}
 			/>
-			<span className="flex h-7 min-w-11 shrink-0 items-center justify-center gap-1 rounded-md border border-border bg-muted/40 px-1.5 text-[11px] tabular-nums text-foreground">
-				{clamped}
+			{/* 数字框：浏览器自带的上下小箭头就是逐格调节（一次 = 一个 step），
+			    不用再去拖滑条。箭头默认只在悬停时出现且很窄，这里让它常显并撑宽一点。 */}
+			<span
+				className={cn(
+					"flex h-7 shrink-0 items-center gap-0.5 rounded-md border border-border bg-muted/40 pl-1 pr-0.5",
+					"text-[11px] tabular-nums text-foreground transition-colors",
+					"focus-within:border-foreground/30",
+					disabled && "opacity-50",
+				)}
+			>
+				<input
+					type="number"
+					aria-label="视频时长秒数"
+					className={cn(
+						"w-8 min-w-0 bg-transparent text-right text-[11px] tabular-nums text-foreground outline-none",
+						"disabled:cursor-not-allowed",
+						"[&::-webkit-inner-spin-button]:h-5 [&::-webkit-inner-spin-button]:w-3 [&::-webkit-inner-spin-button]:cursor-pointer [&::-webkit-inner-spin-button]:opacity-100",
+						"[&::-webkit-outer-spin-button]:opacity-100",
+					)}
+					min={range.min}
+					max={range.max}
+					step={range.step}
+					value={draft ?? String(clamped)}
+					disabled={disabled}
+					onChange={(event) => {
+						const raw = event.target.value;
+						setDraft(raw);
+						// 先按草稿显示；只要已经是一个合法的整档，就即时同步给上层，
+						// 让右侧滑条和按钮小箭头的点击都立刻有反馈。
+						const parsed = Number(raw);
+						if (raw.trim() === "" || !Number.isFinite(parsed)) return;
+						const stepped = numeric.length > 0 ? nearest(numeric, parsed) : parsed;
+						if (stepped < range.min || stepped > range.max) return;
+						if (stepped !== clamped) onChange(stepped);
+					}}
+					onBlur={(event) => commitDraft(event.target.value)}
+					onKeyDown={(event) => {
+						if (event.key === "Enter") {
+							event.preventDefault();
+							commitDraft(event.currentTarget.value);
+						}
+					}}
+				/>
 				<span className="text-muted-foreground">s</span>
 			</span>
 		</div>

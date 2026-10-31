@@ -221,6 +221,8 @@ export interface GenerationBatchRequest {
 	projectId?: string;
 	scopeId?: string;
 	items: GenerationBatchItemRequest[];
+	/** 整批共用一份提示词优化配置，由服务端执行器逐项应用。 */
+	promptOptimization?: GenerationPromptOptimizationRequest;
 }
 
 export interface GenerationBatchItemRequest {
@@ -228,14 +230,45 @@ export interface GenerationBatchItemRequest {
 	request: GenerationMessageRequest;
 }
 
+/**
+ * 批次项状态：queued → optimizing → submitting → submitted 之后由生成任务接管，
+ * completed / failed / canceled / uncertain 是终态。
+ */
+export type GenerationBatchItemStatus =
+	| "queued"
+	| "optimizing"
+	| "submitting"
+	| "submitted"
+	| "completed"
+	| "failed"
+	| "canceled"
+	| "uncertain";
+
 export interface GenerationBatchItemResponse {
 	id: string;
 	index: number;
 	taskId?: string;
-	status: string;
+	status: GenerationBatchItemStatus | string;
 	message?: string;
 	optimizedPrompt?: string;
 	error?: string;
+}
+
+export interface GenerationBatchItemRecord {
+	id: string;
+	index: number;
+	status: GenerationBatchItemStatus | string;
+	taskId?: string;
+	optimizationTaskId?: string;
+	optimizedPrompt?: string;
+	/** 优化失败但已用原始提示词继续出图：这不是生成失败。 */
+	optimizationError?: string;
+	message?: string;
+	error?: string;
+	errorCode?: string;
+	retryable?: boolean;
+	attempts?: number;
+	updatedAt?: string;
 }
 
 export interface GenerationBatchResponse {
@@ -251,9 +284,12 @@ export interface GenerationBatchTasksResponse {
 	id: string;
 	status: string;
 	total: number;
+	queued: number;
+	optimizing: number;
 	active: number;
 	completed: number;
 	failed: number;
+	items: GenerationBatchItemRecord[];
 	tasks: GenerationTaskRecord[];
 }
 
@@ -278,10 +314,26 @@ export interface GenerationPromptOptimizationRequest {
 	referenceId?: string;
 	referenceName?: string;
 	referencePrompt: string;
+	/** 可选的额外优化要求，交给优化模型一并遵守。 */
+	instructions?: string;
+	/**
+	 * 目标媒介。视频由服务端统一取 VIDEO_PROMPT_OPTIMIZE，按视频助手自己的规则
+	 * 优化；分镜视频另外追加上一镜上下文，不追加 STORYBOARD_OPTIMIZE。
+	 */
+	targetKind?: "audio" | "image" | "text" | "video";
+	/**
+	 * 视频分镜优化时是否把上一镜的原文与已保存的优化结果作为只读参考。
+	 * 缺省为 true；起段/换场/时间跳跃由服务端跳过。
+	 */
+	referencePreviousShot?: boolean;
+	historySessionId?: string;
 	params?: Record<string, unknown>;
 }
 
-export type TextExecutorType = "auto" | "route" | "codex";
+export type TextExecutorType = "auto" | "route" | "codex" | "dsh";
+
+/** 内部文本执行器可用性，键与 TextExecutorType 的取值一致。 */
+export type TextExecutorAvailability = Partial<Record<TextExecutorType, boolean>>;
 
 export interface GenerationOptimizeAndGenerateResponse {
 	optimization: GenerationMessageResponse;

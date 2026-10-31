@@ -71,7 +71,36 @@ describe("GenerationNotificationSync with the app SWR provider", () => {
 		resolveRefresh?.("refreshed tasks");
 		await screen.findByText("refreshed tasks");
 	});
+
+	it("revalidates the batch detail when a batch progress event arrives", async () => {
+		const batchFetcher = vi.fn<() => Promise<string>>().mockResolvedValue("batch queued");
+
+		render(
+			<SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+				<GenerationNotificationSync />
+				<BatchCacheProbe fetcher={batchFetcher} />
+			</SWRConfig>,
+		);
+
+		await screen.findByText("batch queued");
+		expect(batchFetcher).toHaveBeenCalledTimes(1);
+		await waitFor(() => expect(FakeEventSource.instances).toHaveLength(1));
+
+		// 批次事件先于任何子任务到达：必须靠批次缓存重拉，不能让进度卡停在排队。
+		FakeEventSource.instances[0]?.emit("generation.batch.progress", {
+			id: "generation-batch-1",
+			type: "generation.batch.progress",
+			batch: { id: "generation-batch-1", kind: "image", status: "running", total: 2 },
+		});
+
+		await waitFor(() => expect(batchFetcher).toHaveBeenCalledTimes(2));
+	});
 });
+
+const BatchCacheProbe = ({ fetcher }: { fetcher: () => Promise<string> }) => {
+	const { data } = useSWR("/generation/batches/generation-batch-1/tasks", fetcher);
+	return <div>{data ?? "loading"}</div>;
+};
 
 const TaskCacheProbe = ({ fetcher }: { fetcher: () => Promise<string> }) => {
 	const { data } = useSWR(

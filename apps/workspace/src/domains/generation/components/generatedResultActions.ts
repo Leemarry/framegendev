@@ -19,6 +19,7 @@ import {
 	saveFileToBrowserDownload,
 } from "@/domains/workspace/lib/downloads";
 import { isElectronRuntime } from "@/shared/desktop/runtime";
+import { writeClipboardText } from "@/shared/lib/clipboard";
 import { useToast } from "@/hooks/useToast";
 
 interface UseGeneratedResultActionsOptions {
@@ -153,24 +154,6 @@ export const useGeneratedResultActions = ({
 		savedKeys,
 		savingKeys,
 	};
-};
-
-const writeClipboardText = async (text: string) => {
-	if (navigator.clipboard?.writeText) {
-		await navigator.clipboard.writeText(text);
-		return;
-	}
-
-	const textarea = document.createElement("textarea");
-	textarea.value = text;
-	textarea.setAttribute("readonly", "true");
-	textarea.style.position = "fixed";
-	textarea.style.left = "-9999px";
-	document.body.appendChild(textarea);
-	textarea.select();
-	const copied = document.execCommand("copy");
-	document.body.removeChild(textarea);
-	if (!copied) throw new Error("当前浏览器不支持剪贴板写入。");
 };
 
 export const generationAssetFile = async (

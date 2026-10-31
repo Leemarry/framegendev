@@ -64,6 +64,20 @@ describe("useMediaGenerationStore optimistic statuses", () => {
 		expect(useMediaGenerationStore.getState().optimisticStatuses).toBe(before);
 	});
 
+	it("does not let an older request clear or fail a newer request", () => {
+		const store = useMediaGenerationStore.getState();
+		store.markGenerating("res-1", { taskId: "old" });
+		store.markGenerating("res-1", { taskId: "new" });
+		store.clearStatus("res-1", "old");
+		store.markFailed("res-1", { taskId: "old", expectedTaskId: "old", message: "failed" });
+		expect(useMediaGenerationStore.getState().optimisticStatuses["res-1"]).toMatchObject({
+			kind: "pending",
+			taskId: "new",
+		});
+		store.clearStatus("res-1", "new");
+		expect(useMediaGenerationStore.getState().optimisticStatuses["res-1"]).toBeUndefined();
+	});
+
 	it("clearStatuses drops every optimistic status", () => {
 		const store = useMediaGenerationStore.getState();
 		store.markGenerating("res-a");

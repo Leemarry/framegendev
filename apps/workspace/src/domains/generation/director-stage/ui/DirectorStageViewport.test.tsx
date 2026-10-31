@@ -5,7 +5,14 @@ import * as THREE from "three";
 import { createDefaultProject } from "../model/document";
 import { DirectorStageViewport, type DirectorStageHandle } from "./DirectorStageViewport";
 
-const { renderSpy } = vi.hoisted(() => ({ renderSpy: vi.fn() }));
+const { renderSpy, recordStageVideoMock } = vi.hoisted(() => ({
+	renderSpy: vi.fn(),
+	recordStageVideoMock: vi.fn(),
+}));
+
+vi.mock("../stage/video-export", () => ({
+	recordStageVideo: recordStageVideoMock,
+}));
 
 vi.mock("three", async (importOriginal) => {
 	const actual = await importOriginal<typeof import("three")>();
@@ -163,4 +170,64 @@ it("机位连拍按画幅输出，编码异常后恢复原始尺寸和相机比�
 	);
 	expect([canvas.width, canvas.height]).toEqual(originalSize);
 	expect(captureCamera!.aspect).toBe(restoredAspect);
+});
+
+it("录制把机位轨迹同步到导出相机，而不是一直用首帧机位", async () => {
+	vi.stubGlobal(
+		"ResizeObserver",
+		class {
+			observe() {}
+			disconnect() {}
+		},
+	);
+	const project = createDefaultProject();
+	const cameraId = project.activeCameraId!;
+	project.timeline.tracks = [
+		{
+			targetType: "camera",
+			targetId: cameraId,
+			property: "position",
+			keyframes: [
+				{ time: 0, value: [0, 1.55, 5.4] },
+				{ time: 1, value: [1, 1.5, 4] },
+			],
+		},
+		{
+			targetType: "camera",
+			targetId: cameraId,
+			property: "fov",
+			keyframes: [
+				{ time: 0, value: 50 },
+				{ time: 1, value: 40 },
+			],
+		},
+	];
+	let exportCamera: THREE.PerspectiveCamera | undefined;
+	recordStageVideoMock.mockImplementationOnce(
+		async ({ sample }: { sample: (time: number) => void }) => {
+			sample(1);
+			exportCamera = renderSpy.mock.lastCall![1] as THREE.PerspectiveCamera;
+			return new Blob();
+		},
+	);
+	const handle = createRef<DirectorStageHandle>();
+	render(
+		<DirectorStageViewport
+			project={project}
+			view="director"
+			selectedId={null}
+			onSelect={() => {}}
+			handleRef={handle}
+		/>,
+	);
+
+	await handle.current!.recordVideo({
+		durationSeconds: 1,
+		signal: new AbortController().signal,
+	});
+
+	expect(exportCamera!.position.x).toBeCloseTo(1);
+	expect(exportCamera!.position.y).toBeCloseTo(1.5);
+	expect(exportCamera!.position.z).toBeCloseTo(4);
+	expect(exportCamera!.fov).toBeCloseTo(40);
 });

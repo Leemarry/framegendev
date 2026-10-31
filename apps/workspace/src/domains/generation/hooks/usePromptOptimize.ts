@@ -1,8 +1,9 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
 	createGenerationConversation,
 	type GenerationFamily,
 	type GenerationContentSourceRef,
+	type GenerationMessageRequest,
 	type GenerationModelsResponse,
 	type GenerationProviderInfo,
 	type GenerationProviderType,
@@ -17,13 +18,25 @@ import {
 	providerTypeOf,
 } from "@/domains/generation/hooks/generationCatalog";
 import { providerLabel } from "@/domains/generation/hooks/generationFormatters";
+import {
+	lastUsedCodexModelId,
+	readLastUsedModelRouteId,
+} from "@/domains/generation/lib/last-used-model";
+import {
+	promptOptimizeTemplateId,
+	useSystemPromptText,
+} from "@/domains/settings/lib/system-prompt-templates";
 import { useCodexTextAvailability } from "./useCodexTextAvailability";
 
 export interface PromptOptimizeInput {
 	currentPrompt: string;
+	/** 本次优化的额外要求；选了技能包时作为补充，不选时由调用方转成自定义参考。 */
+	instructions?: string;
 	referenceId?: string;
 	referencePrompt: string;
 	referenceName: string;
+	/** 视频分镜优化时是否读取上一镜；缺省开启，服务端按“衔接”字段判定是否生效。 */
+	referencePreviousShot?: boolean;
 	sourceRefs?: GenerationContentSourceRef[];
 }
 
@@ -46,10 +59,17 @@ export interface UsePromptOptimizeOptions {
 	conversationId?: string | null;
 	conversationScopeId?: string | null;
 	conversationTitle?: string | null;
+	documentContext?: GenerationMessageRequest["documentContext"];
+	historySessionId?: string | null;
 	onOptimized: (prompt: string) => void;
 	onSuccess?: () => void;
+	/** 服务端回填后与当前提示词完全一致时调用，用于提示“没有变化”。 */
+	onUnchanged?: () => void;
+	/** 生成类型决定服务端选哪条优化提示词：视频走视频模板，其余走通用模板。 */
+	promptKind?: "audio" | "image" | "text" | "video";
 	projectId?: string | null;
 	preferCodex?: boolean;
+	referencePreviousShot?: boolean;
 	route?: GenerationRoute | null;
 	systemInstruction?: string;
 }
@@ -63,23 +83,43 @@ const promptOptimizeSystemInstruction = [
 ].join("\n");
 
 export const usePromptOptimize = ({
-	buildUserPrompt = buildPromptOptimizeUserPrompt,
+	buildUserPrompt,
 	capabilityId,
 	catalog,
 	conversationId,
 	conversationScopeId,
 	conversationTitle,
+	documentContext,
+	historySessionId,
 	onSuccess,
+	onUnchanged,
 	preferCodex = false,
+	promptKind = "image",
 	projectId,
+	referencePreviousShot = true,
 	route,
-	systemInstruction = promptOptimizeSystemInstruction,
+	systemInstruction,
 	onOptimized,
 }: UsePromptOptimizeOptions) => {
 	const [isOptimizing, setIsOptimizing] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 	const abortRef = useRef<AbortController | null>(null);
+	useEffect(
+		() => () => {
+			abortRef.current?.abort();
+			abortRef.current = null;
+		},
+		[documentContext?.documentId, documentContext?.sectionId, historySessionId],
+	);
 	const codexAvailable = useCodexTextAvailability();
+	const assistantSystemInstruction = useSystemPromptText(
+		promptOptimizeTemplateId,
+		promptOptimizeSystemInstruction,
+	);
+	// 视频优化提示词由后端唯一持有，客户端不再把一份正文发给服务端竞争。
+	const activeSystemInstruction =
+		systemInstruction ?? (promptKind === "video" ? undefined : assistantSystemInstruction);
+	const serverComposed = !buildUserPrompt;
 
 	const textRoute = preferCodex ? null : (route ?? resolveTextRoute(catalog));
 	const textExecutor = textRoute ? "route" : codexAvailable ? "codex" : null;
@@ -103,12 +143,31 @@ export const usePromptOptimize = ({
 			const normalizedProjectId = projectId?.trim() || undefined;
 
 			try {
-				const opaqueReference = !input.referencePrompt.trim() && Boolean(input.referenceId?.trim());
 				await ensurePromptOptimizeConversation({
 					conversationId,
 					conversationScopeId,
 					conversationTitle,
 				});
+				const promptOptimization = serverComposed
+					? {
+							model: textRoute?.model ?? "",
+							// 有内联正文时不再按 ID 去提示词库取；本地默认包没有服务端条目，
+							// 传了 ID 反而会让服务端解析失败。只有受保护条目才用 ID。
+							referenceId: input.referencePrompt.trim()
+								? undefined
+								: input.referenceId?.trim() || undefined,
+							referenceName: input.referenceName,
+							referencePrompt: input.referencePrompt,
+							instructions: input.instructions?.trim() || undefined,
+							routeId: textRoute?.id,
+							targetKind: promptKind,
+							historySessionId: historySessionId?.trim() || undefined,
+							referencePreviousShot:
+								promptKind === "video"
+									? (input.referencePreviousShot ?? referencePreviousShot)
+									: undefined,
+						}
+					: undefined;
 				await streamGenerationText(
 					{
 						kind: "text",
@@ -116,6 +175,7 @@ export const usePromptOptimize = ({
 						conversationId: conversationId?.trim() || undefined,
 						scopeId: conversationScopeId?.trim() || undefined,
 						projectId: normalizedProjectId,
+						documentContext: documentContext ?? undefined,
 						capabilityId,
 						familyId: textRoute?.familyId,
 						versionId: textRoute?.versionId,
@@ -123,31 +183,26 @@ export const usePromptOptimize = ({
 						provider: textRoute?.provider,
 						modelId: textRoute?.legacyModelId ?? "",
 						model: textRoute?.model ?? "",
-						prompt: opaqueReference ? input.currentPrompt : buildUserPrompt(input),
-						promptOptimization: opaqueReference
-							? {
-									model: textRoute?.model ?? "",
-									referenceId: input.referenceId?.trim() || undefined,
-									referenceName: input.referenceName,
-									referencePrompt: input.referencePrompt,
-									routeId: textRoute?.id,
-								}
-							: undefined,
+						prompt: buildUserPrompt ? buildUserPrompt(input) : input.currentPrompt,
+						promptOptimization,
 						sourceRefs: input.sourceRefs,
-						params: {
-							system_instruction: systemInstruction,
-						},
+						params: activeSystemInstruction ? { system_instruction: activeSystemInstruction } : {},
 						referenceUrls: [],
 						referenceAssetIds: [],
 					},
 					{
 						signal: controller.signal,
 						onDelta: (delta) => {
+							if (controller.signal.aborted) return;
 							accumulated += delta;
+							// 视频整段结果只以最终消息为准，流式片段不是最终段落，
+							// 不能拿半截内容覆盖用户当前提示词。
+							if (promptKind === "video" || documentContext?.sectionId || historySessionId) return;
 							const cleanedPrompt = cleanPromptOptimizeOutput(accumulated);
 							if (cleanedPrompt) onOptimized(cleanedPrompt);
 						},
 						onDone: (message) => {
+							if (controller.signal.aborted) return;
 							const finalPrompt = cleanPromptOptimizeOutput(
 								message.text?.trim() || message.message?.trim() || "",
 							);
@@ -157,6 +212,7 @@ export const usePromptOptimize = ({
 							}
 						},
 						onError: (message) => {
+							if (controller.signal.aborted) return;
 							failedMessage = message || "提示词优化失败。";
 							setError(failedMessage);
 						},
@@ -166,6 +222,9 @@ export const usePromptOptimize = ({
 				const optimizedPrompt =
 					finalOptimizedPrompt || cleanPromptOptimizeOutput(accumulated.trim());
 				if (!optimizedPrompt) return null;
+				if (optimizedPrompt.trim() === input.currentPrompt.trim()) {
+					onUnchanged?.();
+				}
 				onSuccess?.();
 				return optimizedPrompt;
 			} catch (caught) {
@@ -175,21 +234,29 @@ export const usePromptOptimize = ({
 			} finally {
 				if (abortRef.current === controller) {
 					abortRef.current = null;
+					setIsOptimizing(false);
+				} else if (!abortRef.current) {
+					setIsOptimizing(false);
 				}
-				setIsOptimizing(false);
 			}
 		},
 		[
+			activeSystemInstruction,
 			buildUserPrompt,
 			capabilityId,
 			conversationId,
 			conversationScopeId,
 			conversationTitle,
+			documentContext,
+			historySessionId,
 			onOptimized,
 			onSuccess,
+			onUnchanged,
 			projectId,
 			preferCodex,
-			systemInstruction,
+			promptKind,
+			referencePreviousShot,
+			serverComposed,
 			textExecutor,
 			textRoute,
 		],
@@ -212,22 +279,41 @@ export const usePromptOptimize = ({
 };
 
 const resolveTextRoute = (catalog?: GenerationModelsResponse): GenerationRoute | null => {
+	const remembered = readLastUsedModelRouteId("prompt-optimize");
+	// 上次显式选了「当前 Agent」，就继续走 Codex，不要偷偷换回某个文本模型。
+	if (remembered === lastUsedCodexModelId) return null;
+
 	const textRoutes = promptOptimizeModelOptions(catalog).map((option) => option.route);
-	if (textRoutes.length > 0) return preferredRoute(textRoutes) ?? textRoutes[0] ?? null;
+	if (textRoutes.length > 0) {
+		return preferredRoute(textRoutes, "prompt-optimize") ?? textRoutes[0] ?? null;
+	}
 	return null;
 };
 
-const buildPromptOptimizeUserPrompt = (input: PromptOptimizeInput) => {
-	const currentPrompt = input.currentPrompt.trim();
-	const referencePrompt = input.referencePrompt.trim();
-	return `优化 prompt：
-${referencePrompt}
+/**
+ * 优化模型选择器的默认项：上一次真正用过的那个优先，没记过再按老规则
+ * （Codex 可用时默认 Codex，否则用目录里的推荐文本模型）。
+ */
+export const defaultPromptOptimizeModelOption = (
+	options: readonly PromptOptimizeModelOption[],
+	codexAvailable: boolean,
+): PromptOptimizeModelOption | null => {
+	const remembered = readLastUsedModelRouteId("prompt-optimize");
+	if (remembered === lastUsedCodexModelId) return codexAvailable ? null : firstOption(options);
 
-用户的输入：
-${currentPrompt}
+	const rememberedOption = options.find((option) => option.id === remembered);
+	if (rememberedOption) return rememberedOption;
 
-请按“优化 prompt”的风格和质量要求改写“用户的输入”，只输出优化后的提示词正文，不要任何解释或额外内容。`;
+	if (!remembered && codexAvailable) return null;
+
+	const route = preferredRoute(
+		options.map((option) => option.route),
+		"prompt-optimize",
+	);
+	return options.find((option) => option.route.id === route?.id) ?? firstOption(options);
 };
+
+const firstOption = (options: readonly PromptOptimizeModelOption[]) => options[0] ?? null;
 
 const cleanPromptOptimizeOutput = (value: string) => {
 	let text = stripThinkTags(value).trim();

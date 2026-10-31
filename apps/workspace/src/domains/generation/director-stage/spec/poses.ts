@@ -25,7 +25,7 @@ export interface PosePreset {
 	controls: PoseControls;
 }
 
-/** 20 组整身姿势，顺序即预设网格顺序。 */
+/** 整身姿势，顺序即预设网格顺序。 */
 export const posePresets: readonly PosePreset[] = [
 	{ id: "stand", label: "站立", controls: {} },
 	{
@@ -50,6 +50,18 @@ export const posePresets: readonly PosePreset[] = [
 			"rightHip.pitch": 20,
 			"leftKnee.bend": 12,
 			"rightKnee.bend": 4,
+		},
+	},
+	{
+		id: "walk-opposite",
+		label: "行走（另一侧）",
+		controls: {
+			"leftShoulder.pitch": -20,
+			"rightShoulder.pitch": 20,
+			"leftHip.pitch": 20,
+			"rightHip.pitch": -20,
+			"leftKnee.bend": 4,
+			"rightKnee.bend": 12,
 		},
 	},
 	{

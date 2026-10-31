@@ -325,6 +325,54 @@ describe("ReferenceSelectionDialog", () => {
 
 		expect(onToggleReference).not.toHaveBeenCalled();
 	});
+
+	it("explains which references used up the limit and lets them be removed from the picker", () => {
+		const onRemoveReference = vi.fn();
+		const onToggleReference = vi.fn();
+		const mentionAsset = mediaAsset({
+			id: "mention-image",
+			filename: "沈砚.png",
+			url: "/api/v1/media-assets/mention-image/content",
+		});
+
+		render(
+			<ReferenceSelectionDialog
+				disabled={false}
+				entries={[]}
+				externalReferenceCount={2}
+				inputId="reference-upload"
+				isUploading={false}
+				maxReferences={2}
+				mediaAssets={[mediaAsset()]}
+				open
+				referenceBadges={{ "mention-image": "来自 沈砚" }}
+				referenceCount={3}
+				references={[mentionAsset]}
+				requiresReference={false}
+				selectableKinds={new Set(["image"])}
+				selectedAssetIds={[]}
+				onOpenChange={vi.fn()}
+				onRefreshAssets={vi.fn()}
+				onRemoveReference={onRemoveReference}
+				onToggleReference={onToggleReference}
+				onUpload={vi.fn()}
+			/>,
+		);
+
+		// 名额被 @ 引用占满时，素材会置灰；必须说清是谁占的，而不是让用户以为点不动。
+		expect(screen.getByText("已选 3 / 2 个")).toBeTruthy();
+		expect(screen.getByText(/提示词里的 @ 引用已带入 2 个/)).toBeTruthy();
+		expect(screen.getByText("来自 沈砚")).toBeTruthy();
+		expect(
+			screen.getByRole("button", { name: "选择 still.png" }).getAttribute("disabled"),
+		).not.toBeNull();
+
+		// 自动带入的参考就在弹窗的参考条里，可以直接删掉腾出名额。
+		fireEvent.click(screen.getByRole("button", { name: "移除 沈砚.png" }));
+
+		expect(onRemoveReference).toHaveBeenCalledWith(mentionAsset);
+		expect(onToggleReference).not.toHaveBeenCalled();
+	});
 });
 
 describe("MaterialLibraryImportDialog", () => {

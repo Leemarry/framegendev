@@ -20,11 +20,14 @@ import { resolveGenerationRouteParamControls } from "@/domains/generation/compon
 import type { PromptInsertItem } from "@/domains/generation/components/PromptSlashCommand";
 import { useGenerationCountControl } from "@/domains/generation/components/useGenerationCountControl";
 import {
+	findConfiguredGenerationRoute,
+	findUsableGenerationRoute,
 	isConfiguredRoute,
 	maxReferenceUrlsForRoute,
 	preferredRoute,
 } from "@/domains/generation/hooks/generationCatalog";
 import {
+	defaultPromptOptimizeModelOption,
 	promptOptimizeModelOptions as listPromptOptimizeModelOptions,
 	type PromptOptimizeModelOption,
 } from "@/domains/generation/hooks/usePromptOptimize";
@@ -36,10 +39,13 @@ import {
 } from "@/domains/generation/stores/batch-generation-settings";
 import type { GenerationPreferenceCategory } from "@/domains/generation/lib/generation-preference-category";
 import {
+	defaultPromptPackId,
+	rememberPromptPackId,
+} from "@/domains/generation/lib/last-used-model";
+import {
 	generationPresetPayloadVersion,
 	generationPresetRestoreFromPayload,
 	normalizeGenerationPresetName,
-	readLegacyGenerationPresets,
 	type GenerationPresetPayload,
 	type GenerationPresetView,
 } from "@/domains/generation/lib/generation-presets";
@@ -67,6 +73,7 @@ export interface GenerationSettingsFormController {
 	codexAvailable: boolean;
 	deleteGenerationPreset: (id: string) => Promise<void>;
 	error: string | null;
+	canSaveGenerationPreset: boolean;
 	generationCountControl: ReturnType<typeof useGenerationCountControl>["generationCountControl"];
 	generationPresets: GenerationPresetView[];
 	hasAvailableRoute: boolean;
@@ -80,6 +87,7 @@ export interface GenerationSettingsFormController {
 	maxReferenceImages?: number;
 	mutateMediaAssets: () => void | Promise<unknown>;
 	promptInsertItems: PromptInsertItem[];
+	promptOptimizationInstructions: string;
 	promptOptimizationModelOptions: PromptOptimizeModelOption[];
 	promptSupplementEnabled: boolean;
 	referenceDialogOpen: boolean;
@@ -100,6 +108,7 @@ export interface GenerationSettingsFormController {
 	visibleVersions: GenerationVersion[];
 	applyGenerationPreset: (id: string) => void;
 	setPromptOptimizationEnabled: (enabled: boolean) => void;
+	setPromptOptimizationInstructions: (instructions: string) => void;
 	setPromptOptimizationItemId: (id: string | null) => void;
 	setPromptOptimizationRouteId: (id: string) => void;
 	setPromptSupplementEnabled: (enabled: boolean) => void;
@@ -155,7 +164,6 @@ export const useGenerationSettingsForm = ({
 		{ revalidateOnFocus: false },
 	);
 	const presetRecords = useMemo(() => presetData ?? [], [presetData]);
-	const importedLegacyPresetsRef = useRef(false);
 	const valueRef = useRef(value);
 	const onValueChangeRef = useRef(onValueChange);
 	const initializedKeyRef = useRef("");
@@ -173,6 +181,8 @@ export const useGenerationSettingsForm = ({
 	const [promptOptimizationDraftRouteId, setPromptOptimizationDraftRouteId] = useState("");
 	const promptOptimizationDraftRouteIdRef = useRef("");
 	const promptOptimizationDraftRouteClearedRef = useRef(false);
+	const [promptOptimizationInstructions, setPromptOptimizationInstructionsState] = useState("");
+	const promptOptimizationInstructionsRef = useRef("");
 	const [referenceDialogOpen, setReferenceDialogOpen] = useState(false);
 	const [isUploadingReference, setIsUploadingReference] = useState(false);
 	const [error, setError] = useState<string | null>(null);
@@ -182,33 +192,6 @@ export const useGenerationSettingsForm = ({
 	useEffect(() => {
 		onValueChangeRef.current = onValueChange;
 	}, [onValueChange]);
-	// 服务端还没有预设时，把旧版本地预设一次性导入当前项目；本地数据保持原样。
-	useEffect(() => {
-		if (!projectId || importedLegacyPresetsRef.current) return;
-		if (!presetData || presetData.length > 0) return;
-		const legacyPresets = readLegacyGenerationPresets(kind);
-		if (legacyPresets.length === 0) return;
-		importedLegacyPresetsRef.current = true;
-		void (async () => {
-			try {
-				for (const preset of legacyPresets) {
-					await putGenerationPreset(projectId, {
-						kind,
-						name: preset.name,
-						payload: {
-							params: preset.params,
-							routeId: preset.routeId,
-							version: generationPresetPayloadVersion,
-						},
-					});
-				}
-				await mutatePresets();
-			} catch (error) {
-				console.error("导入本地生成预设失败，本地数据已保留", error);
-			}
-		})();
-	}, [kind, mutatePresets, presetData, projectId]);
-
 	const commitValue = useCallback((next: GenerationSettingsValue, notify = true) => {
 		const changed = !sameGenerationSettingsValue(valueRef.current, next);
 		if (next.routeId) routeParamsRef.current[next.routeId] = { ...next.params };
@@ -226,13 +209,10 @@ export const useGenerationSettingsForm = ({
 			return;
 		}
 		const optimizationOptions = listPromptOptimizeModelOptions(workspace.catalog);
-		const preferredOptimizationRoute = preferredRoute(
-			optimizationOptions.map((option) => option.route),
+		const preferredOptimizationModel = defaultPromptOptimizeModelOption(
+			optimizationOptions,
+			codexAvailable,
 		);
-		const preferredOptimizationModel =
-			optimizationOptions.find((option) => option.route.id === preferredOptimizationRoute?.id) ??
-			optimizationOptions[0] ??
-			null;
 
 		if (initializedKeyRef.current !== initializationKey) {
 			let next = resolveGenerationSettingsValue({
@@ -268,6 +248,7 @@ export const useGenerationSettingsForm = ({
 					: (storedSettings?.promptOptimizeRouteId ?? ""),
 				optimizationOptions,
 				preferredOptimizationModel,
+				codexAvailable,
 			);
 			const optimizationEnabled = usesContextValue
 				? recordNestedBoolean(defaultValue, "promptOptimization", "enabled")
@@ -278,6 +259,9 @@ export const useGenerationSettingsForm = ({
 			const optimizationDraftModel = optimizationOptions.find(
 				(option) => option.id === optimizationDraftRouteId,
 			);
+			const optimizationInstructions = usesContextValue
+				? recordNestedString(defaultValue, "promptOptimization", "instructions")
+				: (storedSettings?.promptOptimizeInstructions ?? "");
 
 			promptSupplementEnabledRef.current = supplementEnabled;
 			setPromptSupplementEnabledState(supplementEnabled);
@@ -289,10 +273,17 @@ export const useGenerationSettingsForm = ({
 			promptOptimizationDraftRouteIdRef.current = optimizationDraftRouteId;
 			promptOptimizationDraftRouteClearedRef.current = false;
 			setPromptOptimizationDraftRouteId(optimizationDraftRouteId);
+			promptOptimizationInstructionsRef.current = optimizationInstructions;
+			setPromptOptimizationInstructionsState(optimizationInstructions);
 			next = {
 				...next,
 				promptOptimization: optimizationEnabled
-					? promptOptimizationValue(optimizationDraftItem, optimizationDraftModel, codexAvailable)
+					? promptOptimizationValue(
+							optimizationDraftItem,
+							optimizationDraftModel,
+							codexAvailable,
+							optimizationInstructions,
+						)
 					: { enabled: false },
 				promptSupplements: supplementEnabled
 					? promptSupplementValues(supplementDraftItemIds, workspace.promptReferenceItems)
@@ -323,6 +314,7 @@ export const useGenerationSettingsForm = ({
 					promptOptimizationDraftRouteIdRef.current,
 					optimizationOptions,
 					preferredOptimizationModel,
+					codexAvailable,
 				);
 		if (!sameStringList(promptSupplementDraftItemIdsRef.current, supplementDraftItemIds)) {
 			promptSupplementDraftItemIdsRef.current = supplementDraftItemIds;
@@ -351,7 +343,12 @@ export const useGenerationSettingsForm = ({
 		const next: GenerationSettingsValue = {
 			...normalized,
 			promptOptimization: current.promptOptimization.enabled
-				? promptOptimizationValue(optimizationDraftItem, optimizationDraftModel, codexAvailable)
+				? promptOptimizationValue(
+						optimizationDraftItem,
+						optimizationDraftModel,
+						codexAvailable,
+						promptOptimizationInstructionsRef.current,
+					)
 				: { enabled: false },
 			promptSupplements: promptSupplementEnabledRef.current
 				? promptSupplementValues(supplementDraftItemIds, workspace.promptReferenceItems)
@@ -415,6 +412,7 @@ export const useGenerationSettingsForm = ({
 		}
 		const stored = {
 			...batchGenerationStoredSettingsFromValue(workspace.catalog, value),
+			promptOptimizeInstructions: promptOptimizationInstructions || undefined,
 			promptOptimizeItemId: promptOptimizationDraftItemId ?? undefined,
 			promptOptimizeRouteId: promptOptimizationDraftRouteId || undefined,
 			promptSupplementItemIds:
@@ -436,6 +434,7 @@ export const useGenerationSettingsForm = ({
 		preferenceCategory,
 		promptOptimizationDraftItemId,
 		promptOptimizationDraftRouteId,
+		promptOptimizationInstructions,
 		promptSupplementDraftItemIds,
 		promptSupplementEnabled,
 		setCategoryStoredSettings,
@@ -550,6 +549,7 @@ export const useGenerationSettingsForm = ({
 				workspace.catalog.routes.filter(
 					(item) => item.familyId === familyId && item.kind === kind && isConfiguredRoute(item),
 				),
+				kind,
 			);
 			if (route) updateModelRoute(route.versionId, route.id);
 		},
@@ -557,25 +557,33 @@ export const useGenerationSettingsForm = ({
 	);
 	const generationPresets = useMemo<GenerationPresetView[]>(
 		() =>
-			presetRecords.map((preset) => ({
-				available: workspace.catalog.routes.some(
-					(route) =>
-						route.id === generationPresetRestoreFromPayload(preset.payload).routeId &&
-						route.kind === kind &&
-						isConfiguredRoute(route),
-				),
-				id: preset.id,
-				name: preset.name,
-			})),
-		[kind, presetRecords, workspace.catalog.routes],
+			presetRecords.map((preset) => {
+				const restore = generationPresetRestoreFromPayload(preset.payload);
+				return {
+					available: Boolean(
+						findUsableGenerationRoute(
+							workspace.catalog.routes,
+							kind,
+							restore.routeId,
+							value.routeId,
+						),
+					),
+					id: preset.id,
+					name: preset.name,
+				};
+			}),
+		[kind, presetRecords, value.routeId, workspace.catalog.routes],
 	);
 	const applyGenerationPreset = useCallback(
 		(id: string) => {
 			const preset = presetRecords.find((item) => item.id === id);
 			if (!preset) return;
 			const restore = generationPresetRestoreFromPayload(preset.payload);
-			const route = workspace.catalog.routes.find(
-				(item) => item.id === restore.routeId && item.kind === kind && isConfiguredRoute(item),
+			const route = findUsableGenerationRoute(
+				workspace.catalog.routes,
+				kind,
+				restore.routeId,
+				valueRef.current.routeId,
 			);
 			if (!route) {
 				toast.error("预设的模型已不可用，请重新选择模型后再保存一条");
@@ -609,9 +617,14 @@ export const useGenerationSettingsForm = ({
 	const saveGenerationPreset = useCallback(
 		async (name: string) => {
 			if (!projectId) throw new Error("当前没有可保存预设的项目");
-			const route = workspace.catalog.routes.find((item) => item.id === valueRef.current.routeId);
+			const route = findConfiguredGenerationRoute(
+				workspace.catalog.routes,
+				kind,
+				valueRef.current.routeId,
+			);
+			if (!route) throw new Error("当前模型不可用，无法保存预设");
 			const payload: GenerationPresetPayload = {
-				familyId: route?.familyId,
+				familyId: route.familyId,
 				params: valueRef.current.params,
 				promptOptimization: {
 					enabled: valueRef.current.promptOptimization.enabled,
@@ -622,9 +635,9 @@ export const useGenerationSettingsForm = ({
 					enabled: promptSupplementEnabledRef.current,
 					itemIds: promptSupplementDraftItemIdsRef.current,
 				},
-				routeId: valueRef.current.routeId,
+				routeId: route.id,
 				version: generationPresetPayloadVersion,
-				versionId: route?.versionId,
+				versionId: route.versionId,
 			};
 			const presetName = normalizeGenerationPresetName(name);
 			await putGenerationPreset(projectId, {
@@ -658,14 +671,10 @@ export const useGenerationSettingsForm = ({
 		() => (workspace.hasLiveCatalog ? listPromptOptimizeModelOptions(workspace.catalog) : []),
 		[workspace.catalog, workspace.hasLiveCatalog],
 	);
-	const preferredPromptOptimizationModel = useMemo(() => {
-		const route = preferredRoute(promptOptimizationModelOptions.map((option) => option.route));
-		return (
-			promptOptimizationModelOptions.find((option) => option.route.id === route?.id) ??
-			promptOptimizationModelOptions[0] ??
-			null
-		);
-	}, [promptOptimizationModelOptions]);
+	const preferredPromptOptimizationModel = useMemo(
+		() => defaultPromptOptimizeModelOption(promptOptimizationModelOptions, codexAvailable),
+		[codexAvailable, promptOptimizationModelOptions],
+	);
 	const selectedPromptOptimizationModel =
 		promptOptimizationModelOptions.find((option) => option.id === promptOptimizationDraftRouteId) ??
 		null;
@@ -735,6 +744,7 @@ export const useGenerationSettingsForm = ({
 						promptOptimizationDraftRouteIdRef.current,
 						promptOptimizationModelOptions,
 						preferredPromptOptimizationModel,
+						codexAvailable,
 					);
 			promptOptimizationDraftItemIdRef.current = itemId;
 			setPromptOptimizationDraftItemId(itemId);
@@ -744,7 +754,12 @@ export const useGenerationSettingsForm = ({
 			const model = promptOptimizationModelOptions.find((option) => option.id === routeId);
 			commitValue({
 				...valueRef.current,
-				promptOptimization: promptOptimizationValue(item, model, codexAvailable),
+				promptOptimization: promptOptimizationValue(
+					item,
+					model,
+					codexAvailable,
+					promptOptimizationInstructionsRef.current,
+				),
 			});
 		},
 		[
@@ -760,6 +775,7 @@ export const useGenerationSettingsForm = ({
 		(id: string | null) => {
 			promptOptimizationDraftItemIdRef.current = id;
 			promptOptimizationDraftItemClearedRef.current = id === null;
+			if (id) rememberPromptPackId(id);
 			setPromptOptimizationDraftItemId(id);
 			if (!valueRef.current.promptOptimization.enabled) return;
 			const item = id
@@ -771,7 +787,12 @@ export const useGenerationSettingsForm = ({
 				) ?? null;
 			commitValue({
 				...valueRef.current,
-				promptOptimization: promptOptimizationValue(item, model, codexAvailable),
+				promptOptimization: promptOptimizationValue(
+					item,
+					model,
+					codexAvailable,
+					promptOptimizationInstructionsRef.current,
+				),
 			});
 		},
 		[commitValue, codexAvailable, promptOptimizationModelOptions, workspace.promptReferenceItems],
@@ -789,10 +810,32 @@ export const useGenerationSettingsForm = ({
 			const model = promptOptimizationModelOptions.find((option) => option.id === id) ?? null;
 			commitValue({
 				...valueRef.current,
-				promptOptimization: promptOptimizationValue(item, model, codexAvailable),
+				promptOptimization: promptOptimizationValue(
+					item,
+					model,
+					codexAvailable,
+					promptOptimizationInstructionsRef.current,
+				),
 			});
 		},
 		[commitValue, codexAvailable, promptOptimizationModelOptions, workspace.promptReferenceItems],
+	);
+	// 优化要求是自由文本：刷新输入即提交，清空后不再随请求发出。
+	const setPromptOptimizationInstructions = useCallback(
+		(instructions: string) => {
+			promptOptimizationInstructionsRef.current = instructions;
+			setPromptOptimizationInstructionsState(instructions);
+			if (!valueRef.current.promptOptimization.enabled) return;
+			const trimmed = instructions.trim();
+			const promptOptimization = { ...valueRef.current.promptOptimization };
+			if (trimmed) {
+				promptOptimization.instructions = trimmed;
+			} else {
+				delete promptOptimization.instructions;
+			}
+			commitValue({ ...valueRef.current, promptOptimization });
+		},
+		[commitValue],
 	);
 
 	const supportsReferenceImages =
@@ -883,6 +926,7 @@ export const useGenerationSettingsForm = ({
 	return {
 		catalog: workspace.catalog,
 		codexAvailable,
+		canSaveGenerationPreset: Boolean(projectId) && Boolean(value.routeId) && hasAvailableRoute,
 		applyGenerationPreset,
 		deleteGenerationPreset,
 		error,
@@ -899,6 +943,7 @@ export const useGenerationSettingsForm = ({
 		maxReferenceImages,
 		mutateMediaAssets: workspace.mutateMediaAssets,
 		promptInsertItems: workspace.promptReferenceItems,
+		promptOptimizationInstructions,
 		promptOptimizationModelOptions,
 		promptSupplementEnabled,
 		referenceDialogOpen,
@@ -918,6 +963,7 @@ export const useGenerationSettingsForm = ({
 		visibleFamilyRoutes,
 		visibleVersions,
 		setPromptOptimizationEnabled,
+		setPromptOptimizationInstructions,
 		setPromptOptimizationItemId,
 		setPromptOptimizationRouteId,
 		setPromptSupplementEnabled,
@@ -946,9 +992,11 @@ const promptOptimizationValue = (
 	item: PromptInsertItem | null | undefined,
 	model: PromptOptimizeModelOption | null | undefined,
 	codexAvailable: boolean,
+	instructions?: string,
 ) => ({
 	enabled: true,
 	...(!model && codexAvailable ? { executor: "codex" as const } : {}),
+	...(instructions?.trim() ? { instructions: instructions.trim() } : {}),
 	...(model ? { label: model.route.label.trim() || model.route.id, routeId: model.route.id } : {}),
 	...(item
 		? {
@@ -980,19 +1028,22 @@ const resolvePromptOptimizationDraftItemId = (
 	if (normalizedItemId && promptItems.some((item) => item.id === normalizedItemId)) {
 		return normalizedItemId;
 	}
-	return promptItems[0]?.id ?? null;
+	return defaultPromptPackId(promptItems) || promptItems[0]?.id || null;
 };
 
 const resolvePromptOptimizationDraftRouteId = (
 	routeId: string,
 	modelOptions: readonly PromptOptimizeModelOption[],
 	preferredModel: PromptOptimizeModelOption | null,
+	codexAvailable: boolean,
 ) => {
 	const normalizedRouteId = routeId.trim();
 	if (normalizedRouteId && modelOptions.some((option) => option.id === normalizedRouteId)) {
 		return normalizedRouteId;
 	}
-	return preferredModel?.id ?? modelOptions[0]?.id ?? "";
+	if (preferredModel) return preferredModel.id;
+	// preferredModel 为 null 有两种含义：上次选的是 Codex，或目录里根本没有文本模型。
+	return codexAvailable ? "" : (modelOptions[0]?.id ?? "");
 };
 
 const promptSupplementValues = (

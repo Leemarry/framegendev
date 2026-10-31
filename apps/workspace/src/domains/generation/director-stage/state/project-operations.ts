@@ -180,6 +180,7 @@ const normalizeTransform = (
 		scaleRange ? clampToRange(item, scaleRange, 1) : item,
 	) as Vec3;
 	return {
+		...transform,
 		position: transform.position,
 		rotation: transform.rotation,
 		scale,

@@ -19,6 +19,7 @@ import {
 	type AssetBinaryStore,
 } from "../model/asset-store";
 import type { DirectorProject } from "../model/document";
+import type { DirectorScenePlan } from "../model/scene-plan";
 import { captureShotName } from "../spec/capture";
 import { autoKeyframe } from "../state/timeline-operations";
 import {
@@ -46,6 +47,7 @@ import { DirectorTimeline } from "./DirectorTimeline";
 import { DirectorTopBar } from "./DirectorTopBar";
 import { DirectorStageViewport, type DirectorStageHandle } from "./DirectorStageViewport";
 import { DirectorAssistantPanel } from "./DirectorAssistantPanel";
+import { useDirectorSceneAssistant } from "./useDirectorSceneAssistant";
 import { DirectorTransformPanel } from "./DirectorTransformPanel";
 import {
 	addCamera,
@@ -61,10 +63,11 @@ import {
 	setObjectTransform,
 	setPanorama,
 } from "../state/project-operations";
-import { buildAssistantScene } from "../state/assistant-scene";
 import { defaultBodyTypeId, type BodyTypeId } from "../spec/body-types";
 import type { GeometryKind } from "../spec/scene";
 import { fullTimelineView, type TimelineView } from "../state/timeline-operations";
+import { applyDirectorScenePlan } from "../state/assistant-scene";
+import type { MarkdownSectionContext } from "@/domains/documents/components/tiptap/section-context";
 import {
 	createHistory,
 	type DirectorHistory,
@@ -125,9 +128,13 @@ export interface DirectorStageShellProps {
 	/** 导演台里断开某条连线。 */
 	onRemovePanorama?: (edgeId: string, sourceNodeId: string) => void;
 	project: DirectorProject;
-	/** 从工作流节点外的快速助手带进来的首句描述；打开后自动应用一次。 */
+	/** 节点所属项目；AI 场景计划走项目级接口。 */
+	projectId?: string | null;
+	/** 当前视频片段/分镜；AI 会把它作为场景规划上下文。 */
+	storyboard?: MarkdownSectionContext | null;
+	/** 从工作流节点外的快速助手带进来的首句描述；送入同一个 AI 会话。 */
 	assistantPrompt?: string;
-	onChange: (project: DirectorProject) => void;
+	onChange: (project: DirectorProject, saveImmediately?: boolean) => void;
 	/** 截图完成后回调；由调用方负责上传并落成节点。 */
 	onCapture?: (shots: DirectorCaptureShot[]) => void;
 	/** 导出视频成功后交给调用方（上传 + 建视频节点）。 */
@@ -141,6 +148,8 @@ export const DirectorStageShell = ({
 	panoramas,
 	onRemovePanorama,
 	project,
+	projectId,
+	storyboard,
 	assistantPrompt,
 	onChange,
 	onCapture,
@@ -191,9 +200,31 @@ export const DirectorStageShell = ({
 	const [assistantOpen, setAssistantOpen] = useState(false);
 	const [assistantSeed, setAssistantSeed] = useState<{
 		prompt: string;
-		summary: string;
+		key: number;
 	} | null>(null);
-	const appliedAssistantPromptRef = useRef<string | null>(null);
+	const assistantSeedSeq = useRef(0);
+	const assistant = useDirectorSceneAssistant({ projectId, storyboard });
+	const [previewProject, setPreviewProject] = useState<DirectorProject | null>(null);
+	const [previewView, setPreviewView] = useState<DirectorStageView>("camera");
+	const [previewTime, setPreviewTime] = useState(0);
+	const [previewPlaying, setPreviewPlaying] = useState(false);
+	// The preview is based on a snapshot. Any independent project edit makes it
+	// stale, so require a fresh preview before showing the plan again.
+	useEffect(() => {
+		setPreviewProject(null);
+		setPreviewPlaying(false);
+	}, [project]);
+	useEffect(() => {
+		if (!previewProject || !previewPlaying) return;
+		let last = performance.now();
+		const timer = window.setInterval(() => {
+			const now = performance.now();
+			const delta = (now - last) / 1000;
+			last = now;
+			setPreviewTime((current) => (current + delta) % previewProject.timeline.durationSeconds);
+		}, 33);
+		return () => window.clearInterval(timer);
+	}, [previewProject, previewPlaying]);
 	const [helpOpen, setHelpOpen] = useState(false);
 	/** 时间轴高度：可拖拽调整，默认与限位取上游常量（见 `timelineLimits`）。 */
 	const [timelineOpen, setTimelineOpen] = useState(false);
@@ -204,6 +235,8 @@ export const DirectorStageShell = ({
 	const [history, setHistory] = useState<DirectorHistory>(() => createHistory(project));
 	const historyRef = useRef(history);
 	historyRef.current = history;
+	const projectRef = useRef(project);
+	projectRef.current = project;
 
 	// 时长变了就把视野重置到全长，否则窗口可能停在已经不存在的区间。
 	useEffect(() => {
@@ -234,27 +267,24 @@ export const DirectorStageShell = ({
 	}, [panoramas, project, onChange]);
 
 	/** 记一步并通知外层；同引用不入栈。 */
-	const commit = (next: DirectorProject) => {
+	const commit = (next: DirectorProject, skipAutoKey = false) => {
 		// 自动帧：只在开着且有选中对象时补帧，改的必须是能记帧的属性才会写。
 		const keyed =
-			autoKeyframeRef.current && selectedIdRef.current
-				? autoKeyframe(project, next, selectedIdRef.current, timeRef.current)
+			!skipAutoKey && autoKeyframeRef.current && selectedIdRef.current
+				? autoKeyframe(projectRef.current, next, selectedIdRef.current, timeRef.current)
 				: next;
 		setHistory((current) => pushHistory(current, keyed));
-		onChange(keyed);
+		onChange(keyed, skipAutoKey);
 	};
 
 	// 节点外的快速助手只负责把第一句带进来；之后的对话仍在导演台内继续，
-	// 避免父组件每次保存节点时重复添加角色或道具。
+	// 同一份会话状态不因节点保存而重建。
 	useEffect(() => {
 		const prompt = assistantPrompt?.trim();
-		if (!prompt || appliedAssistantPromptRef.current === prompt) return;
-		appliedAssistantPromptRef.current = prompt;
+		if (!prompt) return;
 		setAssistantOpen(true);
-		const result = buildAssistantScene(project, prompt);
-		setAssistantSeed({ prompt, summary: result.summary });
-		if (result.project !== project) commit(result.project);
-	}, [assistantPrompt, project]);
+		setAssistantSeed({ prompt, key: ++assistantSeedSeq.current });
+	}, [assistantPrompt]);
 
 	const undo = () => {
 		const next = undoHistory(historyRef.current);
@@ -523,11 +553,22 @@ export const DirectorStageShell = ({
 		setCrowdAddOpen(false);
 	};
 
-	/** 把一句自然语言描述翻译成可继续编辑的基础场景。 */
-	const applyAssistantPrompt = (prompt: string) => {
-		const result = buildAssistantScene(project, prompt);
-		if (result.project !== project) commit(result.project);
-		return result.summary;
+	const applyAssistantPrompt = (prompt: string, skill?: string, previousPlan?: DirectorScenePlan) =>
+		assistant.generate(prompt, projectRef.current, skill, previousPlan);
+	const previewAssistantPlan = (plan: DirectorScenePlan | null) => {
+		setPreviewPlaying(false);
+		setPreviewTime(0);
+		setPreviewView("camera");
+		setPreviewProject(plan ? applyDirectorScenePlan(projectRef.current, plan) : null);
+	};
+	const confirmAssistantPlan = (plan: DirectorScenePlan) => {
+		const next = applyDirectorScenePlan(projectRef.current, plan);
+		if (next !== projectRef.current) commit(next, true);
+	};
+
+	const closeAssistant = () => {
+		assistant.cancel();
+		setAssistantOpen(false);
 	};
 
 	/**
@@ -614,8 +655,8 @@ export const DirectorStageShell = ({
 		>
 			{/* 顶栏：上游 header.top-bar，70px 三列栅格 */}
 			<DirectorTopBar
-				view={view}
-				onViewChange={setView}
+				view={previewProject ? previewView : view}
+				onViewChange={previewProject ? setPreviewView : setView}
 				actions={
 					<>
 						<span
@@ -627,13 +668,16 @@ export const DirectorStageShell = ({
 						<button
 							type="button"
 							aria-pressed={assistantOpen}
-							aria-label="AI辅助"
-							title="AI辅助：根据描述搭建基础场景"
+							aria-label="AI 场景助手"
+							title="AI 场景助手：根据描述搭建基础场景"
 							className="ds-top-bar-button ds-top-bar-button-wide"
-							onClick={() => setAssistantOpen((current) => !current)}
+							onClick={() => {
+								if (assistantOpen) closeAssistant();
+								else setAssistantOpen(true);
+							}}
 						>
 							<Sparkles size={15} aria-hidden="true" />
-							<span>AI辅助</span>
+							<span>AI 场景</span>
 						</button>
 						<button
 							type="button"
@@ -680,15 +724,15 @@ export const DirectorStageShell = ({
 			<div ref={viewportAreaRef} className="ds-viewport-area">
 				<DirectorStageViewport
 					transformMode={transformMode}
-					project={project}
-					view={view}
+					project={previewProject ?? project}
+					view={previewProject ? previewView : view}
 					selectedId={selectedId}
 					onSelect={selectObject}
 					handleRef={viewportRef}
-					animationTime={time}
+					animationTime={previewProject ? previewTime : time}
 					loadAsset={(assetId) => assetStore().get(assetId)}
 					onTransformCommit={(objectId, transform) => {
-						commit(setObjectTransform(project, objectId, transform));
+						if (!previewProject) commit(setObjectTransform(project, objectId, transform));
 					}}
 					onOrientationChange={setOrientation}
 					onModelError={markModelMissing}
@@ -698,15 +742,50 @@ export const DirectorStageShell = ({
 				/>
 				<DirectorStageFramingOverlay aspect={aspect} guides={guides} />
 
-				{assistantOpen ? (
-					<DirectorAssistantPanel
-						onClose={() => setAssistantOpen(false)}
-						onApply={applyAssistantPrompt}
-						initialPrompt={assistantSeed?.prompt}
-						initialSummary={assistantSeed?.summary}
-					/>
-				) : null}
+				<DirectorAssistantPanel
+					open={assistantOpen}
+					onClose={closeAssistant}
+					onApply={applyAssistantPrompt}
+					onPreview={previewAssistantPlan}
+					onConfirm={confirmAssistantPlan}
+					storyboard={storyboard}
+					initialPrompt={assistantSeed?.prompt}
+					initialPromptKey={assistantSeed?.key}
+					isApplying={assistant.isGenerating}
+				/>
 
+				{previewProject ? (
+					<div className="ds-plan-preview-controls" aria-label="计划预览控制">
+						<span>计划预览（尚未应用） </span>
+						<button type="button" onClick={() => setPreviewPlaying((value) => !value)}>
+							{previewPlaying ? "暂停" : "播放"}
+						</button>
+						<input
+							aria-label="预览时间"
+							type="range"
+							min={0}
+							max={previewProject.timeline.durationSeconds}
+							step={1 / 30}
+							value={previewTime}
+							onChange={(event) => {
+								setPreviewPlaying(false);
+								setPreviewTime(Number(event.target.value));
+							}}
+						/>
+						<span>
+							{previewTime.toFixed(1)} / {previewProject.timeline.durationSeconds.toFixed(1)} 秒
+						</span>
+						<button
+							type="button"
+							onClick={() => {
+								setPreviewProject(null);
+								setPreviewPlaying(false);
+							}}
+						>
+							退出预览
+						</button>
+					</div>
+				) : null}
 				{helpOpen ? (
 					<section className="ds-guide" aria-label="导演台使用说明">
 						<header>
@@ -738,7 +817,9 @@ export const DirectorStageShell = ({
 								</span>
 							</li>
 						</ol>
-						<p>画布上的图片连线会作为全景图输入。需要快速起步时，点右上角「AI辅助」描述一幕戏。</p>
+						<p>
+							画布上的图片连线会作为全景图输入。需要快速起步时，点右上角「AI 场景助手」描述一幕戏。
+						</p>
 					</section>
 				) : null}
 
@@ -781,6 +862,11 @@ export const DirectorStageShell = ({
 						onGuidesChange={setGuides}
 						canCapture
 						onCapture={(preset) => capture(preset, true)}
+						onExportVideo={() => {
+							void exportVideo();
+						}}
+						exporting={exporting}
+						exportProgress={exportProgress}
 					/>
 				</div>
 

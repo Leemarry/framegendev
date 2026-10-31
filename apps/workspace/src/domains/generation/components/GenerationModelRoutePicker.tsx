@@ -10,6 +10,7 @@ import {
 	generationVersionBrand,
 } from "@/domains/generation/components/GenerationBrandMark";
 import { providerLabel } from "@/domains/generation/hooks/useGenerationWorkspace.helpers";
+import { rememberLastUsedModelRouteId } from "@/domains/generation/lib/last-used-model";
 import { Button } from "@/shared/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/shared/components/ui/popover";
 import { cn } from "@/shared/lib/utils";
@@ -278,6 +279,7 @@ export const GenerationModelRoutePicker: React.FC<{
 											if (disabled) return;
 											if (!activeVersion) return;
 
+											rememberLastUsedModelRouteId(route.kind, route.id);
 											onSelect(activeVersion.id, route.id);
 											setOpen(false);
 										}}

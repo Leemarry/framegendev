@@ -1,7 +1,30 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { WorkflowGraph } from "../../lib/workflow-schema-v4";
 import { WorkflowRunStepConfig } from "./WorkflowRunStepConfig";
+
+const mocks = vi.hoisted(() => ({
+	deleteGenerationPresetRequest: vi.fn(),
+	getGenerationModels: vi.fn(),
+	listGenerationPresets: vi.fn(),
+	putGenerationPreset: vi.fn(),
+}));
+
+vi.mock("../../api/generation-presets", () => ({
+	deleteGenerationPresetRequest: mocks.deleteGenerationPresetRequest,
+	generationPresetListKey: (projectId: string, kind: string) => [
+		"generation-presets",
+		projectId,
+		kind,
+	],
+	listGenerationPresets: mocks.listGenerationPresets,
+	putGenerationPreset: mocks.putGenerationPreset,
+}));
+
+vi.mock("@/domains/generation/api/generation", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@/domains/generation/api/generation")>()),
+	getGenerationModels: mocks.getGenerationModels,
+}));
 
 vi.mock("../GenerationModelSelect", () => ({
 	GenerationModelSelect: ({
@@ -45,6 +68,51 @@ vi.mock("./WorkflowNodeSettings", () => ({
 afterEach(() => {
 	cleanup();
 	localStorage.clear();
+});
+
+beforeEach(() => {
+	mocks.deleteGenerationPresetRequest.mockReset();
+	mocks.getGenerationModels.mockReset();
+	mocks.listGenerationPresets.mockReset();
+	mocks.putGenerationPreset.mockReset();
+	mocks.getGenerationModels.mockResolvedValue({
+		families: [],
+		models: [],
+		providers: [],
+		routes: [
+			{
+				adapter: "test.image",
+				async: false,
+				configured: true,
+				docUrl: "",
+				familyId: "custom-token6688image",
+				id: "custom-token6688image-7c87ffa995a0b924b397b0fc",
+				kind: "image",
+				label: "测试图片模型",
+				model: "gpt-image-2.5-flare",
+				params: [],
+				provider: "custom-token6688image",
+				status: "available",
+				supportsReferenceUrls: false,
+				versionId: "custom-token6688image",
+			},
+		],
+		versions: [],
+	});
+	mocks.listGenerationPresets.mockResolvedValue([
+		{
+			id: "preset-1",
+			kind: "image",
+			name: "旧预设",
+			payload: {
+				params: { style: "noir" },
+				routeId: "custom-gy-7c87ffa995a0b924b397b0fc",
+				version: 1,
+			},
+			projectId: "project-a",
+		},
+	]);
+	mocks.putGenerationPreset.mockResolvedValue({});
 });
 
 const graph = (nodes: WorkflowGraph["nodes"]): WorkflowGraph =>
@@ -93,54 +161,46 @@ describe("WorkflowRunStepConfig", () => {
 		expect(onFocus).toHaveBeenCalledWith("text-1");
 	});
 
-	it("applies and saves generation presets for a run step", () => {
-		localStorage.setItem(
-			"mediago.generation-presets.image",
-			JSON.stringify([
-				{
-					id: "preset-1",
-					name: "旧预设",
-					routeId: "model-old",
-					params: { style: "noir" },
-					createdAt: "2026-06-01T09:00:00Z",
-				},
-			]),
-		);
+	it("applies and saves generation presets for a run step", async () => {
 		const onConfigChange = vi.fn();
 		render(
 			<WorkflowRunStepConfig
-				graph={graph([imageGenerationNode({ modelId: "model-x", params: { duration: 5 } })])}
+				graph={graph([
+					imageGenerationNode({
+						modelId: "custom-token6688image-7c87ffa995a0b924b397b0fc",
+						params: { duration: 5 },
+					}),
+				])}
 				onConfigChange={onConfigChange}
 				onFocus={vi.fn()}
+				projectId="project-a"
 			/>,
 		);
 
 		fireEvent.click(screen.getByRole("button", { name: "生成预设" }));
-		fireEvent.click(screen.getByText("旧预设"));
+		expect(await screen.findByText("旧预设")).toBeInTheDocument();
+		fireEvent.click(screen.getByRole("button", { name: "应用预设 旧预设" }));
 		expect(onConfigChange).toHaveBeenCalledWith("image-1", {
-			modelId: "model-old",
-			params: { style: "noir" },
+			modelId: "custom-token6688image-7c87ffa995a0b924b397b0fc",
+			params: { duration: 5, style: "noir" },
 		});
 
 		fireEvent.click(screen.getByRole("button", { name: "生成预设" }));
 		fireEvent.change(screen.getByLabelText("预设名称"), { target: { value: "新预设" } });
 		fireEvent.click(screen.getByRole("button", { name: "保存" }));
 
-		const saved = JSON.parse(
-			localStorage.getItem("mediago.generation-presets.image") ?? "[]",
-		) as Array<{
-			name: string;
-			routeId: string;
-			params: Record<string, unknown>;
-		}>;
-		expect(saved).toEqual(
-			expect.arrayContaining([
+		await waitFor(() =>
+			expect(mocks.putGenerationPreset).toHaveBeenCalledWith(
+				"project-a",
 				expect.objectContaining({
+					kind: "image",
 					name: "新预设",
-					routeId: "model-x",
-					params: { duration: 5 },
+					payload: expect.objectContaining({
+						params: { duration: 5 },
+						routeId: "custom-token6688image-7c87ffa995a0b924b397b0fc",
+					}),
 				}),
-			]),
+			),
 		);
 	});
 

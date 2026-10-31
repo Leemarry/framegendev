@@ -434,6 +434,13 @@ export const DirectorStageViewport = ({
 							const current = projectRef.current;
 							stage.sync(current);
 							stage.applyAnimation(sampleProject(current, time));
+							// 采样会改 `stage.camera`（机位位置/朝向/FOV 轨道），而录制用的是
+							// 按导出比例克隆出来的那台相机 —— 不把状态抄过去，画面就会一直是首帧机位。
+							camera.position.copy(stage.camera.position);
+							camera.quaternion.copy(stage.camera.quaternion);
+							camera.fov = stage.camera.fov;
+							camera.aspect = directorVideoExport.width / directorVideoExport.height;
+							camera.updateProjectionMatrix();
 							// 录制帧同样排除编辑辅助物，和截图保持一致。
 							stage.prepareRender(camera, false);
 							exportRenderer.render(stage.scene, camera);

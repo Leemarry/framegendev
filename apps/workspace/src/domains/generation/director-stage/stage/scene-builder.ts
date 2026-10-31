@@ -321,6 +321,7 @@ export const createDirectorStage = (onInvalidate?: () => void): DirectorStage =>
 	// 全景球：内表面贴等距柱状图，默认不可见（没有贴图时）。
 	let trajectory: THREE.Line | null = null;
 	let gridVisible = sceneDefaults.showGrid;
+	let labelsVisible = sceneDefaults.showLabels;
 	const panorama = new THREE.Mesh(
 		new THREE.SphereGeometry(sceneDefaults.panoramaRadius, 48, 32),
 		new THREE.MeshBasicMaterial({ side: THREE.BackSide, transparent: true }),
@@ -334,6 +335,10 @@ export const createDirectorStage = (onInvalidate?: () => void): DirectorStage =>
 	directorCamera.lookAt(0, 1.05, 0);
 
 	const camera = new THREE.PerspectiveCamera(50, 16 / 9, 0.05, 500);
+	/** 当前机位的注视点：位置关键帧移动相机后，用它重新对准主体。 */
+	const cameraLookAt = new THREE.Vector3(0, 1.05, 0);
+	let activeCameraId: string | null = null;
+	let activeCameraObjectId: string | null = null;
 
 	const objects = new Map<string, StageObjectView>();
 	const disposables: { dispose: () => void }[] = [];
@@ -560,6 +565,7 @@ export const createDirectorStage = (onInvalidate?: () => void): DirectorStage =>
 		data: DirectorCamera,
 		project: DirectorProject,
 	) => {
+		activeCameraId = data.id;
 		view.fov = clampToRange(data.fov, sceneLimits.cameraFov, defaultCamera.fov);
 		view.updateProjectionMatrix();
 		view.position.set(...data.transform.position);
@@ -569,8 +575,17 @@ export const createDirectorStage = (onInvalidate?: () => void): DirectorStage =>
 				: undefined;
 		if (targetObject) {
 			const focus = objectFocusPoint(targetObject);
-			view.lookAt(new THREE.Vector3(...focus));
+			cameraLookAt.set(...focus);
+			view.lookAt(cameraLookAt);
 			return;
+		}
+		if (data.targetMode === "manual") {
+			const target = new THREE.Vector3(...data.target);
+			if (target.distanceToSquared(view.position) > 1e-8) {
+				cameraLookAt.copy(target);
+				view.lookAt(target);
+				return;
+			}
 		}
 		view.rotation.set(
 			data.transform.rotation[0] * DEG,
@@ -598,6 +613,7 @@ export const createDirectorStage = (onInvalidate?: () => void): DirectorStage =>
 		(ground.material as THREE.MeshStandardMaterial).transparent = settings.groundOpacity < 1;
 
 		gridVisible = settings.showGrid;
+		labelsVisible = settings.showLabels;
 		grid.visible = gridVisible;
 		grid.position.y = settings.groundHeight + 0.001;
 
@@ -625,7 +641,7 @@ export const createDirectorStage = (onInvalidate?: () => void): DirectorStage =>
 			applyTransform(view.root, object);
 			view.visible = object.visible;
 			view.root.visible = object.visible;
-			syncLabel(view, object.name, settings.showLabels);
+			syncLabel(view, object.name, labelsVisible);
 		}
 
 		for (const [id, view] of objects) {
@@ -637,15 +653,35 @@ export const createDirectorStage = (onInvalidate?: () => void): DirectorStage =>
 		}
 
 		const activeCamera = project.cameras.find((item) => item.id === project.activeCameraId);
+		activeCameraObjectId =
+			project.objects.find(
+				(object) => object.kind === "camera" && object.linkedCameraId === project.activeCameraId,
+			)?.id ?? null;
 		if (activeCamera) applyCamera(camera, activeCamera, project);
 	};
 
 	const applyAnimation: DirectorStage["applyAnimation"] = (samples) => {
+		let cameraRotation: Vec3 | null = null;
 		for (const sample of samples) {
-			if (sample.property === "fov") {
-				if (typeof sample.value === "number") {
+			if (sample.targetId === activeCameraId || sample.targetId === activeCameraObjectId) {
+				if (sample.property === "fov" && typeof sample.value === "number") {
 					camera.fov = clampToRange(sample.value, sceneLimits.cameraFov, camera.fov);
 					camera.updateProjectionMatrix();
+				}
+				if (
+					sample.property === "position" &&
+					Array.isArray(sample.value) &&
+					sample.value.length === 3
+				) {
+					camera.position.set(...(sample.value as Vec3));
+					camera.lookAt(cameraLookAt);
+				}
+				if (
+					sample.property === "rotation" &&
+					Array.isArray(sample.value) &&
+					sample.value.length === 3
+				) {
+					cameraRotation = sample.value as Vec3;
 				}
 				continue;
 			}
@@ -662,6 +698,10 @@ export const createDirectorStage = (onInvalidate?: () => void): DirectorStage =>
 			if (sample.property === "pose" && view.mannequin && typeof sample.value === "object") {
 				view.mannequin.applyPose(sample.value as PoseControls);
 			}
+		}
+		if (cameraRotation) {
+			const [x, y, z] = cameraRotation;
+			camera.rotation.set(x * DEG, y * DEG, z * DEG, "XYZ");
 		}
 	};
 
@@ -724,6 +764,8 @@ export const createDirectorStage = (onInvalidate?: () => void): DirectorStage =>
 		if (trajectory) trajectory.visible = showHelpers;
 		camera.getWorldPosition(viewPosition);
 		for (const view of objects.values()) {
+			// 名字牌是编辑辅助，录制/截图时不能进画面；视口恢复时再按设置显示。
+			if (view.label) view.label.visible = showHelpers && labelsVisible;
 			if (!view.cameraProxy) continue;
 			view.root.updateWorldMatrix(true, true);
 			helperBounds.setFromObject(view.cameraProxy);

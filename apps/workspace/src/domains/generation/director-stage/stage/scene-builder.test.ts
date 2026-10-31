@@ -347,6 +347,33 @@ describe("createDirectorStage", () => {
 		}
 	});
 
+	it("targetMode 为 manual 时朝向 target 坐标", () => {
+		const stage = createDirectorStage();
+		try {
+			const project = projectWith();
+			const camera = {
+				...createDefaultProject().cameras[0],
+				targetMode: "manual" as const,
+				target: [-1.35, 1.15, 0.05] as [number, number, number],
+				transform: {
+					position: [0, 1.45, 2.3] as [number, number, number],
+					rotation: [0, 0, 0] as [number, number, number],
+					scale: [1, 1, 1] as [number, number, number],
+				},
+			};
+			project.cameras = [camera];
+			project.activeCameraId = camera.id;
+			stage.sync(project);
+
+			const direction = new THREE.Vector3();
+			stage.camera.getWorldDirection(direction);
+			const expected = new THREE.Vector3(...camera.target).sub(stage.camera.position).normalize();
+			expect(direction.dot(expected)).toBeCloseTo(1, 5);
+		} finally {
+			stage.dispose();
+		}
+	});
+
 	it("未知 id 的 attachPropModel 直接忽略", () => {
 		const stage = createDirectorStage();
 		try {
@@ -413,6 +440,32 @@ describe("回放采样覆盖显示", () => {
 		const { stage } = stageWithCharacter();
 		stage.applyAnimation([{ targetId: "cam_1", property: "fov", value: 500 }]);
 		expect(stage.camera.fov).toBeLessThanOrEqual(120);
+		stage.dispose();
+	});
+
+	it("机位位置采样移动渲染相机，并继续注视原目标", () => {
+		const { project, stage } = stageWithCharacter();
+		const camera = project.cameras[0]!;
+		stage.applyAnimation([{ targetId: camera.id, property: "position", value: [1.2, 1.8, 2.5] }]);
+		expect(stage.camera.position.toArray()).toEqual([1.2, 1.8, 2.5]);
+		const direction = new THREE.Vector3();
+		stage.camera.getWorldDirection(direction);
+		const toTarget = new THREE.Vector3(...camera.target).sub(stage.camera.position).normalize();
+		expect(direction.dot(toTarget)).toBeGreaterThan(0.99);
+		stage.dispose();
+	});
+
+	it("机位对象轨道驱动取景相机，旋转不受位置轨道顺序影响", () => {
+		const project = createDefaultProject();
+		const stage = createDirectorStage();
+		stage.sync(project);
+		const cameraObject = project.objects.find((object) => object.kind === "camera")!;
+		stage.applyAnimation([
+			{ targetId: cameraObject.id, property: "rotation", value: [0, 90, 0] },
+			{ targetId: cameraObject.id, property: "position", value: [1, 2, 3] },
+		]);
+		expect(stage.camera.position.toArray()).toEqual([1, 2, 3]);
+		expect(stage.camera.rotation.y).toBeCloseTo(Math.PI / 2);
 		stage.dispose();
 	});
 
@@ -505,6 +558,22 @@ describe("名称标签", () => {
 			?.root.children.filter((child) => child instanceof THREE.Sprite);
 		expect(labels).toHaveLength(1);
 		expect(labels?.[0]?.visible).toBe(false);
+		stage.dispose();
+	});
+
+	it("录制时名字牌不进画面，视口渲染会恢复", () => {
+		const { character, project } = withCharacter();
+		const stage = createDirectorStage();
+		stage.sync({ ...project, scene: { ...project.scene, showLabels: true } });
+		const label = stage.objects
+			.get(character.id)
+			?.root.children.find((child) => child instanceof THREE.Sprite);
+		expect(label?.visible).toBe(true);
+		stage.prepareRender(stage.camera, false);
+		expect(label?.visible).toBe(false);
+		stage.sync({ ...project, scene: { ...project.scene, showLabels: true } });
+		stage.prepareRender(stage.camera, true);
+		expect(label?.visible).toBe(true);
 		stage.dispose();
 	});
 

@@ -4,6 +4,32 @@ import { WorkflowCanvasEditor } from "./WorkflowCanvasEditor";
 import type { WorkflowDocument } from "../../api/workflow";
 import { emptyWorkflowGraphV4 } from "../../lib/workflow-schema-v4";
 import { primaryModifier } from "@/lib/platform";
+import { useContext } from "react";
+import { NodeConfigContext } from "./WorkflowNodeView";
+
+const ImmediateSaveProbe = () => {
+	const context = useContext(NodeConfigContext);
+	return (
+		<button
+			onClick={() => {
+				const target = context?.graph.nodes.find((node) => node.id === "target");
+				if (!target) return;
+				context?.update(
+					target.id,
+					{
+						config: {
+							...target.data.config,
+							params: { ...target.data.config?.params, directorStage: { planApplied: true } },
+						},
+					},
+					true,
+				);
+			}}
+		>
+			立即保存导演计划
+		</button>
+	);
+};
 
 /** 最近一次传给 ReactFlow 的配置，用于断言平移/框选的交互契约。 */
 let flowProps: {
@@ -54,6 +80,7 @@ vi.mock("@xyflow/react", async (importOriginal) => {
 						});
 					}}
 				>
+					<ImmediateSaveProbe />
 					<button
 						onClick={() =>
 							props.onNodesChange?.([
@@ -154,6 +181,56 @@ afterEach(() => {
 });
 
 describe("workflow graph persistence", () => {
+	it("立即保存导演计划后，旧候选、提示词、输出和连线仍完整", async () => {
+		vi.useFakeTimers();
+		const candidates = [
+			{ url: "/assets/old-1", dataType: "VIDEO" as const, assetId: "old-1" },
+			{ url: "/assets/old-2", dataType: "VIDEO" as const, assetId: "old-2" },
+		];
+		const oldNode = {
+			...workflow.graphData.nodes[1]!,
+			data: {
+				...workflow.graphData.nodes[1]!.data,
+				config: { prompt: "旧提示词", params: { existing: "保留" } },
+				candidates,
+				outputs: { out: { dataType: "VIDEO" as const, value: "/assets/old-1" } },
+			},
+		};
+		const oldGraph = {
+			...workflow.graphData,
+			nodes: [workflow.graphData.nodes[0]!, oldNode],
+			edges: [
+				{
+					id: "edge-old",
+					source: "source",
+					target: "target",
+					sourceHandle: "out",
+					targetHandle: "in",
+				},
+			],
+		};
+		const save = vi.fn().mockResolvedValue(undefined);
+		render(
+			<WorkflowCanvasEditor workflow={{ ...workflow, graphData: oldGraph }} onUpdate={save} />,
+		);
+		await act(async () => fireEvent.click(screen.getByText("立即保存导演计划")));
+		expect(save).toHaveBeenCalledTimes(1);
+		const saved = save.mock.lastCall![0];
+		expect(saved.edges).toEqual(oldGraph.edges);
+		expect(saved.nodes[1].data).toMatchObject({
+			candidates,
+			outputs: oldNode.data.outputs,
+			config: {
+				prompt: "旧提示词",
+				params: { existing: "保留", directorStage: { planApplied: true } },
+			},
+		});
+		fireEvent.click(screen.getByText("移动节点"));
+		await act(() => vi.advanceTimersByTimeAsync(500));
+		const savedAgain = save.mock.lastCall![0];
+		expect(savedAgain.nodes[1].data).toEqual(saved.nodes[1].data);
+		expect(savedAgain.edges).toEqual(oldGraph.edges);
+	});
 	it("box-selects with the left button in move mode and pans with the middle button", () => {
 		// 官方 index.vue：`panOnDrag = handMode ? true : [1]`、`selectionKeyCode = !handMode`。
 		// 移动工具下左键是框选（多选、打组都能只用鼠标完成），中键才平移；

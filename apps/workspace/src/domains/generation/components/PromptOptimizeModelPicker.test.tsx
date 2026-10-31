@@ -47,6 +47,7 @@ const threeTextModels = [
 describe("PromptOptimizeModelPicker", () => {
 	afterEach(() => {
 		cleanup();
+		window.localStorage.clear();
 	});
 
 	it("names the provider on the closed trigger", () => {
@@ -76,13 +77,71 @@ describe("PromptOptimizeModelPicker", () => {
 		fireEvent.click(screen.getByRole("button", { name: "优化模型" }));
 
 		expect(screen.getByText("提供商")).toBeTruthy();
-		expect(screen.getByText("模型")).toBeTruthy();
+		expect(screen.getByText(/^模型/)).toBeTruthy();
 		// 官方 2 个模型，中转 1 个，两家分开列。
 		expect(screen.getByText("DeepSeek").closest("button")?.textContent).toContain("2");
 		expect(screen.getByText("kittyapi").closest("button")?.textContent).toContain("1");
 	});
 
-	it("switches the model column with the provider", () => {
+	it("previews the model column of a provider on hover", () => {
+		const onSelectRoute = vi.fn();
+		render(
+			<PromptOptimizeModelPicker
+				selectedOption={threeTextModels[0]}
+				options={threeTextModels}
+				onSelectRoute={onSelectRoute}
+			/>,
+		);
+
+		fireEvent.click(screen.getByRole("button", { name: "优化模型" }));
+		fireEvent.pointerEnter(screen.getByText("kittyapi").closest("button") as HTMLElement);
+
+		expect(screen.getByText("deepseek-v4.1-flash")).toBeTruthy();
+		expect(screen.queryByText("DeepSeek V4 Pro Text")).toBeNull();
+		expect(onSelectRoute).not.toHaveBeenCalled();
+	});
+
+	it("names the previewed provider above the model column", () => {
+		render(
+			<PromptOptimizeModelPicker
+				selectedOption={threeTextModels[2]}
+				options={threeTextModels}
+				onSelectRoute={() => {}}
+			/>,
+		);
+
+		fireEvent.click(screen.getByRole("button", { name: "优化模型" }));
+		// 打开时先对着当前选中的供应商；切到官方这一组后，标题跟着换。
+		expect(screen.getByText("模型 · kittyapi")).toBeTruthy();
+		fireEvent.pointerEnter(screen.getByText("DeepSeek").closest("button") as HTMLElement);
+		expect(screen.getByText("模型 · DeepSeek")).toBeTruthy();
+	});
+
+	it("switches the model column when a provider row is clicked and stays open", () => {
+		const onSelectRoute = vi.fn();
+		render(
+			<PromptOptimizeModelPicker
+				selectedOption={threeTextModels[0]}
+				options={threeTextModels}
+				onSelectRoute={onSelectRoute}
+			/>,
+		);
+
+		fireEvent.click(screen.getByRole("button", { name: "优化模型" }));
+		fireEvent.click(screen.getByText("kittyapi").closest("button") as HTMLElement);
+
+		// 点左栏只换右栏，不选中也不关：选中要点二级菜单里的模型，关闭要点模型或点外面。
+		expect(onSelectRoute).not.toHaveBeenCalled();
+		expect(screen.getByText("deepseek-v4.1-flash")).toBeTruthy();
+		expect(screen.getByText("模型 · kittyapi")).toBeTruthy();
+
+		// 再点右栏那个模型才真正选中并关闭。
+		fireEvent.click(screen.getByText("deepseek-v4.1-flash").closest("button") as HTMLElement);
+		expect(onSelectRoute).toHaveBeenCalledWith("kitty-flash");
+		expect(screen.queryByText("模型 · kittyapi")).toBeNull();
+	});
+
+	it("marks the selected provider even while previewing another one", () => {
 		render(
 			<PromptOptimizeModelPicker
 				selectedOption={threeTextModels[0]}
@@ -94,8 +153,9 @@ describe("PromptOptimizeModelPicker", () => {
 		fireEvent.click(screen.getByRole("button", { name: "优化模型" }));
 		fireEvent.click(screen.getByText("kittyapi").closest("button") as HTMLElement);
 
-		expect(screen.getByText("deepseek-v4.1-flash")).toBeTruthy();
-		expect(screen.queryByText("DeepSeek V4 Pro Text")).toBeNull();
+		// 预览别家时，DeepSeek 仍是当前选中的那家，对勾留在它身上。
+		expect(screen.getByText("DeepSeek").closest("button")).toHaveAttribute("aria-current", "true");
+		expect(screen.getByText("kittyapi").closest("button")).not.toHaveAttribute("aria-current");
 	});
 
 	it("reports the chosen route id", () => {

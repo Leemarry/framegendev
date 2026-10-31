@@ -33,8 +33,11 @@ interface MediaGenerationState {
 	open: (request: MediaGenerationDialogRequest) => void;
 	close: () => void;
 	markGenerating: (resourceKey: string, options?: { message?: string; taskId?: string }) => void;
-	markFailed: (resourceKey: string, options: { message: string; taskId?: string }) => void;
-	clearStatus: (resourceKey: string) => void;
+	markFailed: (
+		resourceKey: string,
+		options: { message: string; taskId?: string; expectedTaskId?: string },
+	) => void;
+	clearStatus: (resourceKey: string, expectedTaskId?: string) => void;
 	clearStatuses: () => void;
 }
 
@@ -64,18 +67,25 @@ export const useMediaGenerationStore = createStore<MediaGenerationState>(
 				},
 			})),
 		markFailed: (resourceKey, options) =>
-			set((state) => ({
-				optimisticStatuses: {
-					...state.optimisticStatuses,
-					[resourceKey]: failedResourceGenerationStatus({
-						taskId: options.taskId ?? `optimistic:${resourceKey}`,
-						message: options.message,
-					}),
-				},
-			})),
-		clearStatus: (resourceKey) =>
+			set((state) =>
+				options.expectedTaskId &&
+				state.optimisticStatuses[resourceKey]?.taskId !== options.expectedTaskId
+					? state
+					: {
+							optimisticStatuses: {
+								...state.optimisticStatuses,
+								[resourceKey]: failedResourceGenerationStatus({
+									taskId: options.taskId ?? `optimistic:${resourceKey}`,
+									message: options.message,
+								}),
+							},
+						},
+			),
+		clearStatus: (resourceKey, expectedTaskId) =>
 			set((state) => {
 				if (!(resourceKey in state.optimisticStatuses)) return state;
+				if (expectedTaskId && state.optimisticStatuses[resourceKey]?.taskId !== expectedTaskId)
+					return state;
 				const { [resourceKey]: _removed, ...rest } = state.optimisticStatuses;
 				return { optimisticStatuses: rest };
 			}),

@@ -26,6 +26,11 @@ import {
 import type { GenerationTaskType } from "@/domains/generation/lib/prompt-categories";
 import { analytics, AnalyticsEvent } from "@/shared/analytics";
 import { errorMessage } from "@/shared/lib/error-message";
+import {
+	applySoftFirstFrame,
+	withSoftFirstFrameOptimization,
+	type SoftFirstFrame,
+} from "../lib/generation-reference-continuity";
 import { buildGenerationReferenceMedia } from "../lib/generation-reference-media";
 import {
 	generationParamsWithRequestDetails,
@@ -74,6 +79,8 @@ export interface GenerationSubmitOverrides {
 	referenceBindings?: GenerationReferenceBinding[];
 	referenceUrls?: string[];
 	referenceMedia?: GenerationMessageRequest["referenceMedia"];
+	/** 软首帧：只在提示词里声明“第 1 张是上一镜尾帧”，不新增任何请求字段。 */
+	softFirstFrame?: SoftFirstFrame | null;
 	resetPrompt?: boolean;
 	sectionId?: string | null;
 	selectedFamily?: GenerationFamily;
@@ -166,6 +173,7 @@ interface UseGenerationSubmitOptions {
 	requireConversation?: boolean;
 	resolvedConversationScopeId?: string;
 	sectionId?: string;
+	softFirstFrame?: SoftFirstFrame | null;
 	taskType?: GenerationTaskType;
 	selectedFamily: GenerationFamily;
 	selectedParams: Record<string, unknown>;
@@ -205,6 +213,7 @@ export const useGenerationSubmit = ({
 	requireConversation = false,
 	resolvedConversationScopeId,
 	sectionId,
+	softFirstFrame,
 	taskType = "studio",
 	selectedFamily,
 	selectedParams,
@@ -224,9 +233,11 @@ export const useGenerationSubmit = ({
 		async (overrides: GenerationSubmitOverrides = {}) => {
 			const promptInput = overrides.prompt ?? promptRef?.current ?? prompt;
 			const nextPrompt = promptInput.trim();
-			const requestReferenceAssetIds = overrides.referenceAssetIds ?? effectiveReferenceAssetIds;
+			let requestReferenceAssetIds = (
+				overrides.referenceAssetIds ?? effectiveReferenceAssetIds
+			).slice();
 			const requestReferenceBindings = overrides.referenceBindings ?? effectiveReferenceBindings;
-			const requestReferenceUrls = overrides.referenceUrls ?? effectiveReferenceUrls;
+			let requestReferenceUrls = (overrides.referenceUrls ?? effectiveReferenceUrls).slice();
 			const requestNotificationTarget = overrides.notificationTarget ?? notificationTarget;
 			const requestSectionId = overrides.sectionId ?? sectionId;
 			const requestTaskType = overrides.taskType ?? taskType;
@@ -238,7 +249,7 @@ export const useGenerationSubmit = ({
 			const requestVersionId = overrides.selectedVersion?.id ?? selectedVersion.id;
 			const requestSelectedParams = overrides.selectedParams ?? selectedParams;
 			const requestSourceRefs = overrides.sourceRefs ?? sourceRefs;
-			const requestReferenceMedia = buildGenerationReferenceMedia({
+			const builtReferenceMedia = buildGenerationReferenceMedia({
 				referenceUrls: requestReferenceUrls,
 				referenceAssetIds: requestReferenceAssetIds,
 				mediaAssets,
@@ -248,6 +259,20 @@ export const useGenerationSubmit = ({
 				params: requestRoute.params,
 				videoMode: requestSelectedParams.videoMode,
 			});
+			// 软首帧只调整顺序：喂给上游的第一张必须是提示词里点名的“上一镜尾帧”。
+			const softFirstFrameApplication = applySoftFirstFrame({
+				soft: overrides.softFirstFrame ?? softFirstFrame,
+				route: requestRoute,
+				referenceAssetIds: requestReferenceAssetIds,
+				referenceUrls: requestReferenceUrls,
+				referenceMedia: builtReferenceMedia,
+				assetUrl: (assetId) => mediaAssets.find((asset) => asset.id === assetId)?.url,
+			});
+			if (softFirstFrameApplication.applied) {
+				requestReferenceAssetIds = softFirstFrameApplication.referenceAssetIds;
+				requestReferenceUrls = softFirstFrameApplication.referenceUrls;
+			}
+			const requestReferenceMedia = softFirstFrameApplication.referenceMedia;
 			const requestReferenceCount = Math.max(
 				requestReferenceUrls.length + requestReferenceAssetIds.length,
 				requestReferenceMedia.length,
@@ -336,7 +361,21 @@ export const useGenerationSubmit = ({
 				prompt: useRawPrompt ? promptInput : nextPrompt,
 				useRawPrompt,
 			});
-			const requestPrompt = shouldResolvePromptFromDocumentContext ? "" : displayPrompt;
+			const softFirstFramePrompt = softFirstFrameApplication.promptBlock;
+			// 软约束是写给模型看的一句话，跟提示词一起送达；用户消息里也要能看到实际发了什么。
+			const promptWithSoftFirstFrame = softFirstFramePrompt
+				? [displayPrompt, softFirstFramePrompt].filter(Boolean).join("\n\n")
+				: displayPrompt;
+			// 命中软首帧时必须显式带上提示词：走“由文档 section 兜底解析”的空提示词路径会把这段说明丢掉。
+			const requestPrompt =
+				shouldResolvePromptFromDocumentContext && !softFirstFramePrompt
+					? ""
+					: promptWithSoftFirstFrame;
+			// 优化器会整段改写提示词，软首帧那句说明得作为“额外要求”一起交过去。
+			const requestPromptOptimization = withSoftFirstFrameOptimization(
+				overrides.promptOptimization,
+				softFirstFramePrompt,
+			);
 			const localID = `local-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 			const submittedAt = new Date();
 			const submittedAtValue = submittedAt.toISOString();
@@ -355,7 +394,7 @@ export const useGenerationSubmit = ({
 				id: `${localID}:prompt`,
 				role: "user",
 				kind: requestKind,
-				content: displayPrompt,
+				content: promptWithSoftFirstFrame,
 				assets: requestReferences,
 				createdAt: submittedAtValue,
 				details: requestDetails,
@@ -382,7 +421,7 @@ export const useGenerationSubmit = ({
 			notifySubmitCallback(onSubmitStart, {
 				kind: requestKind,
 				localMessageId: loadingMessage.id,
-				prompt: displayPrompt,
+				prompt: promptWithSoftFirstFrame,
 			});
 			/*
 			 * 媒体生成保留提示词：分镜提示词是用户的编辑底稿，参考图也可能由
@@ -422,7 +461,7 @@ export const useGenerationSubmit = ({
 							prompt: requestPrompt,
 							assetTitle: requestAssetTitle || undefined,
 							params: requestParams,
-							promptOptimization: overrides.promptOptimization,
+							promptOptimization: requestPromptOptimization,
 							referenceUrls: requestReferenceUrls,
 							referenceMedia: requestReferenceMedia,
 							referenceAssetIds: requestReferenceAssetIds,
@@ -520,7 +559,7 @@ export const useGenerationSubmit = ({
 					prompt: requestPrompt,
 					assetTitle: requestAssetTitle || undefined,
 					params: requestParams,
-					promptOptimization: overrides.promptOptimization,
+					promptOptimization: requestPromptOptimization,
 					sourceRefs: requestSourceRefs,
 					referenceUrls: requestReferenceUrls,
 					referenceMedia: requestReferenceMedia,
@@ -669,6 +708,7 @@ export const useGenerationSubmit = ({
 			requireConversation,
 			resolvedConversationScopeId,
 			sectionId,
+			softFirstFrame,
 			taskType,
 			selectedFamily.id,
 			selectedParams,

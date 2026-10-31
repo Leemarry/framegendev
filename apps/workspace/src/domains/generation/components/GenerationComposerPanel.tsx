@@ -70,7 +70,7 @@ export const GenerationComposerPanel: React.FC<GenerationComposerPanelProps> = (
 		>
 			<div
 				className={cn(
-					"gap-[var(--generation-composer-gap)] rounded-[var(--generation-popover-radius)] border border-input bg-card p-[var(--generation-composer-padding)] shadow-sm",
+					"gap-[var(--generation-composer-gap)] rounded-md border border-border bg-card p-3 shadow-sm",
 					fillHeight ? "flex h-full min-h-0 flex-col overflow-hidden" : "grid",
 					cardClassName,
 				)}
@@ -82,6 +82,7 @@ export const GenerationComposerPanel: React.FC<GenerationComposerPanelProps> = (
 					</div>
 				) : null}
 				{referencePreview}
+				<div className="px-1 text-xs font-semibold text-muted-foreground">提示词</div>
 				{fillHeight ? (
 					<div className="min-h-0 flex-1 overflow-hidden">{promptInput}</div>
 				) : (
@@ -99,7 +100,7 @@ export const GenerationComposerPanel: React.FC<GenerationComposerPanelProps> = (
 						{error}
 					</p>
 				) : null}
-				<div className="flex min-w-0 flex-col gap-[var(--generation-popover-padding)] lg:flex-row lg:items-center lg:justify-between">
+				<div className="flex min-w-0 flex-col gap-[var(--generation-popover-padding)] border-t border-border pt-2 lg:flex-row lg:items-center lg:justify-between">
 					<div className="flex min-w-0 flex-wrap items-center gap-[var(--generation-composer-toolbar-gap)] lg:flex-1">
 						{onOpenReferenceDialog ? (
 							<Button

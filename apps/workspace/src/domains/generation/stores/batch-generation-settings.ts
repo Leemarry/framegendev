@@ -13,6 +13,7 @@ export interface BatchGenerationStoredSettings {
 	familyId?: string;
 	params?: Record<string, unknown>;
 	promptOptimizeItemId?: string;
+	promptOptimizeInstructions?: string;
 	promptOptimizeRouteId?: string;
 	promptSupplementItemIds?: string[];
 	routeId?: string;
@@ -193,6 +194,7 @@ export function normalizeBatchGenerationStoredSettings(
 		familyId: stringValue(value.familyId),
 		params: isRecord(value.params) ? { ...value.params } : undefined,
 		promptOptimizeItemId: stringValue(value.promptOptimizeItemId),
+		promptOptimizeInstructions: stringValue(value.promptOptimizeInstructions),
 		promptOptimizeRouteId: stringValue(value.promptOptimizeRouteId),
 		promptSupplementItemIds: promptSupplementItemIdsValue(value),
 		routeId: stringValue(value.routeId),
@@ -217,6 +219,7 @@ function compactBatchGenerationStoredSettings(
 	const next: BatchGenerationStoredSettings = {};
 	const familyId = stringValue(settings.familyId);
 	const promptOptimizeItemId = stringValue(settings.promptOptimizeItemId);
+	const promptOptimizeInstructions = stringValue(settings.promptOptimizeInstructions);
 	const promptOptimizeRouteId = stringValue(settings.promptOptimizeRouteId);
 	const promptSupplementItemIds = promptSupplementItemIdsValue({
 		promptSupplementItemIds: settings.promptSupplementItemIds,
@@ -227,6 +230,7 @@ function compactBatchGenerationStoredSettings(
 	if (settings.params && Object.keys(settings.params).length > 0)
 		next.params = { ...settings.params };
 	if (promptOptimizeItemId) next.promptOptimizeItemId = promptOptimizeItemId;
+	if (promptOptimizeInstructions) next.promptOptimizeInstructions = promptOptimizeInstructions;
 	if (promptOptimizeRouteId) next.promptOptimizeRouteId = promptOptimizeRouteId;
 	if (promptSupplementItemIds) next.promptSupplementItemIds = promptSupplementItemIds;
 	if (routeId) next.routeId = routeId;

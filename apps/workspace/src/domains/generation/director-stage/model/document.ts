@@ -244,6 +244,7 @@ const parsePanoramaSource = (raw: unknown): PanoramaSource | null => {
 	if (url === "") return null;
 	const kind = value.kind === "workflow" ? "workflow" : "local";
 	const source: PanoramaSource = {
+		...value,
 		kind,
 		url,
 		fileName:
@@ -403,9 +404,16 @@ const vec3Or = (value: unknown, fallback: Vec3): Vec3 => {
 	return [x as number, y as number, z as number];
 };
 
+const invalidOptionalVec3 = (value: unknown): boolean =>
+	value !== undefined &&
+	(!Array.isArray(value) ||
+		value.length !== 3 ||
+		value.some((item) => typeof item !== "number" || !Number.isFinite(item)));
+
 const transformOr = (value: unknown, fallbackPosition: Vec3 = [0, 0, 0]): DirectorTransform => {
 	const raw = isRecord(value) ? value : {};
 	return {
+		...raw,
 		position: vec3Or(raw.position, fallbackPosition),
 		rotation: vec3Or(raw.rotation, [0, 0, 0]),
 		scale: vec3Or(raw.scale, [1, 1, 1]),
@@ -434,14 +442,77 @@ export const parseDirectorStage = (input: unknown): DirectorStageParseResult => 
 	if (rawProject.cameras !== undefined && !Array.isArray(rawProject.cameras)) {
 		return { ok: false, error: "导演台机位不是数组" };
 	}
+	for (const key of ["assets", "crowds"] as const) {
+		if (rawProject[key] !== undefined && !Array.isArray(rawProject[key])) {
+			return { ok: false, error: `导演台 ${key} 不是数组，已保留原始数据` };
+		}
+	}
+	if (rawProject.scene !== undefined && !isRecord(rawProject.scene)) {
+		return { ok: false, error: "导演台场景设置不是对象，已保留原始数据" };
+	}
+	if (rawProject.timeline !== undefined && !isRecord(rawProject.timeline)) {
+		return { ok: false, error: "导演台时间轴不是对象，已保留原始数据" };
+	}
+	if (
+		Array.isArray(rawProject.objects) &&
+		rawProject.objects.some(
+			(object) =>
+				!isRecord(object) ||
+				(object.kind !== "character" && object.kind !== "prop" && object.kind !== "camera"),
+		)
+	) {
+		return { ok: false, error: "导演台包含无法识别的对象，已保留原始数据" };
+	}
+	for (const key of ["cameras", "assets", "crowds"] as const) {
+		const items = rawProject[key];
+		if (Array.isArray(items) && items.some((item) => !isRecord(item))) {
+			return { ok: false, error: `导演台 ${key} 包含无法识别的数据，已保留原始数据` };
+		}
+	}
+	const rawTimeline = isRecord(rawProject.timeline) ? rawProject.timeline : {};
+	if (
+		rawTimeline.tracks !== undefined &&
+		(!Array.isArray(rawTimeline.tracks) ||
+			rawTimeline.tracks.some(
+				(track) =>
+					!isRecord(track) ||
+					typeof track.targetId !== "string" ||
+					!track.targetId ||
+					(track.keyframes !== undefined &&
+						(!Array.isArray(track.keyframes) || track.keyframes.some((frame) => !isRecord(frame)))),
+			))
+	) {
+		return { ok: false, error: "导演台时间轴包含无法识别的轨道或关键帧，已保留原始数据" };
+	}
+	if (rawProject.panorama != null && !parsePanoramaSource(rawProject.panorama)) {
+		return { ok: false, error: "导演台全景图数据无法读取，已保留原始数据" };
+	}
 
+	const rawScene = isRecord(rawProject.scene) ? rawProject.scene : {};
+	if (invalidOptionalVec3(rawScene.position) || invalidOptionalVec3(rawScene.rotation)) {
+		return { ok: false, error: "导演台场景坐标无法读取，已保留原始数据" };
+	}
+	for (const items of [rawProject.objects, rawProject.cameras]) {
+		if (!Array.isArray(items)) continue;
+		for (const item of items) {
+			if (!isRecord(item)) continue;
+			if (item.transform !== undefined && !isRecord(item.transform))
+				return { ok: false, error: "导演台对象变换无法读取，已保留原始数据" };
+			const transform = isRecord(item.transform) ? item.transform : {};
+			if ([transform.position, transform.rotation, transform.scale].some(invalidOptionalVec3))
+				return { ok: false, error: "导演台对象坐标无法读取，已保留原始数据" };
+		}
+	}
 	const scene: SceneSettings = {
 		...sceneDefaults,
 		...Object.fromEntries(
-			Object.entries(isRecord(rawProject.scene) ? rawProject.scene : {}).filter(([, value]) =>
-				["string", "number", "boolean"].includes(typeof value),
+			Object.entries(rawScene).filter(
+				([key, value]) =>
+					!(key in sceneDefaults) || ["string", "number", "boolean"].includes(typeof value),
 			),
 		),
+		position: vec3Or(rawScene.position, sceneDefaults.position),
+		rotation: vec3Or(rawScene.rotation, sceneDefaults.rotation),
 	};
 
 	const objects = (Array.isArray(rawProject.objects) ? rawProject.objects : [])
@@ -493,7 +564,7 @@ export const parseDirectorStage = (input: unknown): DirectorStageParseResult => 
 			} as DirectorCamera;
 		});
 
-	const timeline = isRecord(rawProject.timeline) ? rawProject.timeline : {};
+	const timeline = rawTimeline;
 	const tracks = (Array.isArray(timeline.tracks) ? timeline.tracks : [])
 		.filter(isRecord)
 		.map((raw) => ({
@@ -584,6 +655,7 @@ export const parseDirectorStage = (input: unknown): DirectorStageParseResult => 
 			typeof rawProject.panoramaAssetId === "string" ? rawProject.panoramaAssetId : null,
 		panorama: parsePanoramaSource(rawProject.panorama),
 		timeline: {
+			...timeline,
 			durationSeconds: numberOr(timeline.durationSeconds, directorTimeline.defaultDurationSeconds),
 			tracks,
 		},

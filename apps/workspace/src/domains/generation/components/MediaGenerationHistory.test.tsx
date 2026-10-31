@@ -641,7 +641,7 @@ describe("HistoryGenerationList", () => {
 		expect(gridContainer?.getAttribute("style")).toContain("container-type: inline-size");
 		expect(grid?.className).toContain("justify-start");
 		expect(grid?.getAttribute("style")).toContain(
-			"repeat(auto-fit, minmax(min(clamp(10rem, 11cqw, 12rem), 100%), clamp(14rem, 20cqw, 22rem)))",
+			"repeat(auto-fit, minmax(min(9rem, 100%), 10rem))",
 		);
 	});
 

@@ -17,9 +17,20 @@ const workspaceMock = vi.hoisted(() => ({
 	current: {} as Record<string, unknown>,
 	useGenerationWorkspace: vi.fn(),
 }));
+const presetApi = vi.hoisted(() => ({
+	deleteGenerationPresetRequest: vi.fn(),
+	listGenerationPresets: vi.fn(),
+	putGenerationPreset: vi.fn(),
+}));
 
 vi.mock("@/domains/generation/hooks/useGenerationWorkspace", () => ({
 	useGenerationWorkspace: workspaceMock.useGenerationWorkspace,
+}));
+vi.mock("@/domains/generation/api/generation-presets", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@/domains/generation/api/generation-presets")>()),
+	deleteGenerationPresetRequest: presetApi.deleteGenerationPresetRequest,
+	listGenerationPresets: presetApi.listGenerationPresets,
+	putGenerationPreset: presetApi.putGenerationPreset,
 }));
 
 const promptItems: PromptInsertItem[] = [
@@ -63,6 +74,11 @@ describe("useGenerationSettingsForm", () => {
 		workspaceMock.current = workspaceValue();
 		workspaceMock.useGenerationWorkspace.mockImplementation(() => workspaceMock.current);
 		workspaceMock.useGenerationWorkspace.mockClear();
+		presetApi.deleteGenerationPresetRequest.mockReset();
+		presetApi.listGenerationPresets.mockReset();
+		presetApi.putGenerationPreset.mockReset();
+		presetApi.listGenerationPresets.mockResolvedValue([]);
+		presetApi.putGenerationPreset.mockResolvedValue({});
 	});
 
 	it("restores_last_settings_for_kind", async () => {
@@ -476,6 +492,34 @@ describe("useGenerationSettingsForm", () => {
 		);
 		expect(validityHistory).toContain(false);
 		expect(validityHistory.at(-1)).toBe(true);
+	});
+
+	it("does_not_reimport_legacy_local_presets_when_the_server_list_is_empty", async () => {
+		localStorage.setItem(
+			"mediago.generation-presets.image",
+			JSON.stringify([
+				{
+					id: "legacy-preset",
+					name: "旧预设",
+					params: {},
+					routeId: "custom-gy-7c87ffa995a0b924b397b0fc",
+				},
+			]),
+		);
+
+		const { result } = renderHook(() =>
+			useGenerationSettingsForm({ kind: "image", projectId: "project-reimport-check" }),
+		);
+		await waitFor(() =>
+			expect(presetApi.listGenerationPresets).toHaveBeenCalledWith(
+				"project-reimport-check",
+				"image",
+			),
+		);
+		await waitFor(() => expect(result.current.isReady).toBe(true));
+
+		expect(presetApi.putGenerationPreset).not.toHaveBeenCalled();
+		localStorage.removeItem("mediago.generation-presets.image");
 	});
 });
 

@@ -9,7 +9,7 @@ import { MediaGenerationDialogHost } from "./MediaGenerationDialogHost";
 
 const testState = vi.hoisted(() => ({
 	audioDialogProps: null as null | DialogProps,
-	imageDialogProps: null as null | DialogProps,
+	imageDialogProps: null as null | ImageDialogProps,
 	mutateSelectedGenerationAssets: vi.fn(async () => undefined),
 	selectedGenerationAssets: [] as Array<Record<string, unknown>>,
 	updateSelectedGenerationAsset: vi.fn(async () => ({ success: true })),
@@ -29,6 +29,20 @@ interface DialogProps {
 	resolveLatestSection?: boolean;
 	selectedAssetKeys?: string[];
 	section: MarkdownSectionContext | null;
+}
+
+interface ImageDialogProps extends Omit<
+	DialogProps,
+	"onGenerationStart" | "onGenerationComplete" | "onGenerationError"
+> {
+	onGenerationStart?: (section: MarkdownSectionContext, pendingId: string, prompt: string) => void;
+	onGenerationComplete?: (
+		section: MarkdownSectionContext,
+		pendingId: string,
+		assets: unknown[],
+		sourceTaskId: string,
+	) => void;
+	onGenerationError?: (section: MarkdownSectionContext, pendingId: string) => void;
 }
 
 vi.mock("@/domains/generation/api/generation", async (importOriginal) => {
@@ -53,7 +67,7 @@ vi.mock("@/hooks/useToast", () => ({
 }));
 
 vi.mock("@/shared/components/generation-dialogs/ImageGenerationDialog", () => ({
-	ImageGenerationDialog: (props: DialogProps) => {
+	ImageGenerationDialog: (props: ImageDialogProps) => {
 		testState.imageDialogProps = props;
 		return <div data-open={props.open ? "true" : "false"} data-testid="image-dialog" />;
 	},
@@ -332,10 +346,12 @@ describe("MediaGenerationDialogHost", () => {
 
 		renderHost("/projects?projectId=project-a");
 
-		act(() => testState.imageDialogProps?.onGenerationStart?.("pending-1", "prompt"));
+		act(() => testState.imageDialogProps?.onGenerationStart?.(section, "pending-1", "prompt"));
 		expect(useMediaGenerationStore.getState().optimisticStatuses["res-x"]?.kind).toBe("pending");
 
-		act(() => testState.imageDialogProps?.onGenerationComplete?.("pending-1", [], "task-1"));
+		act(() =>
+			testState.imageDialogProps?.onGenerationComplete?.(section, "pending-1", [], "task-1"),
+		);
 		expect(useMediaGenerationStore.getState().optimisticStatuses["res-x"]).toBeUndefined();
 	});
 

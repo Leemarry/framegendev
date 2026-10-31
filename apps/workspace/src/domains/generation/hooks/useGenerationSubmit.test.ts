@@ -231,6 +231,7 @@ const renderSubmitHook = (
 		selectedVersion?: GenerationVersion;
 		useRawPrompt?: boolean;
 		assetTitle?: string;
+		softFirstFrame?: Parameters<typeof useGenerationSubmit>[0]["softFirstFrame"];
 	} = {},
 ) => {
 	const mutateMediaAssets = vi.fn(async () => ({
@@ -282,6 +283,17 @@ const renderSubmitHook = (
 						createdAt: "2026-06-04T00:00:00.000Z",
 						updatedAt: "2026-06-04T00:00:00.000Z",
 					},
+					{
+						id: "asset-2",
+						kind: "image",
+						filename: "end.png",
+						mimeType: "image/png",
+						sizeBytes: 100,
+						url: "/media/asset-2.png",
+						projectId: "project-1",
+						createdAt: "2026-06-04T00:00:00.000Z",
+						updatedAt: "2026-06-04T00:00:00.000Z",
+					},
 				],
 				mutateMediaAssets,
 				mutateProjectGenerationTasks,
@@ -305,6 +317,7 @@ const renderSubmitHook = (
 				setError,
 				setMessages,
 				setPrompt,
+				softFirstFrame: options.softFirstFrame,
 				useRawPrompt: options.useRawPrompt,
 			}),
 		};
@@ -400,6 +413,92 @@ describe("typed generation references", () => {
 				{ kind: "audio", role: "reference", url: "/voice.mp3" },
 			],
 		});
+	});
+
+	it("软首帧只重排参考图并补一段提示词，不改角色也不多传字段", async () => {
+		vi.mocked(sendGenerationMessage).mockResolvedValue(generationResponse());
+		const { result } = renderSubmitHook({
+			selectedRoute: videoRoute,
+			selectedFamily: videoFamily,
+			selectedVersion: videoVersion,
+			softFirstFrame: { ref: "asset-2", fromShot: "镜01 4s | 檐雨·上弦" },
+		});
+
+		await act(async () => {
+			await result.current.submitGeneration({
+				referenceAssetIds: ["asset-1", "asset-2"],
+				referenceUrls: [],
+			});
+		});
+
+		const request = vi.mocked(sendGenerationMessage).mock.lastCall?.[0];
+		expect(request?.referenceAssetIds).toEqual(["asset-2", "asset-1"]);
+		expect(request?.referenceMedia?.map(({ url }) => url)).toEqual([
+			"/media/asset-2.png",
+			"/media/reference.png",
+		]);
+		// 软约束：角色始终是普通参考，首尾帧字段一个都不出现。
+		expect(request?.referenceMedia?.every(({ role }) => role !== "firstFrame")).toBe(true);
+		expect(request?.prompt).toContain("上一镜「镜01 4s | 檐雨·上弦」的最后一帧");
+		expect(request?.prompt).toContain("draw a cat");
+	});
+
+	it("标记里存的是同源绝对地址时，仍然把那张排到参考图第一位", async () => {
+		vi.mocked(sendGenerationMessage).mockResolvedValue(generationResponse());
+		const { result } = renderSubmitHook({
+			selectedRoute: videoRoute,
+			selectedFamily: videoFamily,
+			selectedVersion: videoVersion,
+			// 参考条存的是 referenceUrlFromGenerationSource 归一后的绝对地址。
+			softFirstFrame: {
+				ref: "asset-2",
+				url: "http://localhost:5273/media/asset-2.png",
+				fromShot: "镜01 4s | 檐雨·上弦",
+			},
+		});
+
+		await act(async () => {
+			await result.current.submitGeneration({
+				referenceAssetIds: ["asset-1", "asset-2"],
+				referenceUrls: [],
+			});
+		});
+
+		const request = vi.mocked(sendGenerationMessage).mock.lastCall?.[0];
+		expect(request?.referenceMedia?.map(({ url }) => url)).toEqual([
+			"/media/asset-2.png",
+			"/media/reference.png",
+		]);
+		expect(request?.prompt).toContain("第 1 张参考图");
+	});
+
+	it("优化并生成时把软首帧说明作为额外要求，避免被整段改写掉", async () => {
+		vi.mocked(sendPromptOptimizedGenerationMessage).mockResolvedValue({
+			generation: generationResponse(),
+			optimization: generationResponse(),
+		});
+		const { result } = renderSubmitHook({
+			selectedRoute: videoRoute,
+			selectedFamily: videoFamily,
+			selectedVersion: videoVersion,
+			softFirstFrame: { ref: "asset-2", fromShot: "镜01 4s | 檐雨·上弦" },
+		});
+
+		await act(async () => {
+			await result.current.submitGeneration({
+				referenceAssetIds: ["asset-1", "asset-2"],
+				referenceUrls: [],
+				promptOptimization: {
+					capabilityId: "studio",
+					executor: "route",
+					referencePrompt: "",
+				},
+			});
+		});
+
+		const request = vi.mocked(sendPromptOptimizedGenerationMessage).mock.lastCall?.[0];
+		expect(request?.promptOptimization?.instructions).toContain("第 1 张参考图");
+		expect(request?.prompt).toContain("上一镜「镜01 4s | 檐雨·上弦」的最后一帧");
 	});
 });
 

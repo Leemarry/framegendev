@@ -114,6 +114,8 @@ describe("BatchGenerationSettingsDialog shared form adapter", () => {
 				referenceName: "场景氛围图",
 				referencePrompt: "突出空间层次和光线。",
 				routeId: "route-text",
+				// 优化请求要带上目标类型：视频和图片的提示词规则不同。
+				targetKind: "image",
 			},
 			promptSupplements: [
 				{

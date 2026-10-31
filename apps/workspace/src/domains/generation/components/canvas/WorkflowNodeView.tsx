@@ -11,6 +11,7 @@ import {
 	type FormEvent,
 } from "react";
 import { MarkdownHybridEditor as TextEditor } from "@/domains/documents/components/MarkdownHybridEditor";
+import type { MarkdownSectionContext } from "@/domains/documents/components/tiptap/section-context";
 import {
 	Handle,
 	Position,
@@ -61,6 +62,7 @@ import { WorkflowMediaTools, type MediaTool } from "./WorkflowMediaTools";
 import { WorkflowNodeHistory } from "./WorkflowNodeHistory";
 import { ImageMarkCanvas, ImageMarkToolbar, useImageMark } from "./WorkflowImageMark";
 import { WorkflowImageTools } from "./WorkflowImageTools";
+import { DirectorStoryboardChip } from "../../director-stage/ui/DirectorStoryboardChip";
 import type { WorkflowImageTool } from "../../lib/workflow-image-tools";
 import { workflowSpinoffPosition } from "../../lib/workflow-canvas-editing";
 import { nodeIconComponents, toolIconComponents } from "./canvasIcons";
@@ -100,7 +102,7 @@ const WorkflowPanorama = lazy(() =>
 
 export type CanvasNode = Node<{ node: WorkflowNode }>;
 export const NodeConfigContext = createContext<{
-	update: (id: string, data: Partial<WorkflowNode["data"]>) => void;
+	update: (id: string, data: Partial<WorkflowNode["data"]>, saveImmediately?: boolean) => void;
 	generate: (id: string) => void;
 	generationLocked: boolean;
 	pickMedia: (id: string) => void;
@@ -112,6 +114,8 @@ export const NodeConfigContext = createContext<{
 	projectId: string;
 	documentId?: string;
 	workflowId?: string;
+	/** 当前视频片段/分镜；导演台 AI 直接读取它，不需要用户再复制粘贴。 */
+	storyboardSection?: MarkdownSectionContext;
 	addImageTool?: (
 		sourceId: string,
 		config: NonNullable<WorkflowNode["data"]["config"]>,
@@ -208,6 +212,7 @@ export function WorkflowNodeView({ data, selected }: NodeProps<CanvasNode>) {
 		graph,
 		disconnect,
 		projectId,
+		storyboardSection,
 		addImageTool,
 		insertAssets,
 		upscaleNode,
@@ -369,10 +374,14 @@ export function WorkflowNodeView({ data, selected }: NodeProps<CanvasNode>) {
 	const opensDirector = capabilities.tools.some(
 		(tool) => tool.id === "openDirector" && tool.enabled,
 	);
+	const hasStoryboardContext = Boolean(
+		storyboardSection?.plainText?.trim() || storyboardSection?.markdown?.trim(),
+	);
 	const submitDirectorAssistant = (event: FormEvent<HTMLFormElement>) => {
 		event.preventDefault();
 		event.stopPropagation();
-		const prompt = directorAssistantDraft.trim();
+		const prompt =
+			directorAssistantDraft.trim() || (hasStoryboardContext ? "按当前分镜搭建基础场景" : "");
 		if (!prompt) return;
 		setDirectorAssistantPrompt(prompt);
 		setDirectorAssistantDraft("");
@@ -1091,13 +1100,22 @@ export function WorkflowNodeView({ data, selected }: NodeProps<CanvasNode>) {
 				>
 					<GenerationComposerPanel
 						cardClassName="shadow-md"
-						canSubmit={Boolean(directorAssistantDraft.trim())}
+						canSubmit={Boolean(directorAssistantDraft.trim() || hasStoryboardContext)}
 						isSubmitting={false}
+						promptExtras={
+							storyboardSection ? (
+								<DirectorStoryboardChip storyboard={storyboardSection} className="mx-2 mt-1" />
+							) : undefined
+						}
 						promptInput={
 							<PromptEditor
 								value={directorAssistantDraft}
 								onChange={setDirectorAssistantDraft}
-								placeholder="描述想要搭建的场景，支持通过参考图创建"
+								placeholder={
+									hasStoryboardContext
+										? "按当前分镜搭建，或补充你的场景要求"
+										: "描述想要搭建的场景，支持通过参考图创建"
+								}
 								className={generationComposerPromptInputClassName}
 							/>
 						}
@@ -1148,10 +1166,13 @@ export function WorkflowNodeView({ data, selected }: NodeProps<CanvasNode>) {
 					<WorkflowDirectorStage
 						node={node}
 						projectId={projectId}
+						storyboard={storyboardSection}
 						assistantPrompt={directorAssistantPrompt}
 						panoramas={directorPanoramas}
 						onRemovePanorama={(edgeId) => disconnect(edgeId)}
-						onConfigChange={(config) => update(node.id, { config })}
+						onConfigChange={(config, saveImmediately) =>
+							update(node.id, { config }, saveImmediately)
+						}
 						onClose={() => {
 							setDirectorOpen(false);
 							setDirectorAssistantPrompt(undefined);

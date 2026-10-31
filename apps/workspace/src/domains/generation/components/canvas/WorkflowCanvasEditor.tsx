@@ -114,12 +114,15 @@ import {
 } from "../../lib/workflow-schema-v4";
 import { inferEdgeDataType, validateConnection } from "../../lib/node-connection";
 import type { NodeDataType } from "../../lib/workflow-schema-v4";
+import type { MarkdownSectionContext } from "@/domains/documents/components/tiptap/section-context";
 import { Button } from "@/shared/components/ui/button";
 import { cn } from "@/shared/lib/utils";
 
 interface WorkflowCanvasEditorProps {
 	workflow: WorkflowDocument;
 	onUpdate: (graphData: WorkflowGraph) => Promise<void>;
+	/** 当前视频片段/分镜；节点内的导演台 AI 直接读取它。 */
+	storyboardSection?: MarkdownSectionContext;
 }
 
 type CanvasEdge = Edge & WorkflowEdge;
@@ -156,7 +159,11 @@ function makeNode(type: string, position: { x: number; y: number }): WorkflowNod
 
 const nodeTypes = { workflow: WorkflowNodeView, workflowGroup: WorkflowGroupView };
 
-function WorkflowCanvasEditorInner({ workflow, onUpdate }: WorkflowCanvasEditorProps) {
+function WorkflowCanvasEditorInner({
+	workflow,
+	onUpdate,
+	storyboardSection,
+}: WorkflowCanvasEditorProps) {
 	const [nodes, setNodes] = useState<CanvasNode[]>(() =>
 		workflow.graphData.nodes.map(asCanvasNode),
 	);
@@ -627,7 +634,11 @@ function WorkflowCanvasEditorInner({ workflow, onUpdate }: WorkflowCanvasEditorP
 		scheduleSave(next, withEdges ? "创建副本" : "复制节点");
 		editGroup.current = null;
 	};
-	const updateNodeData = (id: string, data: Partial<WorkflowNode["data"]>) => {
+	const updateNodeData = (
+		id: string,
+		data: Partial<WorkflowNode["data"]>,
+		saveImmediately = false,
+	) => {
 		const nextGraph = {
 			...graphRef.current,
 			nodes: graphRef.current.nodes.map((node) =>
@@ -645,6 +656,7 @@ function WorkflowCanvasEditorInner({ workflow, onUpdate }: WorkflowCanvasEditorP
 			),
 		);
 		scheduleSave(nextGraph, "配置节点", `config:${id}`);
+		if (saveImmediately) flush();
 	};
 	const generateNode = async (id: string) => {
 		if (runningNodes.current.has(id)) return;
@@ -1144,6 +1156,7 @@ function WorkflowCanvasEditorInner({ workflow, onUpdate }: WorkflowCanvasEditorP
 				projectId: workflow.projectId,
 				documentId: workflow.documentId,
 				workflowId: workflow.id,
+				storyboardSection,
 				addImageTool: (sourceId, config, label) => {
 					const source = graphRef.current.nodes.find((item) => item.id === sourceId);
 					const handle = source?.data.handles.find((item) => item.type === "source");

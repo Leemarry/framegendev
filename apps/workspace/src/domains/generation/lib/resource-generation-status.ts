@@ -30,9 +30,13 @@ export const isPendingGenerationStatus = (status: string) =>
 export const hasPendingGenerationTasks = (tasks: GenerationTask[]) =>
 	tasks.some((task) => isPendingGenerationStatus(task.status));
 
-export const resourceGenerationStatusDisplayLabel = (kind: ResourceGenerationStatusKind) => {
+export const resourceGenerationStatusDisplayLabel = (
+	kind: ResourceGenerationStatusKind,
+	status?: string,
+) => {
 	if (kind === "failed") return "生成失败";
 	if (kind === "completed") return "已完成";
+	if (["queued", "waiting"].includes(status?.trim().toLowerCase() ?? "")) return "排队中";
 	return "生成中";
 };
 
@@ -42,7 +46,7 @@ export const resourceGenerationStatusFromTask = (
 	const kind = resourceGenerationStatusKind(task.status);
 	return {
 		kind,
-		label: resourceGenerationStatusDisplayLabel(kind),
+		label: resourceGenerationStatusDisplayLabel(kind, task.status),
 		message: task.error || task.message,
 		status: task.status,
 		taskId: task.id,

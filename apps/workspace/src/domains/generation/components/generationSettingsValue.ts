@@ -7,7 +7,11 @@ import type {
 import type { TextExecutorType } from "@/api/types/generation";
 import type { PromptInsertItem } from "@/domains/generation/components/PromptSlashCommand";
 import { resolveGenerationRouteParamControls } from "@/domains/generation/components/generationRouteParamControls";
-import { isConfiguredRoute, routeParamValues } from "@/domains/generation/hooks/generationCatalog";
+import {
+	isConfiguredRoute,
+	preferredRoute,
+	routeParamValues,
+} from "@/domains/generation/hooks/generationCatalog";
 import type { BatchGenerationStoredSettings } from "@/domains/generation/stores/batch-generation-settings";
 
 export type GenerationSettingsKind = Extract<GenerationKind, "image" | "video">;
@@ -21,6 +25,8 @@ export interface GenerationPromptSupplementValue {
 export interface GenerationPromptOptimizationValue {
 	enabled: boolean;
 	executor?: TextExecutorType;
+	/** 可选的额外优化要求，随请求发给优化模型；不填则完全不出现。 */
+	instructions?: string;
 	label?: string;
 	referenceId?: string;
 	referenceName?: string;
@@ -113,7 +119,8 @@ export const generationSettingsValueForSubmit = (
 		(!normalized.promptOptimization.enabled ||
 			(!normalized.promptOptimization.routeId &&
 				normalized.promptOptimization.executor !== "codex") ||
-			(!normalized.promptOptimization.referenceId?.trim() &&
+			(kind !== "video" &&
+				!normalized.promptOptimization.referenceId?.trim() &&
 				!normalized.promptOptimization.referencePrompt?.trim()))
 	) {
 		return null;
@@ -274,10 +281,12 @@ const normalizePromptOptimization = (
 		: undefined;
 	const referenceName = (liveItem?.name ?? stringValue(raw.referenceName) ?? "").trim();
 	const referencePrompt = (liveItem?.prompt ?? stringValue(raw.referencePrompt) ?? "").trim();
+	const instructions = stringValue(raw.instructions) ?? "";
 
 	return {
 		enabled: true,
 		...(!route && executor ? { executor } : {}),
+		...(instructions ? { instructions } : {}),
 		...(route
 			? { label: route.label.trim() || route.id, routeId: route.id }
 			: routeId
@@ -295,6 +304,7 @@ const storedSettingsValue = (settings: BatchGenerationStoredSettings | null | un
 		params: settings.params,
 		promptOptimization: {
 			enabled: settings.usePromptOptimization === true,
+			instructions: settings.promptOptimizeInstructions,
 			referenceId: settings.promptOptimizeItemId,
 			routeId: settings.promptOptimizeRouteId,
 		},
@@ -341,7 +351,10 @@ const usableRoute = (
 		: undefined;
 
 const firstUsableRoute = (catalog: GenerationModelsResponse, kind: GenerationSettingsKind) =>
-	catalog.routes.find((route) => route.kind === kind && isConfiguredRoute(route));
+	preferredRoute(
+		catalog.routes.filter((route) => route.kind === kind && isConfiguredRoute(route)),
+		kind,
+	);
 
 const generationSettingsKind = (value: unknown): GenerationSettingsKind | undefined =>
 	value === "image" || value === "video" ? value : undefined;

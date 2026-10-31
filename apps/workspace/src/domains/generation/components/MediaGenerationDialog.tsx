@@ -1,5 +1,6 @@
 import type React from "react";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import useSWR from "swr";
 import type { MarkdownSectionContext } from "@/domains/documents/components/MarkdownHybridEditor";
 import {
 	type GenerationAsset,
@@ -17,6 +18,10 @@ import { AudioGenerationDialog } from "@/shared/components/generation-dialogs/Au
 import { ImageGenerationDialog } from "@/shared/components/generation-dialogs/ImageGenerationDialog";
 import { VideoGenerationDialog } from "@/shared/components/generation-dialogs/VideoGenerationDialog";
 import { useToast } from "@/hooks/useToast";
+import {
+	getWorkspaceDocumentResources,
+	workspaceDocumentResourcesKey,
+} from "@/domains/workspace/api/workspace";
 
 interface MediaGenerationDialogProps {
 	onOpenChange: (open: boolean) => void;
@@ -41,6 +46,27 @@ export const MediaGenerationDialog: React.FC<MediaGenerationDialogProps> = ({
 	const projectId = request?.projectId;
 	const resolveLatestSection = request?.resolveLatestSection;
 	const statusResourceKey = request?.statusResourceKey;
+	const { data: resourceData } = useSWR(
+		open && request?.kind === "image" && projectId
+			? workspaceDocumentResourcesKey(projectId)
+			: null,
+		() => getWorkspaceDocumentResources(projectId!),
+	);
+	const imageStatusKey = useCallback(
+		(section: MarkdownSectionContext) => {
+			return (
+				resourceData?.resources.find(
+					(resource) =>
+						resource.documentId === section.documentId && resource.blockId === section.blockId,
+				)?.id ??
+				(section.documentId === request?.section.documentId &&
+				section.blockId === request?.section.blockId
+					? statusResourceKey
+					: undefined)
+			);
+		},
+		[resourceData, request, statusResourceKey],
+	);
 	const requestKey = request ? mediaGenerationDialogRequestKey(request) : "";
 
 	useEffect(() => {
@@ -112,9 +138,23 @@ export const MediaGenerationDialog: React.FC<MediaGenerationDialogProps> = ({
 					projectId={projectId}
 					resolveLatestSection={resolveLatestSection}
 					section={request.section}
-					onGenerationComplete={handleGenerationComplete}
-					onGenerationError={handleGenerationError}
-					onGenerationStart={handleGenerationStart}
+					onGenerationComplete={(section, pendingId) => {
+						const key = imageStatusKey(section);
+						if (key) clearStatus(key, pendingId);
+					}}
+					onGenerationError={(section, pendingId) => {
+						const key = imageStatusKey(section);
+						if (key)
+							markFailed(key, {
+								message: "生成失败，请重试。",
+								taskId: pendingId,
+								expectedTaskId: pendingId,
+							});
+					}}
+					onGenerationStart={(section, pendingId) => {
+						const key = imageStatusKey(section);
+						if (key) markGenerating(key, { taskId: pendingId });
+					}}
 					onOpenChange={onOpenChange}
 				/>
 			) : null}

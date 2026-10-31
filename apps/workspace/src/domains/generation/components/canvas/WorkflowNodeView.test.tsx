@@ -1,5 +1,6 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { MarkdownSectionContext } from "@/domains/documents/components/tiptap/section-context";
 import { WorkflowNodeView, NodeConfigContext, type CanvasNode } from "./WorkflowNodeView";
 import type { WorkflowGraph, WorkflowNode } from "../../lib/workflow-schema-v4";
 import { emptyWorkflowGraphV4, getDefaultHandles } from "../../lib/workflow-schema-v4";
@@ -59,7 +60,12 @@ function makeNode(
  * 生产代码通过 `closest(".react-flow__node")` 找外层容器，
  * 这样鼠标移到浮动工具栏上不会让工具栏闪退。
  */
-function renderNode(node: WorkflowNode, graph: WorkflowGraph, selected = false) {
+function renderNode(
+	node: WorkflowNode,
+	graph: WorkflowGraph,
+	selected = false,
+	storyboardSection?: MarkdownSectionContext,
+) {
 	const canvasNode = { id: node.id, type: "workflow", data: { node } } as CanvasNode;
 	return render(
 		<div className="react-flow__node">
@@ -75,6 +81,7 @@ function renderNode(node: WorkflowNode, graph: WorkflowGraph, selected = false) 
 					graph,
 					disconnect: vi.fn(),
 					projectId: "project-1",
+					storyboardSection,
 					insertAssets: vi.fn(),
 				}}
 			>
@@ -98,6 +105,26 @@ function renderNode(node: WorkflowNode, graph: WorkflowGraph, selected = false) 
 		</div>,
 	);
 }
+
+describe("WorkflowNodeView director assistant context", () => {
+	it("shows the linked storyboard and allows generating without typing", () => {
+		const { node, graph } = makeNode("director3D");
+		renderNode(node, graph, false, {
+			blockId: "block-2",
+			documentId: "doc-1",
+			headingLevel: 2,
+			headingOccurrence: 2,
+			headingText: "段02 10.5s | 嫦娥与首付",
+			markdown: "中景，嫦娥把茶杯推到桌子中央。",
+			plainText: "中景，嫦娥把茶杯推到桌子中央。",
+			prompt: "",
+		});
+
+		expect(screen.getByText("已关联分镜")).toBeTruthy();
+		expect(screen.getByText("段02 10.5s | 嫦娥与首付")).toBeTruthy();
+		expect(screen.getByRole("button", { name: "AI搭建" })).not.toBeDisabled();
+	});
+});
 
 describe("WorkflowNodeView media sizing", () => {
 	it.each(["imageNode", "imageGeneration"])("fits %s to the loaded image", (type) => {

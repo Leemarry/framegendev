@@ -16,6 +16,7 @@ import {
 } from "@/domains/generation/components/GenerationBrandMark";
 import { displayGenerationLabelWithoutAlias } from "@/domains/generation/components/generationDisplayLabels";
 import { providerLabel } from "@/domains/generation/hooks/generationFormatters";
+import { rememberLastUsedModelRouteId } from "@/domains/generation/lib/last-used-model";
 import { Input } from "@/shared/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/shared/components/ui/popover";
 import { cn } from "@/shared/lib/utils";
@@ -140,6 +141,8 @@ export function GenerationModelSelect({
 			onOpenChange={(next) => {
 				setOpen(next);
 				if (!next) setQuery("");
+				// 打开就对齐一次：DSH 里刚换过的中转不用重进页面也能选到。
+				else void catalog.mutate();
 			}}
 		>
 			<PopoverTrigger asChild>
@@ -210,6 +213,7 @@ export function GenerationModelSelect({
 											option.unavailableReason && "cursor-not-allowed opacity-50",
 										)}
 										onClick={() => {
+											rememberLastUsedModelRouteId(kind, option.id);
 											onChange(option);
 											setOpen(false);
 										}}

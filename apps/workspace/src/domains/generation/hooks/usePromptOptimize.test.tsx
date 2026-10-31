@@ -1,16 +1,17 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { SWRConfig } from "swr";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { usePromptOptimize } from "./usePromptOptimize";
 
 const mocks = vi.hoisted(() => ({
-	getCodexAccount: vi.fn(),
+	getCodexRuntime: vi.fn(),
+	onOptimized: vi.fn(),
 	streamGenerationText: vi.fn(),
 }));
 
 vi.mock("@/domains/settings/api/settings", async (importOriginal) => {
 	const actual = await importOriginal<typeof import("@/domains/settings/api/settings")>();
-	return { ...actual, getCodexAccount: mocks.getCodexAccount };
+	return { ...actual, getCodexRuntime: mocks.getCodexRuntime };
 });
 
 vi.mock("@/domains/generation/api/generation", async (importOriginal) => {
@@ -36,6 +37,28 @@ const Harness = () => {
 			}
 		>
 			{optimizer.codexAvailable ? "Codex ready" : "Unavailable"}
+		</button>
+	);
+};
+
+const ConcurrentHarness = () => {
+	const optimizer = usePromptOptimize({
+		catalog: { families: [], models: [], providers: [], routes: [], versions: [] },
+		onOptimized: mocks.onOptimized,
+	});
+	return (
+		<button
+			type="button"
+			disabled={!optimizer.canOptimize}
+			onClick={() =>
+				void optimizer.optimize({
+					currentPrompt: "a hero",
+					referenceName: "cinematic",
+					referencePrompt: "cinematic lighting",
+				})
+			}
+		>
+			{optimizer.isOptimizing ? "Optimizing" : "Ready"}
 		</button>
 	);
 };
@@ -95,6 +118,69 @@ const CatalogHarness = ({ preferCodex }: { preferCodex: boolean }) => {
 	);
 };
 
+const KindHarness = ({
+	promptKind,
+	referencePreviousShot,
+	documentContext,
+	instructions,
+}: {
+	promptKind: "image" | "video";
+	referencePreviousShot?: boolean;
+	instructions?: string;
+	documentContext?: {
+		projectId?: string;
+		documentId?: string;
+		sectionId?: string;
+	};
+}) => {
+	const optimizer = usePromptOptimize({
+		catalog: { families: [], models: [], providers: [], routes: [], versions: [] },
+		documentContext,
+		onOptimized: vi.fn(),
+		promptKind,
+	});
+	return (
+		<button
+			type="button"
+			disabled={!optimizer.canOptimize}
+			onClick={() =>
+				void optimizer.optimize({
+					currentPrompt: "a hero",
+					instructions,
+					referenceName: "cinematic",
+					referencePreviousShot,
+					referencePrompt: "cinematic lighting",
+				})
+			}
+		>
+			Optimize {promptKind}
+		</button>
+	);
+};
+
+const PreviewHarness = ({ promptKind }: { promptKind: "image" | "video" }) => {
+	const optimizer = usePromptOptimize({
+		catalog: { families: [], models: [], providers: [], routes: [], versions: [] },
+		onOptimized: mocks.onOptimized,
+		promptKind,
+	});
+	return (
+		<button
+			type="button"
+			disabled={!optimizer.canOptimize}
+			onClick={() =>
+				void optimizer.optimize({
+					currentPrompt: "a hero",
+					referenceName: "cinematic",
+					referencePrompt: "cinematic lighting",
+				})
+			}
+		>
+			Preview {promptKind}
+		</button>
+	);
+};
+
 const CustomInstructionHarness = () => {
 	const optimizer = usePromptOptimize({
 		buildUserPrompt: (input) => `rewrite:${input.currentPrompt}`,
@@ -122,11 +208,7 @@ const CustomInstructionHarness = () => {
 describe("usePromptOptimize", () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
-		mocks.getCodexAccount.mockResolvedValue({
-			codexHome: "/tmp/codex",
-			shared: true,
-			status: "loggedIn",
-		});
+		mocks.getCodexRuntime.mockResolvedValue({ state: "ok" });
 		mocks.streamGenerationText.mockImplementation(async (_request, handlers) => {
 			handlers.onDone?.({ text: "optimized", status: "completed" });
 		});
@@ -146,9 +228,35 @@ describe("usePromptOptimize", () => {
 		expect(mocks.streamGenerationText.mock.calls[0]?.[0]).toMatchObject({
 			kind: "text",
 			model: "",
+			prompt: "a hero",
 			routeId: "",
 			textExecutor: "codex",
+			promptOptimization: {
+				referenceName: "cinematic",
+				referencePrompt: "cinematic lighting",
+				targetKind: "image",
+			},
 		});
+	});
+
+	it("keeps the newer request active when an aborted request finishes", async () => {
+		const finish: Array<() => void> = [];
+		mocks.streamGenerationText.mockImplementation(
+			() => new Promise<void>((resolve) => finish.push(resolve)),
+		);
+		render(
+			<SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+				<ConcurrentHarness />
+			</SWRConfig>,
+		);
+		fireEvent.click(await screen.findByRole("button", { name: "Ready" }));
+		await waitFor(() => expect(finish).toHaveLength(1));
+		fireEvent.click(screen.getByRole("button", { name: "Optimizing" }));
+		await waitFor(() => expect(finish).toHaveLength(2));
+		await act(async () => finish[0]?.());
+		expect(screen.getByRole("button", { name: "Optimizing" })).toBeTruthy();
+		await act(async () => finish[1]?.());
+		expect(screen.getByRole("button", { name: "Ready" })).toBeTruthy();
 	});
 
 	it("uses Codex when it is preferred even if a configured text route exists", async () => {
@@ -181,5 +289,72 @@ describe("usePromptOptimize", () => {
 			prompt: "rewrite:a hero",
 			params: { system_instruction: "custom-system" },
 		});
+		expect(mocks.streamGenerationText.mock.calls[0]?.[0].promptOptimization).toBeUndefined();
+	});
+
+	it("leaves the video instruction to the server and forwards the previous-shot switch", async () => {
+		render(
+			<SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+				<KindHarness
+					documentContext={{
+						documentId: "doc-storyboard",
+						projectId: "project-a",
+						sectionId: "section-2",
+					}}
+					instructions="保留风铃声音"
+					promptKind="video"
+					referencePreviousShot={false}
+				/>
+			</SWRConfig>,
+		);
+
+		fireEvent.click(await screen.findByRole("button", { name: "Optimize video" }));
+
+		await waitFor(() => expect(mocks.streamGenerationText).toHaveBeenCalledTimes(1));
+		const request = mocks.streamGenerationText.mock.calls[0]?.[0];
+		expect(request.prompt).toBe("a hero");
+		expect(request.documentContext).toEqual({
+			documentId: "doc-storyboard",
+			projectId: "project-a",
+			sectionId: "section-2",
+		});
+		expect(request.params?.system_instruction).toBeUndefined();
+		expect(request.promptOptimization).toMatchObject({
+			instructions: "保留风铃声音",
+			targetKind: "video",
+			referencePreviousShot: false,
+		});
+	});
+
+	it("does not stream partial storyboard video output into the editor", async () => {
+		mocks.streamGenerationText.mockImplementation(async (_request, handlers) => {
+			handlers.onDelta?.("## 镜02 partial");
+			handlers.onDone?.({ status: "completed", text: "## 镜02 final" });
+		});
+		render(
+			<SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+				<PreviewHarness promptKind="video" />
+			</SWRConfig>,
+		);
+
+		fireEvent.click(await screen.findByRole("button", { name: "Preview video" }));
+
+		await waitFor(() => expect(mocks.onOptimized).toHaveBeenCalledWith("## 镜02 final"));
+		expect(mocks.onOptimized).toHaveBeenCalledTimes(1);
+	});
+
+	it("keeps the shared instruction for image generation", async () => {
+		render(
+			<SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+				<KindHarness promptKind="image" />
+			</SWRConfig>,
+		);
+
+		fireEvent.click(await screen.findByRole("button", { name: "Optimize image" }));
+
+		await waitFor(() => expect(mocks.streamGenerationText).toHaveBeenCalledTimes(1));
+		const instruction = mocks.streamGenerationText.mock.calls[0]?.[0].params?.system_instruction;
+		expect(instruction).toContain("你是提示词优化助手");
+		expect(instruction).not.toContain("视频提示词优化助手");
 	});
 });

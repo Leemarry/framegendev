@@ -4,6 +4,7 @@ import { ManagedEventSource } from "@/shared/lib/sse/managed-event-source";
 import type {
 	Capabilities,
 	GenerationBatchResponse as GeneratedGenerationBatchResponse,
+	GenerationBatchTasksResponse as GeneratedGenerationBatchTasksResponse,
 	CreateGenerationConversationRequest as GeneratedCreateGenerationConversationRequest,
 	GenerationAsset as GeneratedGenerationAsset,
 	GenerationConversationRecord,
@@ -31,6 +32,7 @@ import type {
 	GenerationTasksResponse as GeneratedGenerationTasksResponse,
 	GenerationTextStreamEvent as GeneratedGenerationTextStreamEvent,
 	GenerationUsage as GeneratedGenerationUsage,
+	TextExecutorAvailability,
 	Kind,
 	ModelFamily,
 	ParamCombo,
@@ -71,6 +73,43 @@ export type GenerationMessageRequest = Omit<GeneratedGenerationMessageRequest, "
 	conversationId?: string;
 	scopeId?: string;
 };
+
+export interface PromptOptimizationSnapshot {
+	id: string;
+	sectionTitle?: string;
+	originalMarkdown: string;
+	sourcePrompt?: string;
+	optimizedMarkdown: string;
+	model?: string;
+	referenceName?: string;
+	createdAt: string;
+}
+
+export interface PromptOptimizationHistoryScope {
+	kind: GenerationKind;
+	projectId?: string;
+	documentId?: string;
+	sectionId?: string;
+	sessionId?: string;
+}
+
+export const promptOptimizationHistoryKey = (scope: PromptOptimizationHistoryScope) =>
+	[
+		"/generation/prompt-optimizations",
+		scope.kind,
+		scope.projectId ?? "",
+		scope.documentId ?? "",
+		scope.sectionId ?? "",
+		scope.sessionId ?? "",
+	] as const;
+
+export const listPromptOptimizationHistory = async (scope: PromptOptimizationHistoryScope) => {
+	const response = await httpClient.get<{ snapshots: PromptOptimizationSnapshot[] }>(
+		"/generation/prompt-optimizations",
+		{ params: scope },
+	);
+	return response.data.snapshots;
+};
 export interface GenerationBatchRequest {
 	kind?: GenerationKind;
 	sessionId?: string;
@@ -81,8 +120,11 @@ export interface GenerationBatchRequest {
 		id?: string;
 		request: GenerationMessageRequest;
 	}>;
+	/** 整批共用一份提示词优化配置，由服务端执行器逐项应用。 */
+	promptOptimization?: GenerationPromptOptimizationRequest;
 }
 export type GenerationBatchResponse = GeneratedGenerationBatchResponse;
+export type GenerationBatchTasksResponse = GeneratedGenerationBatchTasksResponse;
 export type GenerationPromptOptimizationRequest = GeneratedGenerationPromptOptimizationRequest;
 export type ImportGenerationMediaAssetsRequest = Omit<
 	GeneratedImportGenerationMediaAssetsRequest,
@@ -251,6 +293,15 @@ const generationPollTimeoutMs = 45_000;
 
 export const getGenerationModels = async () => {
 	const response = await httpClient.get<GenerationModelsResponse>(generationModelsKey);
+	return response.data;
+};
+
+export const textExecutorsKey = "/generation/text-executors";
+
+// 三个内部文本执行器当前是否可用。前端据此只显示真能跑的那几项，
+// 而不是让用户选中后再收到「不可用」错误。
+export const getTextExecutors = async () => {
+	const response = await httpClient.get<TextExecutorAvailability>(textExecutorsKey);
 	return response.data;
 };
 
@@ -593,6 +644,30 @@ export const sendGenerationBatch = async (request: GenerationBatchRequest) => {
 		timeout: generationRequestTimeoutMs,
 	});
 	return response.data;
+};
+
+export const generationBatchTasksKey = (batchId: string) =>
+	`${generationBatchesKey}/${encodeURIComponent(batchId)}/tasks`;
+
+export const getGenerationBatchTasks = async (batchId: string) => {
+	const response = await httpClient.get<GenerationBatchTasksResponse>(
+		generationBatchTasksKey(batchId),
+	);
+	return {
+		...response.data,
+		tasks: response.data.tasks.map(normalizeGenerationTask),
+	};
+};
+
+/** 取消批次中尚未提交的子项；已提交的子项仍按各自任务取消流程处理。 */
+export const cancelGenerationBatch = async (batchId: string) => {
+	const response = await httpClient.post<GenerationBatchTasksResponse>(
+		`${generationBatchesKey}/${encodeURIComponent(batchId)}/cancel`,
+	);
+	return {
+		...response.data,
+		tasks: response.data.tasks.map(normalizeGenerationTask),
+	};
 };
 
 export const sendPromptOptimizedGenerationMessage = async (request: GenerationMessageRequest) => {

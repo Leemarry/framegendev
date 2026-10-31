@@ -1,9 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import type {
 	GenerationModelsResponse,
 	GenerationPreference,
 } from "@/domains/generation/api/generation";
 import type { PromptInsertItem } from "@/domains/generation/components/PromptSlashCommand";
+import { rememberLastUsedModelRouteId } from "@/domains/generation/lib/last-used-model";
 import type { BatchGenerationStoredSettings } from "@/domains/generation/stores/batch-generation-settings";
 import {
 	batchGenerationStoredSettingsFromValue,
@@ -13,6 +14,10 @@ import {
 	normalizeGenerationSettingsValue,
 	resolveGenerationSettingsValue,
 } from "./generationSettingsValue";
+
+afterEach(() => {
+	window.localStorage.clear();
+});
 
 const promptItems: PromptInsertItem[] = [
 	{
@@ -233,6 +238,30 @@ describe("normalizeGenerationSettingsValue", () => {
 		expect(value.promptOptimization).toEqual({ enabled: false });
 	});
 
+	it("keeps optional optimization instructions out of the value when blank", () => {
+		const withInstructions = normalizeGenerationSettingsValue(catalog, "image", {
+			promptOptimization: {
+				enabled: true,
+				instructions: "  保持灰蓝色调  ",
+				referenceId: "pack-optimize",
+				routeId: "route-text",
+			},
+			routeId: "route-image",
+		});
+		const blankInstructions = normalizeGenerationSettingsValue(catalog, "image", {
+			promptOptimization: {
+				enabled: true,
+				instructions: "   ",
+				referenceId: "pack-optimize",
+				routeId: "route-text",
+			},
+			routeId: "route-image",
+		});
+
+		expect(withInstructions.promptOptimization.instructions).toBe("保持灰蓝色调");
+		expect(blankInstructions.promptOptimization).not.toHaveProperty("instructions");
+	});
+
 	it("normalizes a reference-incompatible 4K selection to the route default", () => {
 		const withoutReference = normalizeGenerationSettingsValue(catalog, "image", {
 			params: { ratio: "16:9", resolution: "4k" },
@@ -328,6 +357,30 @@ describe("resolveGenerationSettingsValue", () => {
 		});
 		expect(fromCatalog.routeId).toBe("route-image");
 	});
+
+	it("defaults to the route the user picked last time when nothing else is set", () => {
+		rememberLastUsedModelRouteId("image", "route-context");
+
+		const value = resolveGenerationSettingsValue({
+			catalog,
+			kind: "image",
+			promptItems,
+		});
+
+		expect(value.routeId).toBe("route-context");
+	});
+
+	it("falls back to the first configured route when the remembered one is gone", () => {
+		rememberLastUsedModelRouteId("image", "route-removed");
+
+		const value = resolveGenerationSettingsValue({
+			catalog,
+			kind: "image",
+			promptItems,
+		});
+
+		expect(value.routeId).toBe("route-image");
+	});
 });
 
 describe("generation settings persistence adapters", () => {
@@ -381,6 +434,15 @@ describe("generation settings persistence adapters", () => {
 });
 
 describe("generationSettingsValueForSubmit", () => {
+	it("allows video optimization with a model and no reference", () => {
+		const ready = generationSettingsValueForSubmit(catalog, {
+			kind: "video",
+			promptOptimization: { enabled: true, routeId: "route-text" },
+			routeId: "route-video",
+		});
+		expect(ready?.promptOptimization).toMatchObject({ enabled: true, routeId: "route-text" });
+	});
+
 	it("accepts Codex prompt optimization without a configured text route", () => {
 		const catalogWithoutText = {
 			...catalog,

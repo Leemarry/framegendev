@@ -7,6 +7,10 @@ import {
 import { type GenerationModelsResponse } from "@/domains/generation/api/generation";
 import { findWorkflowNodeRoute } from "@/domains/generation/lib/workflow-node-generation";
 import { GenerationModalShell } from "@/domains/documents/components/GenerationModalShell";
+import {
+	textRewriteTemplateId,
+	useSystemPromptText,
+} from "@/domains/settings/lib/system-prompt-templates";
 import { Button } from "@/shared/components/ui/button";
 import { Input } from "@/shared/components/ui/input";
 
@@ -66,13 +70,17 @@ export function WorkflowTextRewriteDialog({
 		() => (input: PromptOptimizeInput) => buildTextRewritePrompt(input.currentPrompt, mode, extra),
 		[mode, extra],
 	);
+	const systemInstruction = useSystemPromptText(
+		textRewriteTemplateId,
+		textRewriteSystemInstruction,
+	);
 	const { canOptimize, error, isOptimizing, optimize, cancel } = usePromptOptimize({
 		buildUserPrompt,
 		catalog,
 		onOptimized: setPreview,
 		projectId,
 		route: route ?? null,
-		systemInstruction: textRewriteSystemInstruction,
+		systemInstruction,
 	});
 
 	useEffect(() => {

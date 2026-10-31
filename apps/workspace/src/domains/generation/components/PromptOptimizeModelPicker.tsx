@@ -1,6 +1,8 @@
 import { Check, ChevronDown } from "lucide-react";
 import type React from "react";
 import { useMemo, useState } from "react";
+import { useSWRConfig } from "swr";
+import { generationModelsKey } from "@/domains/generation/api/generation";
 import {
 	GenerationBrandMark,
 	generationFamilyBrand,
@@ -11,6 +13,10 @@ import {
 	providerTypeOf,
 } from "@/domains/generation/hooks/useGenerationWorkspace.helpers";
 import type { PromptOptimizeModelOption } from "@/domains/generation/hooks/usePromptOptimize";
+import {
+	lastUsedCodexModelId,
+	rememberLastUsedModelRouteId,
+} from "@/domains/generation/lib/last-used-model";
 import { Button } from "@/shared/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/shared/components/ui/popover";
 import { cn } from "@/shared/lib/utils";
@@ -45,6 +51,7 @@ export const PromptOptimizeModelPicker: React.FC<{
 	selectedOption,
 }) => {
 	const [open, setOpen] = useState(false);
+	const { mutate } = useSWRConfig();
 
 	// 按供应商分组，保持目录里的原始顺序：上次用过的排在前面。
 	const groups = useMemo(() => {
@@ -71,6 +78,12 @@ export const PromptOptimizeModelPicker: React.FC<{
 		groups.find(([provider]) => provider === selectedProviderKey)?.[0] ??
 		groups[0]?.[0];
 	const activeOptions = groups.find(([provider]) => provider === resolvedActive)?.[1] ?? [];
+	// 右栏标题带上供应商名：多个中转的模型往往同名（都叫 deepseek-v4.1-flash），
+	// 只换高亮、只换一行同名模型，用户会以为「点了没反应」。
+	const activeProviderName = (activeOptions[0]?.providerName ?? "").trim();
+
+	// 点左栏只换右栏：选中仍然要点右栏里的模型，浮层也只有点模型或点外面才关。
+	const chooseProvider = (provider: string) => setActiveProvider(provider);
 
 	const codexSelected = codexAvailable && !selectedOption;
 
@@ -81,7 +94,14 @@ export const PromptOptimizeModelPicker: React.FC<{
 			: "无可用文本模型";
 
 	return (
-		<Popover open={open} onOpenChange={setOpen}>
+		<Popover
+			open={open}
+			onOpenChange={(next) => {
+				setOpen(next);
+				// 打开就对齐一次：DSH 里刚改过的中转，不用重进设置也能选到。
+				if (next) void mutate(generationModelsKey);
+			}}
+		>
 			<PopoverTrigger asChild>
 				<Button
 					type="button"
@@ -128,6 +148,7 @@ export const PromptOptimizeModelPicker: React.FC<{
 										: "hover:bg-card",
 								)}
 								onClick={() => {
+									rememberLastUsedModelRouteId("prompt-optimize", lastUsedCodexModelId);
 									onSelectCodex?.();
 									setOpen(false);
 								}}
@@ -139,6 +160,9 @@ export const PromptOptimizeModelPicker: React.FC<{
 						) : null}
 						{groups.map(([provider, providerOptions]) => {
 							const selected = provider === selectedProviderKey;
+							// 高亮跟着「正在看哪一家」，对勾跟着「当前选的是哪一家」：
+							// 预览别家时两者会分开，用户能看出还没生效。
+							const active = provider === resolvedActive;
 							const first = providerOptions[0];
 							const typeLabel = providerTypeLabel(
 								first.providerType ?? providerTypeOf(provider),
@@ -148,16 +172,13 @@ export const PromptOptimizeModelPicker: React.FC<{
 									key={provider}
 									type="button"
 									title={typeLabel ? `${first.providerName} · ${typeLabel}` : first.providerName}
+									aria-current={selected ? "true" : undefined}
 									className={cn(
 										"flex w-full min-w-0 items-center gap-1.5 rounded-sm px-1.5 py-1 text-left text-2xs font-semibold transition-colors",
-										selected
-											? "bg-ide-list-active text-ide-list-active-foreground"
-											: "hover:bg-card",
-										provider === resolvedActive && !selected && "bg-card/60",
+										active ? "bg-ide-list-active text-ide-list-active-foreground" : "hover:bg-card",
 									)}
 									onPointerEnter={() => setActiveProvider(provider)}
-									onFocus={() => setActiveProvider(provider)}
-									onClick={() => setActiveProvider(provider)}
+									onClick={() => chooseProvider(provider)}
 								>
 									<GenerationBrandMark
 										brand={generationProviderBrand(provider)}
@@ -172,13 +193,19 @@ export const PromptOptimizeModelPicker: React.FC<{
 									<span className="shrink-0 text-[0.6rem] font-normal text-muted-foreground">
 										{providerOptions.length}
 									</span>
+									{selected ? <Check className="size-3.5 shrink-0 text-primary" /> : null}
 								</button>
 							);
 						})}
 					</div>
 				</section>
 				<section className="flex min-h-0 min-w-0 flex-col p-1.5">
-					<p className="mb-1 px-1 text-2xs font-semibold text-muted-foreground">模型</p>
+					<p
+						className="mb-1 px-1 text-2xs font-semibold text-muted-foreground"
+						data-picker-column-model=""
+					>
+						模型{activeProviderName ? ` · ${activeProviderName}` : ""}
+					</p>
 					<div className="min-h-0 flex-1 overflow-y-auto pr-1">
 						{activeOptions.map((option) => {
 							const selected = option.id === selectedOption?.id;
@@ -194,6 +221,7 @@ export const PromptOptimizeModelPicker: React.FC<{
 											: "hover:bg-card",
 									)}
 									onClick={() => {
+										rememberLastUsedModelRouteId("prompt-optimize", option.id);
 										onSelectRoute(option.id);
 										setOpen(false);
 									}}

@@ -247,7 +247,7 @@ const HistoryImageGrid: React.FC<{
 	return (
 		<>
 			<div
-				className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4"
+				className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-2"
 				style={historyImageGridContainerStyle}
 			>
 				<div className="grid justify-start gap-3" style={historyImageGridStyle}>
@@ -302,8 +302,7 @@ const historyImageGridContainerStyle = {
 } satisfies React.CSSProperties;
 
 const historyImageGridStyle = {
-	gridTemplateColumns:
-		"repeat(auto-fit, minmax(min(clamp(10rem, 11cqw, 12rem), 100%), clamp(14rem, 20cqw, 22rem)))",
+	gridTemplateColumns: "repeat(auto-fit, minmax(min(9rem, 100%), 10rem))",
 } satisfies React.CSSProperties;
 
 const HistoryImageCard: React.FC<{
@@ -757,8 +756,9 @@ const HistoryImagePlaceholder: React.FC<{ record: HistoryImagePlaceholderRecord 
 	record,
 }) => {
 	const failed = record.kind === "failed";
+	const queued = ["queued", "waiting"].includes(record.entry.status?.trim().toLowerCase() ?? "");
 	const unit = historyAssetUnit(record.entry.kind);
-	const label = `第 ${record.displayIndex + 1} ${unit}${failed ? "生成失败" : "生成中"}`;
+	const label = `第 ${record.displayIndex + 1} ${unit}${failed ? "生成失败" : queued ? "排队中" : "生成中"}`;
 	const errorMessage = failed ? entryErrorText(record.entry) : "";
 	const Icon = record.entry.kind === "audio" ? AudioLines : ImageIcon;
 	const content = (
@@ -774,7 +774,7 @@ const HistoryImagePlaceholder: React.FC<{ record: HistoryImagePlaceholderRecord 
 			)}
 		>
 			{failed ? <Icon className="size-5" /> : <Loader2 className="size-5 animate-spin" />}
-			<span>{failed ? "生成失败" : "生成中"}</span>
+			<span>{failed ? "生成失败" : queued ? "排队中" : "生成中"}</span>
 			{failed && errorMessage !== "生成失败" ? (
 				<span className="line-clamp-3 max-w-full break-words px-3 text-center text-2xs leading-4">
 					{errorMessage}

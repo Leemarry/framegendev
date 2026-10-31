@@ -8,6 +8,11 @@ import type {
 	GenerationRoute,
 } from "@/domains/generation/api/generation";
 import type { MediaAsset } from "@/domains/workspace/api/media";
+import {
+	lastUsedCodexModelId,
+	type LastUsedModelPurpose,
+	readLastUsedModelRouteId,
+} from "@/domains/generation/lib/last-used-model";
 import { apiResourceURL } from "@/shared/lib/api-base";
 import { fallbackCatalog } from "./generationFallbackCatalog";
 
@@ -30,6 +35,63 @@ export const catalogOrFallback = (catalog?: GenerationModelsResponse): Generatio
 
 export const isConfiguredRoute = (route: GenerationRoute) =>
 	route.status === "available" && route.configured === true;
+
+const customRouteSuffixPattern = /-([0-9a-f]{24})$/;
+
+const customRouteSuffix = (routeId: string) =>
+	customRouteSuffixPattern.exec(routeId.trim())?.[1] ?? "";
+
+/** Matches both current route IDs and legacy IDs kept by older cards and presets. */
+export const generationRouteMatchesId = (route: GenerationRoute, routeId: string) =>
+	route.id === routeId || route.legacyModelId === routeId;
+
+/** Finds a route by current or legacy ID; availability is checked by callers. */
+export const findGenerationRoute = (
+	routes: GenerationRoute[],
+	kind: GenerationRoute["kind"],
+	routeId: string,
+) => routes.find((route) => route.kind === kind && generationRouteMatchesId(route, routeId));
+
+/**
+ * Finds a configured route for a preset. Exact and legacy IDs win. For old
+ * custom-provider IDs that disappeared when a connection was recreated, fall
+ * back only to the currently selected route when it shares the stable custom
+ * route suffix; never guess between multiple other connections.
+ */
+export const findUsableGenerationRoute = (
+	routes: GenerationRoute[],
+	kind: GenerationRoute["kind"],
+	routeId: string,
+	preferredRouteId = "",
+) => {
+	const normalizedId = routeId.trim();
+	if (!normalizedId) return undefined;
+	const exact = findGenerationRoute(routes, kind, normalizedId);
+	if (exact) return isConfiguredRoute(exact) ? exact : undefined;
+	if (!normalizedId.startsWith("custom-")) return undefined;
+	const suffix = customRouteSuffix(normalizedId);
+	if (!suffix) return undefined;
+	const preferred = routes.find(
+		(route) =>
+			route.kind === kind &&
+			route.id === preferredRouteId &&
+			route.id.startsWith("custom-") &&
+			customRouteSuffix(route.id) === suffix &&
+			isConfiguredRoute(route),
+	);
+	return preferred;
+};
+
+/** Finds a configured route by current or legacy ID without custom-ID fallback. */
+export const findConfiguredGenerationRoute = (
+	routes: GenerationRoute[],
+	kind: GenerationRoute["kind"],
+	routeId: string,
+) =>
+	routes.find(
+		(route) =>
+			route.kind === kind && generationRouteMatchesId(route, routeId) && isConfiguredRoute(route),
+	);
 
 export const referenceCapabilityOf = (route: GenerationRoute) =>
 	route.referenceCapability ?? (route.supportsReferenceUrls ? "supported" : "unsupported");
@@ -72,10 +134,30 @@ const mediaAssetContentPathPattern =
 export const generatedAssetsIncludeMediaAssets = (assets: GenerationAsset[] = []) =>
 	assets.some((asset) => mediaAssetContentPathPattern.test(generationAssetSource(asset)));
 
-export const preferredRoute = (routes: GenerationRoute[]) =>
-	preferredTextRoute(routes.filter(isConfiguredRoute)) ??
-	routes.find(isConfiguredRoute) ??
-	routes[0];
+export const preferredRoute = (routes: GenerationRoute[], purpose?: LastUsedModelPurpose) => {
+	const remembered = lastUsedRoute(routes, purpose);
+	if (remembered) return remembered;
+
+	return (
+		preferredTextRoute(routes.filter(isConfiguredRoute)) ??
+		routes.find(isConfiguredRoute) ??
+		routes[0]
+	);
+};
+
+/**
+ * 用户上次在同类选择器里选过的 route。只在当前目录里找得到且可用时才认，
+ * 找不到就当作没记过，交给原来的兜底顺序。
+ */
+const lastUsedRoute = (routes: GenerationRoute[], purpose?: LastUsedModelPurpose) => {
+	const routePurpose = purpose ?? routes[0]?.kind;
+	if (!routePurpose) return undefined;
+
+	const remembered = readLastUsedModelRouteId(routePurpose);
+	if (!remembered || remembered === lastUsedCodexModelId) return undefined;
+
+	return routes.find((route) => route.id === remembered && isConfiguredRoute(route));
+};
 
 const preferredTextRoute = (routes: GenerationRoute[]) => {
 	if (!routes.some((route) => route.kind === "text")) return undefined;

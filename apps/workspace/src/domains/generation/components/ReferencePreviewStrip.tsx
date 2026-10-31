@@ -1,6 +1,10 @@
-import { Music2, X } from "lucide-react";
+import { Flag, Music2, X } from "lucide-react";
 import type React from "react";
 import { PhotoProvider, PhotoView } from "react-photo-view";
+import {
+	softFirstFrameActionLabel,
+	videoReferenceHint,
+} from "@/domains/generation/lib/generation-reference-continuity";
 import type { MediaAsset } from "@/domains/workspace/api/media";
 import { Button } from "@/shared/components/ui/button";
 import { apiResourceURL } from "@/shared/lib/api-base";
@@ -10,8 +14,11 @@ export const ReferencePreviewStrip: React.FC<{
 	disabled?: boolean;
 	disabledMessage?: string;
 	enableImagePreview?: boolean;
+	/** 被标记为“上一镜尾帧 / 本镜首帧”的那张素材 id。 */
+	firstFrameAssetId?: string;
 	notice?: string;
 	onRemove?: (asset: MediaAsset) => void;
+	onToggleFirstFrame?: (asset: MediaAsset) => void;
 	referenceBadges?: Record<string, string>;
 	references: MediaAsset[];
 	requiresReference?: boolean;
@@ -21,8 +28,10 @@ export const ReferencePreviewStrip: React.FC<{
 	disabled,
 	disabledMessage,
 	enableImagePreview,
+	firstFrameAssetId,
 	notice,
 	onRemove,
+	onToggleFirstFrame,
 	referenceBadges,
 	references,
 	requiresReference,
@@ -64,6 +73,8 @@ export const ReferencePreviewStrip: React.FC<{
 								asset={asset}
 								badge={referenceBadges?.[asset.id]}
 								enableImagePreview={enableImagePreview}
+								firstFrame={firstFrameAssetId === asset.id}
+								onToggleFirstFrame={onToggleFirstFrame}
 								simple
 								tone={tone}
 								onRemove={onRemove}
@@ -95,6 +106,8 @@ export const ReferencePreviewStrip: React.FC<{
 							asset={asset}
 							badge={referenceBadges?.[asset.id]}
 							enableImagePreview={enableImagePreview}
+							firstFrame={firstFrameAssetId === asset.id}
+							onToggleFirstFrame={onToggleFirstFrame}
 							tone={tone}
 							onRemove={onRemove}
 						/>
@@ -109,56 +122,95 @@ const ReferencePreviewItem: React.FC<{
 	asset: MediaAsset;
 	badge?: string;
 	enableImagePreview?: boolean;
+	firstFrame?: boolean;
 	onRemove?: (asset: MediaAsset) => void;
+	onToggleFirstFrame?: (asset: MediaAsset) => void;
 	simple?: boolean;
 	tone: "card" | "ide";
-}> = ({ asset, badge, enableImagePreview, onRemove, simple, tone }) => (
-	<div
-		className={cn(
-			"relative shrink-0 overflow-hidden rounded-sm",
-			simple ? "h-20 w-20" : "h-24 w-24 border border-border",
-			"bg-muted-foreground/10",
-		)}
-	>
-		<ReferencePreviewMedia asset={asset} enableImagePreview={enableImagePreview} />
-		{badge ? (
-			<div
-				className={cn(
-					"pointer-events-none absolute left-1 right-1 z-10",
-					simple ? "bottom-1" : "top-1",
-				)}
-			>
-				<span className="block truncate rounded-sm bg-background/90 px-1.5 py-0.5 text-2xs font-medium text-foreground shadow-sm">
-					{badge}
-				</span>
-			</div>
-		) : null}
-		{simple ? null : (
-			<div
-				className={cn(
-					"pointer-events-none absolute inset-x-0 bottom-0 px-2 py-1",
-					tone === "card" ? "bg-background/90" : "bg-ide-editor/85",
-				)}
-			>
-				<p className="truncate text-xs text-foreground">{asset.filename}</p>
-			</div>
-		)}
-		{onRemove ? (
-			<Button
-				type="button"
-				variant="ghost"
-				size="sm"
-				className={cn(
-					"absolute right-1 top-1 h-6 w-6 p-0",
-					tone === "card" ? "bg-background/90" : "bg-ide-editor/85",
-				)}
-				onClick={() => onRemove(asset)}
-			>
-				<X className="size-3" />
-			</Button>
-		) : null}
-	</div>
-);
+}> = ({
+	asset,
+	badge,
+	enableImagePreview,
+	firstFrame,
+	onRemove,
+	onToggleFirstFrame,
+	simple,
+	tone,
+}) => {
+	// 首帧衔接只对图片有意义；非图片素材连按钮都不出现，更不会被误标。
+	const canToggleFirstFrame = Boolean(onToggleFirstFrame && asset.kind === "image");
+
+	return (
+		<div
+			className={cn(
+				"group relative shrink-0 overflow-hidden rounded-sm",
+				simple ? "h-20 w-20" : "h-24 w-24 border border-border",
+				"bg-muted-foreground/10",
+			)}
+		>
+			<ReferencePreviewMedia asset={asset} enableImagePreview={enableImagePreview} />
+			{badge ? (
+				<div
+					className={cn(
+						"pointer-events-none absolute left-1 right-1 z-10",
+						simple ? "bottom-1" : firstFrame ? "top-8" : "top-1",
+					)}
+				>
+					<span className="block truncate rounded-sm bg-background/90 px-1.5 py-0.5 text-2xs font-medium text-foreground shadow-sm">
+						{badge}
+					</span>
+				</div>
+			) : null}
+			{simple ? null : (
+				<div
+					className={cn(
+						"pointer-events-none absolute inset-x-0 bottom-0 px-2 py-1",
+						tone === "card" ? "bg-background/90" : "bg-ide-editor/85",
+					)}
+				>
+					<p className="truncate text-xs text-foreground">{asset.filename}</p>
+				</div>
+			)}
+			{canToggleFirstFrame ? (
+				<Button
+					type="button"
+					variant="ghost"
+					size="sm"
+					aria-label={firstFrame ? "取消首帧衔接" : softFirstFrameActionLabel}
+					aria-pressed={firstFrame}
+					title={firstFrame ? "取消首帧衔接" : softFirstFrameActionLabel}
+					className={cn(
+						"absolute left-1 top-1 h-6 w-6 p-0 text-2xs transition-opacity",
+						// 未标记的图片只在悬停/聚焦时才露旗子，避免整条参考看起来“每张都标了首帧”。
+						firstFrame
+							? "bg-primary text-primary-foreground opacity-100"
+							: "bg-background/90 text-muted-foreground opacity-0 group-hover:opacity-100 focus-visible:opacity-100",
+						tone === "card" && !firstFrame && "border border-border",
+					)}
+					onClick={() => onToggleFirstFrame?.(asset)}
+				>
+					<Flag className="size-3" />
+				</Button>
+			) : null}
+			{onRemove ? (
+				<Button
+					type="button"
+					variant="ghost"
+					size="sm"
+					aria-label={`移除 ${asset.filename}`}
+					title={`移除 ${asset.filename}`}
+					className={cn(
+						"absolute right-1 top-1 h-6 w-6 p-0",
+						tone === "card" ? "bg-background/90" : "bg-ide-editor/85",
+					)}
+					onClick={() => onRemove(asset)}
+				>
+					<X className="size-3" />
+				</Button>
+			) : null}
+		</div>
+	);
+};
 
 const ReferencePreviewMedia: React.FC<{
 	asset: MediaAsset;
@@ -167,7 +219,15 @@ const ReferencePreviewMedia: React.FC<{
 	const source = apiResourceURL(asset.url);
 
 	if (asset.kind === "video") {
-		return <video src={source} muted preload="metadata" className="size-full object-cover" />;
+		return (
+			<video
+				src={source}
+				muted
+				preload="metadata"
+				title={videoReferenceHint}
+				className="size-full object-cover"
+			/>
+		);
 	}
 
 	if (asset.kind === "audio") {

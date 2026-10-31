@@ -28,6 +28,9 @@ export const MediaGenerationInputPanel: React.FC<{
 	onCopyPrompt?: () => void;
 	onOpenReferenceDialog: () => void;
 	onRemoveReferencePreview: (asset: MediaAsset) => void;
+	onToggleFirstFrame?: (asset: MediaAsset) => void;
+	/** 被标记为“本镜首帧（上一镜尾帧）”的素材 id；为空表示没有软首帧。 */
+	firstFrameAssetId?: string;
 	previewReferenceAssets: MediaAsset[];
 	referenceButtonLabel?: string;
 	layeredComposer?: React.ReactNode;
@@ -51,6 +54,7 @@ export const MediaGenerationInputPanel: React.FC<{
 	canSubmit,
 	error,
 	fillHeight = false,
+	firstFrameAssetId,
 	generationCountControl,
 	imageSpecControl,
 	isSubmitting,
@@ -60,6 +64,7 @@ export const MediaGenerationInputPanel: React.FC<{
 	onCopyPrompt,
 	onOpenReferenceDialog,
 	onRemoveReferencePreview,
+	onToggleFirstFrame,
 	previewReferenceAssets,
 	promptEditor,
 	promptExtras,
@@ -100,12 +105,14 @@ export const MediaGenerationInputPanel: React.FC<{
 					disabled={!canSelectReferenceImages}
 					disabledMessage={referenceDisabledMessage}
 					enableImagePreview
+					firstFrameAssetId={firstFrameAssetId}
 					notice={referenceWarning}
 					referenceBadges={referenceBadges}
 					references={previewReferenceAssets}
 					requiresReference={requiresReference}
 					simple
 					onRemove={onRemoveReferencePreview}
+					onToggleFirstFrame={onToggleFirstFrame}
 				/>
 			) : null
 		}

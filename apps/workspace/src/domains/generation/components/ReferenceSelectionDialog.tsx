@@ -20,6 +20,8 @@ export interface ReferenceSelectionDialogProps {
 	acceptedFileTypes?: string;
 	disabled: boolean;
 	entries: GenerationEntry[];
+	/** 提示词 @ 引用、内联引用等自动带入、不由本弹窗勾选的参考数量。 */
+	externalReferenceCount?: number;
 	inputId: string;
 	isUploading: boolean;
 	maxReferences?: number;
@@ -30,6 +32,8 @@ export interface ReferenceSelectionDialogProps {
 	onToggleReference: (asset: MediaAsset) => void;
 	onUpload: (event: React.ChangeEvent<HTMLInputElement>) => void;
 	open: boolean;
+	/** 参考条上的来源标记（例如「来自 沈砚」「首帧 · 接上一镜尾帧」），与输入面板同一份。 */
+	referenceBadges?: Record<string, string>;
 	referenceCount?: number;
 	references: MediaAsset[];
 	requiresReference: boolean;
@@ -58,6 +62,7 @@ export interface ReferenceSelectionShortcutGroup {
 interface ReferenceSelectionDialogController {
 	acceptedFileTypes: string;
 	disabled: boolean;
+	externalReferenceCount: number;
 	inputId: string;
 	isUploading: boolean;
 	kindFilters: ReferenceKindFilter[];
@@ -70,6 +75,8 @@ interface ReferenceSelectionDialogController {
 	open: boolean;
 	optionCounts: Record<ReferenceKindFilter, number>;
 	options: GeneratedReferenceOption[];
+	overReferenceLimit: boolean;
+	referenceBadges?: Record<string, string>;
 	referenceCount: number;
 	references: MediaAsset[];
 	requiresReference: boolean;
@@ -93,6 +100,7 @@ const useReferenceSelectionDialogController = ({
 	acceptedFileTypes = "image/*,video/*,audio/*",
 	disabled,
 	entries,
+	externalReferenceCount = 0,
 	inputId,
 	isUploading,
 	maxReferences,
@@ -104,6 +112,7 @@ const useReferenceSelectionDialogController = ({
 	onToggleShortcutReference,
 	onUpload,
 	open,
+	referenceBadges,
 	referenceCount,
 	references,
 	requiresReference,
@@ -142,6 +151,7 @@ const useReferenceSelectionDialogController = ({
 	);
 	const effectiveReferenceCount = referenceCount ?? references.length;
 	const selectionLimitReached = Boolean(maxReferences && effectiveReferenceCount >= maxReferences);
+	const overReferenceLimit = Boolean(maxReferences && effectiveReferenceCount > maxReferences);
 	const visibleShortcutGroups = useMemo(
 		() =>
 			shortcutGroups
@@ -169,6 +179,7 @@ const useReferenceSelectionDialogController = ({
 	return {
 		acceptedFileTypes,
 		disabled,
+		externalReferenceCount,
 		inputId,
 		isUploading,
 		kindFilters,
@@ -182,6 +193,8 @@ const useReferenceSelectionDialogController = ({
 		open,
 		optionCounts,
 		options,
+		overReferenceLimit,
+		referenceBadges,
 		referenceCount: effectiveReferenceCount,
 		references,
 		requiresReference,
@@ -233,7 +246,14 @@ const ReferenceSelectionDialogView: React.FC<{
 						)}
 						<span>上传</span>
 					</Button>
-					<p className="shrink-0 text-xs text-muted-foreground">
+					<p
+						className={cn(
+							"shrink-0 text-xs",
+							controller.overReferenceLimit
+								? "font-medium text-warning-foreground"
+								: "text-muted-foreground",
+						)}
+					>
 						已选 {controller.referenceCount}
 						{controller.maxReferences ? ` / ${controller.maxReferences}` : ""} 个
 					</p>
@@ -245,11 +265,20 @@ const ReferenceSelectionDialogView: React.FC<{
 					tone="card"
 					disabled={controller.disabled}
 					enableImagePreview
+					referenceBadges={controller.referenceBadges}
 					references={controller.references}
 					requiresReference={controller.requiresReference}
 					simple
 					onRemove={controller.onRemoveReference}
 				/>
+				{controller.selectionLimitReached ? (
+					<p className="text-xs text-warning-foreground" role="status">
+						{referenceLimitHint({
+							externalReferenceCount: controller.externalReferenceCount,
+							maxReferences: controller.maxReferences,
+						})}
+					</p>
+				) : null}
 				{controller.shortcutGroups.map((group) => (
 					<ReferenceShortcutGroup
 						key={group.id}
@@ -356,6 +385,27 @@ const emptyReferenceOptionsText = (filters: ReferenceKindFilter[]) => {
 	if (filters.length === 1 && filters[0] === "video") return "当前项目暂无可选择的视频素材。";
 	if (filters.length === 1 && filters[0] === "audio") return "当前项目暂无可选择的音频素材。";
 	return "当前项目暂无可选择的图片、视频或音频素材。";
+};
+
+/**
+ * 参考名额用满时给一句能照着做的说明。
+ *
+ * 名额可能被提示词里的 @ 引用自动占掉，那些参考在弹窗里看不到勾选状态，
+ * 只把素材置灰会让用户以为“点不动”，所以要说清是谁占了、去哪里删。
+ */
+const referenceLimitHint = ({
+	externalReferenceCount,
+	maxReferences,
+}: {
+	externalReferenceCount: number;
+	maxReferences?: number;
+}) => {
+	const limit = maxReferences ?? 0;
+	if (externalReferenceCount > 0) {
+		return `当前模型最多 ${limit} 个参考，提示词里的 @ 引用已带入 ${externalReferenceCount} 个：删掉一个 @ 引用，或参考条上多出来的那张，才能继续选择。`;
+	}
+
+	return `当前模型最多 ${limit} 个参考，先取消一张已选参考再继续选择。`;
 };
 
 const referenceKindFromMediaAssetKind = (

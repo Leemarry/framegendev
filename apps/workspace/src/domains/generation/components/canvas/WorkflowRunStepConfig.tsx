@@ -1,12 +1,17 @@
 import { Crosshair } from "lucide-react";
 import type React from "react";
 import useSWR from "swr";
+import { generationModelsKey, getGenerationModels } from "../../api/generation";
 import {
 	deleteGenerationPresetRequest,
 	generationPresetListKey,
 	listGenerationPresets,
 	putGenerationPreset,
 } from "../../api/generation-presets";
+import {
+	findConfiguredGenerationRoute,
+	findUsableGenerationRoute,
+} from "@/domains/generation/hooks/generationCatalog";
 import {
 	generationPresetPayloadVersion,
 	generationPresetRestoreFromPayload,
@@ -128,23 +133,35 @@ const WorkflowStepPresetPicker: React.FC<{
 		() => listGenerationPresets(projectId ?? "", kind),
 		{ revalidateOnFocus: false },
 	);
-	const presets = data ?? [];
+	const { data: catalog } = useSWR(generationModelsKey, getGenerationModels, {
+		revalidateOnFocus: false,
+	});
+	const routes = catalog?.routes ?? [];
+	const presetRows = (data ?? []).map((preset) => {
+		const restore = generationPresetRestoreFromPayload(preset.payload);
+		const route = findUsableGenerationRoute(routes, kind, restore.routeId, config.modelId ?? "");
+		return {
+			available: Boolean(route),
+			id: preset.id,
+			name: preset.name,
+			restore,
+			route,
+		};
+	});
+	const canSave = Boolean(
+		projectId && findConfiguredGenerationRoute(routes, kind, config.modelId ?? ""),
+	);
 	return (
 		<GenerationPresetPicker
-			canSave={Boolean(config.modelId) && Boolean(projectId)}
-			presets={presets.map((preset) => ({
-				available: true,
-				id: preset.id,
-				name: preset.name,
-			}))}
+			canSave={canSave}
+			presets={presetRows}
 			onApply={(id) => {
-				const preset = presets.find((item) => item.id === id);
-				if (!preset) return;
-				const restore = generationPresetRestoreFromPayload(preset.payload);
+				const preset = presetRows.find((item) => item.id === id);
+				if (!preset?.route) return;
 				onConfigChange(nodeId, {
 					...config,
-					modelId: restore.routeId || config.modelId,
-					params: { ...config.params, ...restore.params },
+					modelId: preset.route.id,
+					params: { ...config.params, ...preset.restore.params },
 				});
 			}}
 			onDelete={async (id) => {
@@ -154,13 +171,17 @@ const WorkflowStepPresetPicker: React.FC<{
 			}}
 			onSave={async (name) => {
 				if (!projectId) throw new Error("当前没有可保存预设的项目");
+				const route = findConfiguredGenerationRoute(routes, kind, config.modelId ?? "");
+				if (!route) throw new Error("当前模型不可用，无法保存预设");
 				await putGenerationPreset(projectId, {
 					kind,
 					name: normalizeGenerationPresetName(name),
 					payload: {
+						familyId: route.familyId,
 						params: config.params ?? {},
-						routeId: config.modelId ?? "",
+						routeId: route.id,
 						version: generationPresetPayloadVersion,
+						versionId: route.versionId,
 					},
 				});
 				await mutate();

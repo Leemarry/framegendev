@@ -283,6 +283,201 @@
 	backdrop-filter: blur(20px);
 }
 
+.ds-assistant[hidden] {
+	display: none;
+}
+
+.ds-assistant-context {
+	padding: 8px 12px 0;
+}
+
+.ds-assistant-plan {
+	min-height: 0;
+	max-height: 45%;
+	overflow: auto;
+}
+
+.ds-plan-note {
+	margin: 6px 0;
+	font-size: 11px;
+	color: var(--ds-text-muted);
+}
+
+.ds-plan-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	padding-bottom: 8px;
+}
+
+.ds-plan-actions button {
+	padding: 5px 9px;
+	border: 1px solid var(--ds-border);
+	border-radius: 7px;
+	font-size: 11px;
+	color: var(--ds-text);
+	background: var(--ds-field);
+}
+
+.ds-plan-actions button:hover {
+	border-color: var(--ds-accent);
+}
+
+.ds-plan-actions button:disabled {
+	opacity: 0.5;
+	cursor: not-allowed;
+}
+
+.ds-plan-preview-controls {
+	position: absolute;
+	z-index: 20;
+	top: 16px;
+	left: calc(var(--ds-left-width) + 16px);
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	max-width: calc(100% - var(--ds-left-width) - var(--ds-right-width) - 32px);
+	padding: 8px 10px;
+	border: 1px solid var(--ds-border);
+	border-radius: 9px;
+	color: var(--ds-text);
+	background: var(--ds-panel);
+	box-shadow: var(--ds-shadow-panel);
+	font-size: 11px;
+}
+
+.ds-plan-preview-controls input {
+	min-width: 60px;
+	width: 120px;
+}
+.ds-plan-preview-controls button {
+	color: var(--ds-accent);
+}
+.is-sidebars-collapsed .ds-plan-preview-controls {
+	left: 16px;
+	max-width: calc(100% - 32px);
+}
+
+.ds-plan-motion {
+	max-height: 180px;
+	overflow: auto;
+}
+
+.ds-plan-motion fieldset {
+	border: 1px solid var(--ds-border);
+	padding: 6px;
+	margin-bottom: 6px;
+}
+
+.ds-plan-motion label,
+.ds-plan-vector {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	font-size: 11px;
+}
+
+.ds-plan-motion input,
+.ds-plan-motion select {
+	min-width: 0;
+	width: 54px;
+	background: var(--ds-panel);
+	color: var(--ds-text);
+	border: 1px solid var(--ds-border);
+}
+
+.ds-plan-motion select {
+	width: auto;
+}
+
+.ds-assistant-context-empty {
+	font-size: 11px;
+	color: var(--ds-text-muted);
+}
+
+/* 导演台 AI 输入框的默认技能：可见、可移除，输入 / 还能换。 */
+.ds-assistant-skillbar {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 6px;
+	padding: 8px 12px 0;
+}
+
+.ds-assistant-skillbar-label,
+.ds-assistant-skillbar-hint,
+.ds-assistant-skillbar-empty {
+	font-size: 10px;
+	color: var(--ds-text-muted);
+}
+
+.ds-assistant-skillbar-hint {
+	margin-left: auto;
+	opacity: 0.72;
+}
+
+.ds-assistant-skill-chip {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	max-width: 100%;
+	padding: 4px 5px 4px 7px;
+	border: 1px solid color-mix(in srgb, var(--ds-accent) 38%, var(--ds-border));
+	border-radius: 7px;
+	color: var(--ds-accent);
+	background: color-mix(in srgb, var(--ds-accent) 9%, transparent);
+	font-size: 11px;
+}
+
+.ds-assistant-skill-chip span {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.ds-assistant-skill-chip code {
+	font-size: 10px;
+	color: var(--ds-text-muted);
+	white-space: nowrap;
+}
+
+.ds-assistant-skill-chip button {
+	display: grid;
+	place-items: center;
+	width: 18px;
+	height: 18px;
+	border-radius: 5px;
+	color: var(--ds-text-muted);
+}
+
+.ds-assistant-skill-chip button:hover {
+	color: var(--ds-text);
+	background: var(--ds-field);
+}
+
+.ds-storyboard-chip {
+	min-width: 0;
+	padding: 6px 8px;
+	border: 1px solid color-mix(in srgb, var(--ds-border) 72%, transparent);
+	border-radius: 8px;
+	color: var(--ds-text-muted);
+	background: color-mix(in srgb, var(--ds-field) 84%, transparent);
+}
+
+.ds-storyboard-chip span:first-of-type {
+	font-weight: 600;
+	color: var(--ds-text);
+}
+
+.ds-storyboard-chip span:last-of-type {
+	color: var(--ds-text-muted);
+}
+
+.ds-assistant-message.is-typing {
+	color: var(--ds-text-muted);
+	font-style: italic;
+}
+
 .is-sidebars-collapsed .ds-assistant {
 	right: 16px;
 }
@@ -393,6 +588,11 @@
 .ds-assistant-starters button:hover {
 	border-color: color-mix(in srgb, var(--ds-accent) 54%, var(--ds-border));
 	color: var(--ds-accent);
+}
+
+.ds-assistant-starters button:disabled {
+	cursor: not-allowed;
+	opacity: 0.48;
 }
 
 .ds-assistant-composer {

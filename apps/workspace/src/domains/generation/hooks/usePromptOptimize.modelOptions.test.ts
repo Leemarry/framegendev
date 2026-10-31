@@ -1,6 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import type { GenerationModelsResponse } from "@/domains/generation/api/generation";
-import { promptOptimizeModelOptions } from "./usePromptOptimize";
+import {
+	lastUsedCodexModelId,
+	rememberLastUsedModelRouteId,
+} from "@/domains/generation/lib/last-used-model";
+import { defaultPromptOptimizeModelOption, promptOptimizeModelOptions } from "./usePromptOptimize";
 
 const textRoute = (
 	id: string,
@@ -115,5 +119,38 @@ describe("promptOptimizeModelOptions provider naming", () => {
 		});
 
 		expect(options.map((option) => option.id)).toEqual(["official.flash", "custom-kittyapi-flash"]);
+	});
+});
+
+describe("defaultPromptOptimizeModelOption", () => {
+	const options = promptOptimizeModelOptions(twoDeepSeeks);
+
+	afterEach(() => {
+		window.localStorage.clear();
+	});
+
+	it("keeps the model the user optimized with last time, even when Codex is available", () => {
+		rememberLastUsedModelRouteId("prompt-optimize", "custom-kittyapi-flash");
+
+		expect(defaultPromptOptimizeModelOption(options, true)?.id).toBe("custom-kittyapi-flash");
+	});
+
+	it("defaults to Codex when the user last chose Codex", () => {
+		rememberLastUsedModelRouteId("prompt-optimize", lastUsedCodexModelId);
+
+		expect(defaultPromptOptimizeModelOption(options, true)).toBeNull();
+		// Codex 不可用时退回目录里的默认文本模型，而不是无解。
+		expect(defaultPromptOptimizeModelOption(options, false)?.id).toBe("official.flash");
+	});
+
+	it("falls back to the catalog heuristic before the user has ever chosen", () => {
+		expect(defaultPromptOptimizeModelOption(options, true)).toBeNull();
+		expect(defaultPromptOptimizeModelOption(options, false)?.id).toBe("official.flash");
+	});
+
+	it("ignores a remembered model that left the catalog", () => {
+		rememberLastUsedModelRouteId("prompt-optimize", "route-removed");
+
+		expect(defaultPromptOptimizeModelOption(options, true)?.id).toBe("official.flash");
 	});
 });

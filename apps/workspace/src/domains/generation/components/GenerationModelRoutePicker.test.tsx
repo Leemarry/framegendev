@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { GenerationRoute, GenerationVersion } from "@/domains/generation/api/generation";
+import { readLastUsedModelRouteId } from "@/domains/generation/lib/last-used-model";
 import {
 	GenerationModelRoutePicker,
 	shouldKeepGenerationRoutePickerVersionActive,
@@ -262,6 +263,7 @@ describe("GenerationModelRoutePicker", () => {
 		cleanup();
 		vi.useRealTimers();
 		vi.restoreAllMocks();
+		window.localStorage.clear();
 	});
 
 	it("uses a fixed five-row menu height across provider counts", () => {
@@ -517,6 +519,8 @@ describe("GenerationModelRoutePicker", () => {
 		fireEvent.click(screen.getByRole("button", { name: "LibTV" }));
 
 		expect(onSelect).toHaveBeenCalledWith("seedream-5-lite", "libtv.seedream-5-lite");
+		// 选过的 route 记成「上次使用」，别的入口再打开时默认就是它。
+		expect(readLastUsedModelRouteId("image")).toBe("libtv.seedream-5-lite");
 	});
 
 	it("keeps the active version while the pointer crosses the safe triangle", () => {

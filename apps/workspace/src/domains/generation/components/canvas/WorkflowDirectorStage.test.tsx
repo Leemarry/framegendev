@@ -10,12 +10,24 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { WorkflowDirectorStage } from "./WorkflowDirectorStage";
 import type { WorkflowNode } from "../../lib/workflow-schema-v4";
+import { createDefaultProject, type DirectorProject } from "../../director-stage/model/document";
 
 vi.mock("../../director-stage/ui/DirectorStageShell", () => ({
 	// 退出入口在导演台自己的顶栏里，所以假外壳要把 onExit 接出来，才能验证接线。
-	DirectorStageShell: ({ onExit }: { onExit?: () => void }) => (
+	DirectorStageShell: ({
+		onExit,
+		onChange,
+		project,
+	}: {
+		onExit?: () => void;
+		onChange: (project: DirectorProject, immediate?: boolean) => void;
+		project: DirectorProject;
+	}) => (
 		<div data-testid="director-stage-shell">
 			导演台外壳
+			<button type="button" onClick={() => onChange(project, true)}>
+				保存计划
+			</button>
 			{onExit ? (
 				<button type="button" onClick={onExit}>
 					退出导演台
@@ -98,6 +110,44 @@ describe("导演台宿主", () => {
 		);
 		fireEvent.click(screen.getByRole("button", { name: "退出导演台" }));
 		expect(onClose).toHaveBeenCalled();
+	});
+
+	it("读取和立即保存旧文档时保留未知字段及场景坐标", () => {
+		const project = createDefaultProject();
+		const oldProject = {
+			...project,
+			scene: {
+				...project.scene,
+				position: [1, 2, 3],
+				rotation: [4, 5, 6],
+				customScene: { note: "保留" },
+			},
+			objects: project.objects.map((object, index) =>
+				index === 0
+					? { ...object, transform: { ...object.transform, customTransform: "保留" } }
+					: object,
+			),
+			timeline: { ...project.timeline, customTimeline: { note: "保留" } },
+		};
+		const document = {
+			version: 1,
+			updatedAt: "2026-10-28T00:00:00Z",
+			customDocument: { note: "保留" },
+			project: oldProject,
+		};
+		const legacy = { plans: ["旧计划"] };
+		const { onConfigChange } = mount({
+			params: { directorStage: document, director: legacy, prompt: "旧提示词" },
+		});
+		fireEvent.click(screen.getByRole("button", { name: "保存计划" }));
+		const [config, immediate] = onConfigChange.mock.lastCall!;
+		expect(immediate).toBe(true);
+		expect(config.params.director).toEqual(legacy);
+		expect(config.params.prompt).toBe("旧提示词");
+		expect(config.params.directorStage.customDocument).toEqual(document.customDocument);
+		expect(config.params.directorStage.project.scene).toMatchObject(oldProject.scene);
+		expect(config.params.directorStage.project.objects[0].transform.customTransform).toBe("保留");
+		expect(config.params.directorStage.project.timeline.customTimeline).toEqual({ note: "保留" });
 	});
 });
 

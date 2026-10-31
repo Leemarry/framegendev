@@ -42,7 +42,7 @@ export const PromptOptimizePicker: React.FC<PromptOptimizePickerProps> = ({
 
 	return (
 		<div
-			className="flex min-h-0 flex-col gap-[var(--generation-popover-gap)]"
+			className="flex min-h-0 flex-1 flex-col gap-[var(--generation-popover-gap)]"
 			style={{
 				maxHeight:
 					"min(27.5rem, calc(var(--radix-popover-content-available-height, 30rem) - var(--generation-popover-padding) * 2 - 0.5rem))",

@@ -69,7 +69,7 @@ export const upsertKeyframe = (
 		...(existing?.keyframes.filter((keyframe) => keyframe.time !== at) ?? []),
 		{ time: at, value },
 	]);
-	const nextTrack: DirectorTrack = { ...ref, keyframes };
+	const nextTrack: DirectorTrack = { ...existing, ...ref, keyframes };
 	return {
 		...project,
 		timeline: {
@@ -146,6 +146,7 @@ export const setTimelineDuration = (
 	return {
 		...project,
 		timeline: {
+			...project.timeline,
 			durationSeconds: duration,
 			tracks: project.timeline.tracks
 				.map((track) => ({
@@ -278,9 +279,13 @@ export const keyframeValueFor = (
 	targetId: string,
 	property: DirectorTrackProperty,
 ): DirectorKeyframeValue | null => {
-	if (property === "fov") {
-		const camera = project.cameras.find((item) => item.id === targetId);
-		return camera ? camera.fov : null;
+	const camera = project.cameras.find((item) => item.id === targetId);
+	if (camera) {
+		if (property === "fov") return camera.fov;
+		if (property === "position") return [...camera.transform.position] as Vec3;
+		if (property === "rotation") return [...camera.transform.rotation] as Vec3;
+		if (property === "scale") return [...camera.transform.scale] as Vec3;
+		return null;
 	}
 	const object = project.objects.find((item) => item.id === targetId);
 	if (!object) return null;
