@@ -23,7 +23,7 @@ export const buildEpisodeClipMedia = (
 
 	const videoAssets = mediaAssets.filter((asset) => asset.kind === "video");
 	const media: Record<string, EpisodeClipMediaMetadata> = {};
-	for (const clip of episode.tracks.find((track) => track.type === "video")?.clips ?? []) {
+	for (const clip of getEpisodeVideoClips(episode)) {
 		const asset = findMediaAssetForClipVideo(clip.videoUrl, videoAssets);
 		const metadata: EpisodeClipMediaMetadata = {
 			duration:
@@ -74,9 +74,10 @@ export const mediaAssetIdFromContentURL = (value: string) => {
 
 export const getEpisodeVideoClips = (episode: Episode) =>
 	episode.tracks
-		.find((track) => track.type === "video")
-		?.clips.slice()
-		.sort((first, second) => first.start - second.start || first.end - second.end) ?? [];
+		.filter((track) => track.type === "video")
+		.flatMap((track) => track.clips)
+		.slice()
+		.sort((first, second) => first.start - second.start || first.end - second.end);
 
 export const episodeClipPlaybackDuration = (
 	clip: TimelineClip,
@@ -84,11 +85,15 @@ export const episodeClipPlaybackDuration = (
 ) => {
 	if (!isEpisodeVideoClipPlayable(clip)) return 0;
 
+	const slotDuration = Math.max(clip.end - clip.start, 0);
 	const mediaDuration = clipMedia?.[clip.id]?.duration;
 	if (typeof mediaDuration === "number" && Number.isFinite(mediaDuration) && mediaDuration > 0) {
-		return mediaDuration;
+		const sourceIn = Math.max(0, clip.edit?.sourceIn ?? 0);
+		const speed = Math.max(clip.edit?.speed ?? 1, 0.01);
+		const availableSourceDuration = Math.max(0, (mediaDuration - sourceIn) / speed);
+		return Math.min(slotDuration, availableSourceDuration);
 	}
-	return Math.max(clip.end - clip.start, 0);
+	return slotDuration;
 };
 
 export const episodeClipPosterUrl = (

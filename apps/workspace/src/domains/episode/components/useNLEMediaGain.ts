@@ -1,11 +1,22 @@
 import { useEffect, useRef, type RefObject } from "react";
+import { nleFadeGain } from "../lib/nle-editing";
+
+export interface NLEMediaGainOptions {
+	fadeIn?: number;
+	fadeOut?: number;
+	localTime?: number;
+	duration?: number;
+}
 
 export function useNLEMediaGain(
 	media: RefObject<HTMLMediaElement | null>,
 	identity: string | undefined,
 	volume: number,
 	playing: boolean,
+	options: NLEMediaGainOptions = {},
 ) {
+	const { fadeIn = 0, fadeOut = 0, localTime = 0, duration = 0 } = options;
+	const gain = nleFadeGain(volume, localTime, duration, fadeIn, fadeOut);
 	const graph = useRef<{
 		element: HTMLMediaElement;
 		context: AudioContext;
@@ -35,8 +46,8 @@ export function useNLEMediaGain(
 	}, [identity]);
 	useEffect(() => {
 		if (graph.current) {
-			graph.current.node.gain.value = volume;
+			graph.current.node.gain.value = gain;
 			if (playing) void graph.current.context.resume();
-		} else if (media.current) media.current.volume = Math.min(1, volume);
-	}, [volume, playing, identity]);
+		} else if (media.current) media.current.volume = Math.min(1, gain);
+	}, [gain, playing, identity]);
 }

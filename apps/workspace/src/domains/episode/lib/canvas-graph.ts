@@ -9,6 +9,7 @@ import type { SelectedGenerationAsset } from "@/domains/generation/api/generatio
 import type { DocumentCategory, MarkdownDocument } from "@/domains/documents/stores";
 import type { ProjectAsset } from "@/domains/workspace/api/project-assets";
 import type { Episode, TimelineClip, TimelineClipStatus } from "@/domains/episode/lib/sample";
+import { getEpisodeVideoClips } from "@/domains/episode/lib/media-assets";
 import {
 	readStoryboardLaneSources,
 	type StoryboardLaneSource,
@@ -137,7 +138,7 @@ export const buildEpisodeCanvasGraph = ({
 	storyboardMarkdown = "",
 }: BuildEpisodeCanvasGraphInput): EpisodeCanvasGraph => {
 	const laneSources = readStoryboardLaneSources(storyboardMarkdown, { documentId });
-	const videoClips = episode.tracks.find((track) => track.type === "video")?.clips ?? [];
+	const videoClips = getEpisodeVideoClips(episode);
 	const lanes = videoClips.map((clip, index) =>
 		createLane({ assets, clip, documents, index, laneSources, selectedGenerationAssets }),
 	);

@@ -17,7 +17,12 @@ export function EpisodeNLEAudio({
 	const media = useRef<HTMLAudioElement>(null);
 	const edit = { ...defaultClipEdit, ...clip.edit };
 	const active = time >= clip.start && time < clip.end;
-	useNLEMediaGain(media, clip.audioUrl, edit.volume, playing && active);
+	useNLEMediaGain(media, clip.audioUrl, edit.volume, playing && active, {
+		fadeIn: edit.fadeIn,
+		fadeOut: edit.fadeOut,
+		localTime: Math.max(0, time - clip.start),
+		duration: clip.end - clip.start,
+	});
 	useEffect(() => {
 		const element = media.current;
 		if (!element) return;

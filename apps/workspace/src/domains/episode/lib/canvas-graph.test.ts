@@ -410,6 +410,50 @@ describe("buildEpisodeCanvasGraph", () => {
 		).toBeGreaterThan(280);
 	});
 
+	it("includes clips from every video track in storyboard lanes", () => {
+		const episode: Episode = {
+			aspectRatio: "16:9",
+			duration: 8,
+			id: "episode-multi-video",
+			title: "多视频轨",
+			sections: [],
+			tracks: [
+				{
+					id: "v1",
+					type: "video",
+					label: "视频",
+					clips: [
+						{
+							id: "clip-a",
+							title: "A",
+							start: 0,
+							end: 4,
+							content: "",
+							status: "draft",
+						},
+					],
+				},
+				{
+					id: "v2",
+					type: "video",
+					label: "视频 2",
+					clips: [
+						{
+							id: "clip-b",
+							title: "B",
+							start: 4,
+							end: 8,
+							content: "",
+							status: "draft",
+						},
+					],
+				},
+			],
+		};
+		const graph = buildEpisodeCanvasGraph({ episode });
+		expect(graph.lanes.map((lane) => lane.clipId)).toEqual(["clip-a", "clip-b"]);
+	});
+
 	it("lays out each lane deterministically from left to right", () => {
 		const episode = makeEpisodeFromStoryboard("## 第 01 组\n\n动作一\n\n## 第 02 组\n\n动作二");
 		const graph = buildEpisodeCanvasGraph({ episode });

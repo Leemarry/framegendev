@@ -7,6 +7,7 @@ import {
 	getWorkspaceResolvedEpisode,
 	updateWorkspaceEpisode,
 	exportWorkspaceEpisodeJianyingDraft,
+	exportWorkspaceEpisodeVideo,
 	workspaceEpisodePreviewStreamURL,
 	workspaceResolvedEpisodeKey,
 } from "@/domains/workspace/api/workspace";
@@ -15,6 +16,8 @@ import {
 	jianyingDraftSettingsKey,
 } from "@/domains/settings/api/settings";
 import { getMediaAssets } from "@/domains/workspace/api/media";
+import { getLibraryFolders, libraryFoldersKey } from "@/domains/workspace/api/library-folders";
+import { getProjects, projectsKey } from "@/domains/projects/api/projects";
 import { EpisodeCanvasView } from "@/domains/episode/components/EpisodeCanvasView";
 import { EpisodeTimelineEditor } from "@/domains/episode/components/EpisodeTimelineEditor";
 import { EpisodeNLEWorkbench } from "@/domains/episode/components/EpisodeNLEWorkbench";
@@ -29,6 +32,11 @@ import {
 } from "@/domains/episode/components/EpisodeVideoGenerationDialog";
 import { downloadGeneratedAssetToDirectory } from "@/domains/generation/components/generatedResultActions";
 import { pickDownloadDirectory } from "@/domains/workspace/lib/downloads";
+import { createZipBlob } from "@/domains/episode/lib/zip";
+import {
+	summarizeAssetFolderLoads,
+	type AssetFolderLoadSummary,
+} from "@/domains/episode/lib/asset-folder-load";
 import {
 	generationTasksQueryKey,
 	getGenerationTasks,
@@ -80,6 +88,7 @@ export const EpisodeTimelineView: React.FC<EpisodeTimelineViewProps> = ({
 	const isPlaying = useEpisodeStore((state) => state.isPlaying);
 	const selectedClipId = useEpisodeStore((state) => state.selectedClipId);
 	const zoom = useEpisodeStore((state) => state.zoom);
+	const setZoom = useEpisodeStore((state) => state.setZoom);
 	const documents = useDocumentsStore((state) => state.documents);
 	const assets = useDocumentsStore((state) => state.assets);
 	const activeDocumentId = useDocumentsStore((state) => state.activeDocumentId);
@@ -96,6 +105,10 @@ export const EpisodeTimelineView: React.FC<EpisodeTimelineViewProps> = ({
 	const nleEntryRef = useRef<HTMLButtonElement>(null);
 	const [downloadingVideoClipIds, setDownloadingVideoClipIds] = useState<string[]>([]);
 	const [isExportingAllStoryboards, setIsExportingAllStoryboards] = useState(false);
+	const [exportAllProgress, setExportAllProgress] = useState<{
+		current: number;
+		total: number;
+	} | null>(null);
 	const [isExportingJianyingDraft, setIsExportingJianyingDraft] = useState(false);
 	const [previewPlaybackActive, setPreviewPlaybackActive] = useState(false);
 	const [isSavingTaskSyncedEpisode, setIsSavingTaskSyncedEpisode] = useState(false);
@@ -124,6 +137,41 @@ export const EpisodeTimelineView: React.FC<EpisodeTimelineViewProps> = ({
 	} = useSWR(["episode-media-assets", mediaAssetProjectId], () =>
 		getMediaAssets({ projectId: mediaAssetProjectId || undefined }),
 	);
+	const { data: libraryFoldersData } = useSWR(
+		nleOpen ? libraryFoldersKey(mediaAssetProjectId) : null,
+		() => getLibraryFolders(mediaAssetProjectId || undefined),
+	);
+	const { data: allMediaAssetsData, error: allMediaAssetsError } = useSWR(
+		nleOpen ? ["episode-media-assets", "all-projects"] : null,
+		() => getMediaAssets(),
+	);
+	const { data: projectsData } = useSWR(nleOpen ? projectsKey : null, () => getProjects());
+	const allFolderProjectIds = (projectsData?.projects ?? []).map((project) => project.id);
+	const allFolderScopeProjectIds = allFolderProjectIds.filter(
+		(projectId) => projectId !== mediaAssetProjectId,
+	);
+	const { data: allLibraryFoldersData, mutate: mutateAllLibraryFolders } =
+		useSWR<AssetFolderLoadSummary>(
+			nleOpen && allFolderScopeProjectIds.length > 0
+				? ["episode-library-folders", mediaAssetProjectId, ...allFolderProjectIds]
+				: null,
+			async () => {
+				const projectNames = new Map(
+					(projectsData?.projects ?? []).map((project) => [project.id, project.name]),
+				);
+				const scopes = [
+					{ projectId: "", projectName: "跨项目汇总" },
+					...allFolderScopeProjectIds.map((projectId) => ({
+						projectId,
+						projectName: projectNames.get(projectId) ?? projectId,
+					})),
+				];
+				const results = await Promise.allSettled(
+					scopes.map((scope) => getLibraryFolders(scope.projectId || undefined)),
+				);
+				return summarizeAssetFolderLoads(scopes, results);
+			},
+		);
 	const { data: selectedGenerationAssetsData } = useSelectedGenerationAssets(mediaAssetProjectId);
 	const { data: jianyingDraftSettings } = useSWR(
 		jianyingDraftSettingsKey,
@@ -401,6 +449,7 @@ export const EpisodeTimelineView: React.FC<EpisodeTimelineViewProps> = ({
 		if (!directory) return;
 
 		setIsExportingAllStoryboards(true);
+		setExportAllProgress({ current: 0, total: clips.length });
 		try {
 			let savedCount = 0;
 			const failedTitles: string[] = [];
@@ -424,6 +473,8 @@ export const EpisodeTimelineView: React.FC<EpisodeTimelineViewProps> = ({
 					savedCount += 1;
 				} catch {
 					failedTitles.push(clip.title || `第 ${index + 1} 个分镜`);
+				} finally {
+					setExportAllProgress({ current: index + 1, total: clips.length });
 				}
 			}
 
@@ -447,9 +498,86 @@ export const EpisodeTimelineView: React.FC<EpisodeTimelineViewProps> = ({
 			toast.error("导出失败", { description: toErrorMessage(error) });
 		} finally {
 			setIsExportingAllStoryboards(false);
+			setExportAllProgress(null);
 		}
 	}, [
 		clipMedia,
+		exportableStoryboardVideoClips,
+		isExportingAllStoryboards,
+		storyboardVideoClips.length,
+		toast,
+	]);
+	const handleExportAllStoryboardsZip = useCallback(async () => {
+		if (isExportingAllStoryboards) return;
+
+		const clips = exportableStoryboardVideoClips;
+		const skippedCount = Math.max(storyboardVideoClips.length - clips.length, 0);
+		if (clips.length === 0) {
+			toast.warning("暂无可导出分镜", {
+				description: "生成视频后再打包分镜。",
+			});
+			return;
+		}
+
+		setIsExportingAllStoryboards(true);
+		setExportAllProgress({ current: 0, total: clips.length });
+		try {
+			const entries: { name: string; data: Uint8Array }[] = [];
+			const failedTitles: string[] = [];
+			for (const [index, clip] of clips.entries()) {
+				const videoUrl = clip.videoUrl?.trim();
+				if (!videoUrl) continue;
+
+				try {
+					const response = await fetch(videoUrl);
+					if (!response.ok) throw new Error(`HTTP ${response.status}`);
+					entries.push({
+						name: `${episodeClipVideoFilename(clip, index)}.mp4`,
+						data: new Uint8Array(await response.arrayBuffer()),
+					});
+				} catch {
+					failedTitles.push(clip.title || `第 ${index + 1} 个分镜`);
+				} finally {
+					setExportAllProgress({ current: index + 1, total: clips.length });
+				}
+			}
+
+			if (entries.length === 0) {
+				toast.error("导出失败", {
+					description: exportStoryboardsSummary(0, skippedCount, failedTitles),
+				});
+				return;
+			}
+
+			const blob = createZipBlob(entries);
+			const url = URL.createObjectURL(blob);
+			const anchor = document.createElement("a");
+			anchor.href = url;
+			anchor.download = `${(episode.title || "分镜视频")
+				.replace(/[\\/:*?"<>|]+/g, " ")
+				.trim()
+				.slice(0, 40)}-分镜.zip`;
+			document.body.appendChild(anchor);
+			anchor.click();
+			anchor.remove();
+			window.setTimeout(() => URL.revokeObjectURL(url), 0);
+
+			const description = exportStoryboardsSummary(entries.length, skippedCount, failedTitles);
+			if (failedTitles.length > 0) {
+				toast.warning("部分分镜已打包", { description });
+				return;
+			}
+			toast.success(skippedCount > 0 ? "可用分镜已打包" : "全部分镜已打包", {
+				description,
+			});
+		} catch (error) {
+			toast.error("打包失败", { description: toErrorMessage(error) });
+		} finally {
+			setIsExportingAllStoryboards(false);
+			setExportAllProgress(null);
+		}
+	}, [
+		episode.title,
 		exportableStoryboardVideoClips,
 		isExportingAllStoryboards,
 		storyboardVideoClips.length,
@@ -761,6 +889,15 @@ export const EpisodeTimelineView: React.FC<EpisodeTimelineViewProps> = ({
 					episode={episode}
 					assets={mediaAssetsData?.assets}
 					assetsError={Boolean(mediaAssetsError)}
+					allAssets={allMediaAssetsData?.assets}
+					allAssetsError={Boolean(allMediaAssetsError)}
+					assetProjects={projectsData?.projects}
+					folders={libraryFoldersData?.folders}
+					allFolders={allLibraryFoldersData?.folders}
+					allFoldersFailures={allLibraryFoldersData?.failures}
+					onRetryAllFolders={() => {
+						void mutateAllLibraryFolders().catch(() => undefined);
+					}}
 					projectId={projectId ?? undefined}
 					selectedClipId={selectedClipId}
 					onSelectClip={handleTimelineClipSelect}
@@ -778,6 +915,18 @@ export const EpisodeTimelineView: React.FC<EpisodeTimelineViewProps> = ({
 					onExport={(request) =>
 						exportWorkspaceEpisodeJianyingDraft(episodeDocumentId, request, projectId)
 					}
+					onExportVideo={(currentEpisode, resolution, signal) =>
+						exportWorkspaceEpisodeVideo(
+							episodeDocumentId,
+							currentEpisode,
+							resolution,
+							projectId,
+							signal,
+						)
+					}
+					onExportAllStoryboards={handleExportAllStoryboards}
+					onExportAllStoryboardsZip={handleExportAllStoryboardsZip}
+					exportAllProgress={exportAllProgress}
 				/>
 			)}
 			<main className="flex min-h-0 flex-1 flex-col overflow-hidden">
@@ -849,7 +998,40 @@ export const EpisodeTimelineView: React.FC<EpisodeTimelineViewProps> = ({
 											<Download />
 										)}
 										<span className="hidden sm:inline">
-											{isExportingAllStoryboards ? "导出中" : "导出全部分镜"}
+											{isExportingAllStoryboards
+												? exportAllProgress
+													? `导出中 ${exportAllProgress.current}/${exportAllProgress.total}`
+													: "导出中"
+												: "导出全部分镜"}
+										</span>
+									</Button>
+									<Button
+										type="button"
+										variant="secondary"
+										size="sm"
+										className="h-8 px-3 shadow-sm max-sm:px-2"
+										disabled={
+											isExportingAllStoryboards || exportableStoryboardVideoClips.length === 0
+										}
+										aria-label="打包分镜 ZIP"
+										title={
+											exportableStoryboardVideoClips.length > 0
+												? "把全部已生成分镜打包为 ZIP"
+												: "暂无可打包的分镜视频"
+										}
+										onClick={handleExportAllStoryboardsZip}
+									>
+										{isExportingAllStoryboards ? (
+											<Loader2 className="animate-spin" />
+										) : (
+											<Download />
+										)}
+										<span className="hidden sm:inline">
+											{isExportingAllStoryboards
+												? exportAllProgress
+													? `打包中 ${exportAllProgress.current}/${exportAllProgress.total}`
+													: "打包中"
+												: "打包分镜 ZIP"}
 										</span>
 									</Button>
 								</div>
@@ -883,6 +1065,7 @@ export const EpisodeTimelineView: React.FC<EpisodeTimelineViewProps> = ({
 					timelineDuration={actualTimelineDuration}
 					downloadingClipIds={downloadingVideoClipIds}
 					zoom={zoom}
+					onZoomChange={setZoom}
 					onDownloadClip={handleTimelineClipDownload}
 					onGenerateClip={handleTimelineClipGenerate}
 					onPlayClip={handleTimelineClipPlay}

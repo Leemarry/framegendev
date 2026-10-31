@@ -31,6 +31,7 @@ interface EpisodeClipStripProps {
 	selectedClipId: string;
 	timelineDuration?: number;
 	zoom: TimelineZoom;
+	onZoomChange?: (zoom: TimelineZoom) => void;
 	onDownloadClip?: (clip: TimelineClip) => void;
 	onGenerateClip: (clipId: string) => void;
 	onPlayClip: (clipId: string) => void;
@@ -85,6 +86,7 @@ export const EpisodeClipStrip: React.FC<EpisodeClipStripProps> = ({
 	selectedClipId,
 	timelineDuration,
 	zoom,
+	onZoomChange,
 	onDownloadClip,
 	onGenerateClip,
 	onPlayClip,
@@ -255,6 +257,19 @@ export const EpisodeClipStrip: React.FC<EpisodeClipStripProps> = ({
 							style={{ width: `${progress * 100}%` }}
 						/>
 					</div>
+					{onZoomChange ? (
+						<select
+							aria-label="片段条缩放"
+							className="h-7 shrink-0 rounded border border-border bg-background px-1.5 text-xs text-foreground"
+							value={zoom}
+							onChange={(event) => onZoomChange(event.target.value as TimelineZoom)}
+						>
+							<option value="fit">适应</option>
+							<option value="50">50%</option>
+							<option value="100">100%</option>
+							<option value="150">150%</option>
+						</select>
+					) : null}
 				</div>
 
 				<div
@@ -322,6 +337,11 @@ const EpisodeClipCard: React.FC<EpisodeClipCardProps> = ({
 	const statusMeta = clipStatusMeta[effectiveStatus];
 	const isGenerating = effectiveStatus === "generating";
 	const durationLabel = duration !== null ? formatTimelineTime(duration) : "";
+	const slotDuration = Math.max(clip.end - clip.start, 0);
+	const durationHint =
+		duration !== null && duration + 0.05 < slotDuration
+			? `素材可播 ${duration.toFixed(2)} 秒，时间轴槽位 ${slotDuration.toFixed(2)} 秒`
+			: undefined;
 
 	return (
 		<div
@@ -393,7 +413,10 @@ const EpisodeClipCard: React.FC<EpisodeClipCardProps> = ({
 					生成中
 				</span>
 			) : durationLabel ? (
-				<span className="pointer-events-none absolute bottom-2 right-2 rounded-sm bg-black/70 px-1.5 py-0.5 text-xs font-medium tabular-nums text-white">
+				<span
+					title={durationHint}
+					className="pointer-events-none absolute bottom-2 right-2 rounded-sm bg-black/70 px-1.5 py-0.5 text-xs font-medium tabular-nums text-white"
+				>
 					{durationLabel}
 				</span>
 			) : null}

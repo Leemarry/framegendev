@@ -6,7 +6,10 @@ import { createSectionBlockId } from "@/domains/documents/lib/sections";
 import { useDocumentsStore, type MarkdownDocument } from "@/domains/documents/stores";
 import type { MediaGenerationWorkspaceProps } from "@/domains/generation/components/MediaGenerationWorkspace";
 import type { SelectedGenerationAsset } from "@/domains/generation/api/generation";
-import { useEpisodeVideoGenerationRequest } from "./EpisodeVideoGenerationDialog";
+import {
+	previousVideoClipTitle,
+	useEpisodeVideoGenerationRequest,
+} from "./EpisodeVideoGenerationDialog";
 
 const mocks = vi.hoisted(() => ({
 	getProjects: vi.fn(),
@@ -548,6 +551,37 @@ describe("useEpisodeVideoGenerationRequest", () => {
 		expect(workspaceProps.validatePrompt?.(workspaceProps.initialPrompt ?? "")).toBe(
 			"周正华缺少参考图，请先生成/选择参考图，或从引用中移除。",
 		);
+	});
+
+	it("names the previous clip on the video track for soft first-frame continuity", () => {
+		mocks.getProjects.mockResolvedValue({ projects: [] });
+		const videoTrack = sampleEpisode.tracks.find((track) => track.type === "video");
+		const clips = videoTrack?.clips ?? [];
+		const [first, second] = clips;
+
+		expect(previousVideoClipTitle(sampleEpisode, first ?? null)).toBe("");
+		expect(previousVideoClipTitle(sampleEpisode, second ?? null)).toBe(first?.title ?? "");
+		expect(previousVideoClipTitle(sampleEpisode, null)).toBe("");
+		expect(
+			previousVideoClipTitle(sampleEpisode, {
+				id: "clip-not-in-episode",
+				title: "外部片段",
+				start: 0,
+				end: 1,
+				content: "",
+				status: "draft",
+				prompt: "",
+			}),
+		).toBe("");
+
+		const workspaceProps = renderWorkspaceProps({
+			open: true,
+			episode: sampleEpisode,
+			selectedClip: second ?? null,
+			onGeneratedVideoReady: vi.fn(),
+			onOpenChange: vi.fn(),
+		});
+		expect(workspaceProps?.continuityShotLabel).toBe(first?.title ?? "");
 	});
 });
 

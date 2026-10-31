@@ -1,10 +1,37 @@
 import { ChevronLeft, ChevronRight, Pause, Play, SkipBack } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
-import type { Episode } from "../lib/sample";
+import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
+import type { Episode, TimelineClip } from "../lib/sample";
+import { getEpisodeVideoClips, isEpisodeVideoClipPlayable } from "../lib/media-assets";
 import { defaultClipEdit, formatFrameTime, frameTime, sourceTimeForClip } from "../lib/nle-editing";
 import { useNLEMediaGain } from "./useNLEMediaGain";
 import { EpisodeNLEAudio } from "./EpisodeNLEAudio";
 export { sourceTimeForClip } from "../lib/nle-editing";
+
+function captionFontFamilyCSS(
+	fontFamily: NonNullable<TimelineClip["captionStyle"]>["fontFamily"],
+): string | undefined {
+	switch (fontFamily) {
+		case "microsoft-yahei":
+			return '"Microsoft YaHei", "Microsoft JhengHei", sans-serif';
+		case "simsun":
+			return 'SimSun, "Songti SC", serif';
+		case "simhei":
+			return 'SimHei, "Heiti SC", sans-serif';
+		default:
+			return undefined;
+	}
+}
+
+function captionBackgroundCSS(color?: string, opacity?: number): string | undefined {
+	if (!color || !/^#[0-9a-f]{6}$/i.test(color) || opacity === undefined || opacity <= 0) {
+		return undefined;
+	}
+	const alpha = Math.min(100, Math.max(0, opacity)) / 100;
+	const red = Number.parseInt(color.slice(1, 3), 16);
+	const green = Number.parseInt(color.slice(3, 5), 16);
+	const blue = Number.parseInt(color.slice(5, 7), 16);
+	return `rgba(${red}, ${green}, ${blue}, ${alpha})`;
+}
 
 interface Props {
 	episode: Episode;
@@ -13,17 +40,42 @@ interface Props {
 	onTimeChange?: (time: number) => void;
 }
 
-export function EpisodeNLEPlayer({ episode, seekTime = 0, seekNonce = 0, onTimeChange }: Props) {
+export interface EpisodeNLEPlayerHandle {
+	togglePlayback: () => void;
+	stepFrames: (frames: number) => void;
+}
+
+export const EpisodeNLEPlayer = forwardRef<EpisodeNLEPlayerHandle, Props>(function EpisodeNLEPlayer(
+	{ episode, seekTime = 0, seekNonce = 0, onTimeChange }: Props,
+	ref,
+) {
 	const [time, setTime] = useState(seekTime);
 	const [playing, setPlaying] = useState(false);
 	const [error, setError] = useState("");
 	const video = useRef<HTMLVideoElement>(null);
 	const timeRef = useRef(time);
-	const clip = episode.tracks
-		.find((track) => track.type === "video")
-		?.clips.find((item) => time >= item.start && time < item.end);
+	const videoClips = getEpisodeVideoClips(episode);
+	const playableClips = videoClips?.filter(isEpisodeVideoClipPlayable) ?? [];
+	const firstPlayableClip = playableClips[0];
+	const lastPlayableEnd = playableClips.at(-1)?.end ?? 0;
+	const clip = videoClips?.find((item) => time >= item.start && time < item.end);
+	const atPlayableEnd = playableClips.length > 0 && time >= lastPlayableEnd - 1e-6;
 	const edit = { ...defaultClipEdit, ...clip?.edit };
-	useNLEMediaGain(video, clip ? `${clip.id}:${clip.videoUrl}` : undefined, edit.volume, playing);
+	const temperature = edit.temperature ?? 1;
+	const findNextPlayableClip = (current: TimelineClip) => {
+		const index = videoClips?.findIndex((item) => item.id === current.id) ?? -1;
+		if (index < 0) return undefined;
+		return videoClips?.slice(index + 1).find(isEpisodeVideoClipPlayable);
+	};
+	const findPlayableClipAtOrAfter = (value: number) =>
+		playableClips.find((item) => item.end > value + 1e-6);
+	const nextPreloadUrl = clip ? findNextPlayableClip(clip)?.videoUrl : undefined;
+	useNLEMediaGain(video, clip ? `${clip.id}:${clip.videoUrl}` : undefined, edit.volume, playing, {
+		fadeIn: edit.fadeIn,
+		fadeOut: edit.fadeOut,
+		localTime: clip ? Math.max(0, time - clip.start) : 0,
+		duration: clip ? clip.end - clip.start : 0,
+	});
 	const audioClips = episode.tracks
 		.filter((track) => track.type === "voiceover" || track.type === "music")
 		.flatMap((track) => track.clips)
@@ -32,6 +84,13 @@ export function EpisodeNLEPlayer({ episode, seekTime = 0, seekNonce = 0, onTimeC
 		.filter((track) => track.type === "caption")
 		.flatMap((track) => track.clips)
 		.filter((item) => time >= item.start && time < item.end);
+	const captionPositions = ["top", "center", "bottom"] as const;
+	const captionGroups = captionPositions
+		.map((position) => ({
+			position,
+			items: captions.filter((item) => (item.captionStyle?.position ?? "bottom") === position),
+		}))
+		.filter((group) => group.items.length > 0);
 	const updateTime = (value: number) => {
 		const next = Math.max(0, Math.min(value, episode.duration));
 		timeRef.current = next;
@@ -40,9 +99,7 @@ export function EpisodeNLEPlayer({ episode, seekTime = 0, seekNonce = 0, onTimeC
 	};
 	const seek = (value: number) => {
 		updateTime(frameTime(value));
-		const nextClip = episode.tracks
-			.find((track) => track.type === "video")
-			?.clips.find((item) => value >= item.start && value < item.end);
+		const nextClip = videoClips.find((item) => value >= item.start && value < item.end);
 		if (nextClip && nextClip.id === clip?.id && video.current)
 			video.current.currentTime = sourceTimeForClip(nextClip, value);
 	};
@@ -51,12 +108,34 @@ export function EpisodeNLEPlayer({ episode, seekTime = 0, seekNonce = 0, onTimeC
 		seek(timeRef.current + frames / 30);
 	};
 	const togglePlayback = () => {
-		if (clip && !clip.videoUrl) {
-			setError("当前片段缺少媒体");
+		setError("");
+		if (playing) {
+			setPlaying(false);
 			return;
 		}
-		if (time >= episode.duration) seek(0);
-		setPlaying((current) => !current);
+		const target =
+			clip && isEpisodeVideoClipPlayable(clip)
+				? clip
+				: (findPlayableClipAtOrAfter(timeRef.current) ??
+					(timeRef.current >= lastPlayableEnd - 1e-6 ? firstPlayableClip : undefined));
+		if (!target) {
+			setError("当前片段缺少可播放媒体");
+			return;
+		}
+		if (target.id !== clip?.id || timeRef.current >= lastPlayableEnd - 1e-6) seek(target.start);
+		setPlaying(true);
+	};
+	const handleClipEnded = (endedClip: TimelineClip) => {
+		// 连续播放只看“下一条可预览片段”，不把中间未生成的分镜当成播放失败。
+		// 片段槽位可能长于真实素材（例如 15s 槽位里只有 10s 成片），
+		// 原生 ended 会早于 clip.end 触发，这里直接接到下一段。
+		const nextClip = findNextPlayableClip(endedClip);
+		if (nextClip) {
+			updateTime(nextClip.start);
+			return;
+		}
+		updateTime(Math.min(endedClip.end, episode.duration));
+		setPlaying(false);
 	};
 	const retry = () => {
 		setError("");
@@ -89,10 +168,28 @@ export function EpisodeNLEPlayer({ episode, seekTime = 0, seekNonce = 0, onTimeC
 		setError("");
 	}, [clip?.id, clip?.videoUrl]);
 	useEffect(() => {
+		if (!nextPreloadUrl) return;
+		// 下一条成片提前进缓存，避免 ended 后才开始请求导致切换空档。
+		const preloader = document.createElement("video");
+		preloader.preload = "auto";
+		preloader.muted = true;
+		preloader.src = nextPreloadUrl;
+		preloader.load();
+		return () => {
+			preloader.removeAttribute("src");
+			preloader.load();
+		};
+	}, [nextPreloadUrl]);
+	useEffect(() => {
 		const element = video.current;
-		if (playing && clip && !clip.videoUrl) {
-			setError("当前片段缺少媒体");
+		if (playing && clip && !isEpisodeVideoClipPlayable(clip)) {
+			const nextClip = findPlayableClipAtOrAfter(timeRef.current);
+			if (nextClip) {
+				updateTime(nextClip.start);
+				return;
+			}
 			setPlaying(false);
+			return;
 		}
 		if (!element) return;
 		element.playbackRate = edit.speed;
@@ -111,6 +208,9 @@ export function EpisodeNLEPlayer({ episode, seekTime = 0, seekNonce = 0, onTimeC
 			const delta = Math.min((now - previous) / 1000, 0.1);
 			previous = now;
 			const element = video.current;
+			// ended 事件已经把播放头交给下一段；停止本轮 RAF，避免用旧素材的
+			// currentTime 把刚写入的片段边界覆盖回去，导致下一段挂不上。
+			if (element?.ended) return;
 			let next = timeRef.current;
 			if (clip?.videoUrl && element && element.readyState >= 2)
 				next = Math.max(
@@ -129,6 +229,7 @@ export function EpisodeNLEPlayer({ episode, seekTime = 0, seekNonce = 0, onTimeC
 		handle = requestAnimationFrame(tick);
 		return () => cancelAnimationFrame(handle);
 	}, [playing, clip?.id, clip?.videoUrl, edit.sourceIn, edit.speed, episode.duration]);
+	useImperativeHandle(ref, () => ({ togglePlayback, stepFrames }));
 	return (
 		<div
 			className="nle-player"
@@ -167,6 +268,7 @@ export function EpisodeNLEPlayer({ episode, seekTime = 0, seekNonce = 0, onTimeC
 						style={{
 							transform: `translate(${edit.x * 50}%,${-edit.y * 50}%) rotate(${edit.rotation}deg) scale(${edit.scale})`,
 							opacity: edit.opacity,
+							filter: `brightness(${edit.brightness ?? 1}) contrast(${edit.contrast ?? 1}) saturate(${edit.saturation ?? 1})`,
 						}}
 					>
 						<video
@@ -180,28 +282,68 @@ export function EpisodeNLEPlayer({ episode, seekTime = 0, seekNonce = 0, onTimeC
 							onLoadedMetadata={(event) => {
 								event.currentTarget.currentTime = sourceTimeForClip(clip, timeRef.current);
 								event.currentTarget.playbackRate = edit.speed;
-								if (playing) void event.currentTarget.play().catch(() => setPlaying(false));
+								if (playing)
+									void event.currentTarget.play().catch(() => {
+										setError("媒体播放失败，请检查素材或重试");
+										setPlaying(false);
+									});
 							}}
-							onEnded={() => {
-								updateTime(clip.end);
-								if (clip.end >= episode.duration) setPlaying(false);
-							}}
+							onEnded={() => handleClipEnded(clip)}
 							onError={() => {
 								setError("媒体无法读取或解码");
 								setPlaying(false);
 							}}
 						/>
+						{Math.abs(temperature - 1) > 0.001 && (
+							<span
+								className={`nle-color-temperature ${
+									temperature > 1 ? "nle-color-temperature-warm" : "nle-color-temperature-cool"
+								}`}
+								aria-hidden="true"
+								style={{ opacity: Math.min(0.4, Math.abs(temperature - 1) * 0.6) }}
+							/>
+						)}
 					</div>
 				) : (
 					<span className="text-xs text-muted-foreground">
-						{clip ? "当前片段暂无可预览媒体" : "预览播放器尚未准备好"}
+						{atPlayableEnd
+							? "已播放到最后一个可预览片段"
+							: clip
+								? "当前片段暂无可预览媒体"
+								: "预览播放器尚未准备好"}
 					</span>
 				)}
-				<div className="nle-player-captions" aria-live="off">
-					{captions.map((item) => (
-						<p key={item.id}>{item.content}</p>
-					))}
-				</div>
+				{captionGroups.map((group) => (
+					<div
+						key={group.position}
+						className={`nle-player-captions nle-player-captions-${group.position}`}
+						aria-live="off"
+					>
+						{group.items.map((item) => (
+							<p
+								key={item.id}
+								style={{
+									color: item.captionStyle?.color,
+									fontSize: item.captionStyle?.fontSize
+										? `${item.captionStyle.fontSize}px`
+										: undefined,
+									fontFamily: captionFontFamilyCSS(item.captionStyle?.fontFamily),
+									WebkitTextStroke: item.captionStyle?.strokeWidth
+										? `${item.captionStyle.strokeWidth}px ${
+												item.captionStyle.strokeColor ?? "#000000"
+											}`
+										: undefined,
+									backgroundColor: captionBackgroundCSS(
+										item.captionStyle?.backgroundColor,
+										item.captionStyle?.backgroundOpacity,
+									),
+								}}
+							>
+								{item.content}
+							</p>
+						))}
+					</div>
+				))}
 				{error && (
 					<div className="nle-player-error" role="alert">
 						<strong>预览播放失败</strong>
@@ -226,6 +368,7 @@ export function EpisodeNLEPlayer({ episode, seekTime = 0, seekNonce = 0, onTimeC
 					type="button"
 					className="nle-icon"
 					aria-label={playing ? "暂停时间轴" : "播放时间轴"}
+					aria-keyshortcuts="Space"
 					title={playing ? "暂停" : "播放"}
 					onClick={togglePlayback}
 				>
@@ -235,6 +378,7 @@ export function EpisodeNLEPlayer({ episode, seekTime = 0, seekNonce = 0, onTimeC
 					type="button"
 					className="nle-icon"
 					aria-label="上一帧"
+					aria-keyshortcuts="ArrowLeft"
 					title="上一帧（←）"
 					onClick={() => stepFrames(-1)}
 				>
@@ -244,6 +388,7 @@ export function EpisodeNLEPlayer({ episode, seekTime = 0, seekNonce = 0, onTimeC
 					type="button"
 					className="nle-icon"
 					aria-label="下一帧"
+					aria-keyshortcuts="ArrowRight"
 					title="下一帧（→）"
 					onClick={() => stepFrames(1)}
 				>
@@ -265,4 +410,4 @@ export function EpisodeNLEPlayer({ episode, seekTime = 0, seekNonce = 0, onTimeC
 			/>
 		</div>
 	);
-}
+});

@@ -4,12 +4,14 @@ import { sampleEpisode } from "@/domains/episode/lib/sample";
 import {
 	buildEpisodeVideoClipPlaybackRanges,
 	buildEpisodeClipMedia,
+	episodeClipPlaybackDuration,
 	episodeClipPosterUrl,
 	findEpisodeClipPlaybackRangeAtTime,
 	findMediaAssetForClipVideo,
 	isEpisodeVideoClipPlayable,
 	mediaAssetIdFromContentURL,
 } from "./media-assets";
+import { defaultClipEdit } from "./nle-editing";
 
 const videoAsset = (overrides: Partial<MediaAsset> = {}): MediaAsset => ({
 	id: "asset-1",
@@ -143,6 +145,21 @@ describe("episode media asset helpers", () => {
 			duration: 0,
 			index: 2,
 		});
+	});
+
+	it("caps a trimmed clip's playback duration at the remaining source", () => {
+		const clip = {
+			...sampleEpisode.tracks[0]!.clips[0]!,
+			start: 0,
+			end: 15.5,
+			status: "ready" as const,
+			videoUrl: "/api/v1/media-assets/asset-1/content",
+			edit: { ...defaultClipEdit, sourceIn: 9.9 },
+		};
+
+		expect(
+			episodeClipPlaybackDuration(clip, { "clip-cold-open": { duration: 11.104 } }),
+		).toBeCloseTo(1.204, 3);
 	});
 
 	it("falls back to the final playable range when time is outside the timeline", () => {

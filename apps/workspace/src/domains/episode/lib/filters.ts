@@ -4,6 +4,7 @@ import type {
 	TimelineTrack,
 	TimelineTrackType,
 } from "@/domains/episode/lib/sample";
+import { getEpisodeVideoClips } from "@/domains/episode/lib/media-assets";
 
 const hiddenEpisodeTimelineTrackTypes = new Set<TimelineTrackType>([
 	"voiceover",
@@ -30,11 +31,7 @@ export const getVisibleEpisodeTimelineClipCount = (episode: Episode) =>
 	getVisibleEpisodeTimelineTracks(episode).reduce((count, track) => count + track.clips.length, 0);
 
 export const getPlayableEpisodeVideoClips = (episode: Episode) => {
-	const videoClips =
-		episode.tracks
-			.find((track) => track.type === "video")
-			?.clips.slice()
-			.sort((first, second) => first.start - second.start || first.end - second.end) ?? [];
+	const videoClips = getEpisodeVideoClips(episode);
 	const playableClips: TimelineClip[] = [];
 
 	for (const clip of videoClips) {

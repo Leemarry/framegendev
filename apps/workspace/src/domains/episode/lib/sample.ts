@@ -16,23 +16,43 @@ export interface TimelineClip {
 	posterUrl?: string;
 	thumbnailUrl?: string;
 	edit?: TimelineClipEdit;
+	captionStyle?: TimelineCaptionStyle;
+}
+
+export interface TimelineCaptionStyle {
+	fontSize?: number;
+	color?: string;
+	position?: "top" | "center" | "bottom";
+	fontFamily?: "microsoft-yahei" | "simsun" | "simhei";
+	strokeWidth?: number;
+	strokeColor?: string;
+	backgroundColor?: string;
+	backgroundOpacity?: number;
 }
 
 export interface TimelineClipEdit {
 	sourceIn: number;
 	speed: number;
 	volume: number;
+	fadeIn?: number;
+	fadeOut?: number;
 	x: number;
 	y: number;
 	scale: number;
 	rotation: number;
 	opacity: number;
+	brightness?: number;
+	contrast?: number;
+	saturation?: number;
+	temperature?: number;
 }
 
 export interface TimelineTrack {
 	id: string;
 	type: TimelineTrackType;
 	label: string;
+	language?: string;
+	captionStyle?: TimelineCaptionStyle;
 	clips: TimelineClip[];
 }
 

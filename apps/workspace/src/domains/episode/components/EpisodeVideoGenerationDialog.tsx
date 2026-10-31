@@ -169,6 +169,11 @@ export const useEpisodeVideoGenerationRequest = ({
 	// 本地乐观缓存按分镜片段隔离；项目级会话里用 sectionId(=blockId) 过滤出当前片段的服务端任务。
 	const historyScopeId = generationContext.blockId;
 	const sectionId = projectConversation ? generationContext.blockId : undefined;
+	// 衔接用的“上一镜”：同一个视频轨里排在当前片段之前的那一条，只用来在提示词里点名来源。
+	const previousShotLabel = useMemo(
+		() => previousVideoClipTitle(episode, selectedClip),
+		[episode, selectedClip],
+	);
 	const documentContext = useMemo(() => {
 		const sourceSectionBlockId = sourceSection?.blockId;
 		if (!normalizedDocumentId || !sourceSectionBlockId) return undefined;
@@ -287,6 +292,7 @@ export const useEpisodeVideoGenerationRequest = ({
 			conversationId: projectConversation?.conversationId,
 			conversationScopeId,
 			conversationTitle: projectConversation?.conversationTitle,
+			continuityShotLabel: previousShotLabel,
 			documentContext,
 			historyScopeId,
 			sectionId,
@@ -326,6 +332,29 @@ export const useEpisodeVideoGenerationRequest = ({
 			onRemoveReferencePreview: removePreviewReferenceAsset,
 		},
 	};
+};
+
+/**
+ * 当前片段在视频轨上的前一条片段的标题。
+ *
+ * 软首帧要说明“这张图是上一镜的尾帧”，需要一个能点名的来源；同一轨里按顺序
+ * 前一条就是用户眼里的「上一镜」。没有上一条（第一镜）时返回空串，提示词退化成
+ * 不点名的写法。
+ */
+export const previousVideoClipTitle = (
+	episode: Episode,
+	selectedClip: TimelineClip | null,
+): string => {
+	const clipId = selectedClip?.id;
+	if (!clipId) return "";
+
+	const track = episode.tracks.find(
+		(candidate) => candidate.type === "video" && candidate.clips.some((clip) => clip.id === clipId),
+	);
+	const index = track?.clips.findIndex((clip) => clip.id === clipId) ?? -1;
+	if (index <= 0) return "";
+
+	return track?.clips[index - 1]?.title.trim() ?? "";
 };
 
 export const buildEpisodeVideoContext = (

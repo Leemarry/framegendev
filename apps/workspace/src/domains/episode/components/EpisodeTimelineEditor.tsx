@@ -13,6 +13,7 @@ interface EpisodeTimelineEditorProps {
 	selectedClipId: string;
 	timelineDuration?: number;
 	zoom: TimelineZoom;
+	onZoomChange?: (zoom: TimelineZoom) => void;
 	onDownloadClip?: (clip: TimelineClip) => void;
 	onGenerateClip: (clipId: string) => void;
 	onPlayClip: (clipId: string) => void;
@@ -31,6 +32,7 @@ export const EpisodeTimelineEditor: React.FC<EpisodeTimelineEditorProps> = (prop
 		selectedClipId={props.selectedClipId}
 		timelineDuration={props.timelineDuration}
 		zoom={props.zoom}
+		onZoomChange={props.onZoomChange}
 		onDownloadClip={props.onDownloadClip}
 		onGenerateClip={props.onGenerateClip}
 		onPlayClip={props.onPlayClip}

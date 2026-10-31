@@ -24,6 +24,7 @@ describe("EpisodeTimelineEditor", () => {
 	});
 
 	it("renders the expanded clip strip with only visible video clips", () => {
+		const onZoomChange = vi.fn();
 		render(
 			<EpisodeTimelineEditor
 				episode={sampleEpisode}
@@ -31,6 +32,7 @@ describe("EpisodeTimelineEditor", () => {
 				isPlaying={false}
 				selectedClipId="clip-cold-open"
 				zoom="fit"
+				onZoomChange={onZoomChange}
 				onGenerateClip={vi.fn()}
 				onSeek={vi.fn()}
 				onPlayClip={vi.fn()}
@@ -42,6 +44,8 @@ describe("EpisodeTimelineEditor", () => {
 		expect(screen.getByTestId("episode-clip-strip")).toBeTruthy();
 		expect(screen.getByText("00:00")).toBeTruthy();
 		expect(screen.getByText("01:36")).toBeTruthy();
+		fireEvent.change(screen.getByLabelText("片段条缩放"), { target: { value: "150" } });
+		expect(onZoomChange).toHaveBeenCalledWith("150");
 		expect(screen.getByTestId("clip-strip-card-clip-cold-open")).toBeTruthy();
 		expect(screen.getByTestId("clip-strip-card-clip-problem")).toBeTruthy();
 		expect(screen.queryByTestId("clip-strip-card-clip-vo-hook")).toBeNull();
