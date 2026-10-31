@@ -9,6 +9,8 @@ version: 1.0.0
 
 # 钩子诊断（hook-doctor）
 
+先按 [任务续接](../../references/workflow-continuation.md) 定位目标、核对范围与完成状态；直接进入本技能也需接续原任务。
+
 ## 什么时候用
 
 - 剧本写完了，想确认「爆不爆」；

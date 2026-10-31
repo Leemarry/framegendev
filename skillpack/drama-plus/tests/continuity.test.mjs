@@ -106,7 +106,11 @@ test('rejects wrong entity category', () => {
   const index = structuredClone(resources); index.resources[1].type = 'prop';
   assert.ok(has(check(good, {index}), 'mention-category'));
 });
-test('rejects missing character reference', () => assert.ok(has(check(good.replace('@[乙](mention://cast/b)', '')), 'mention-coverage')));
+test('unreferenced cast is flagged for review without forcing an unnecessary reference', () => {
+  const result=check(good.replace('@[乙](mention://cast/b)', ''));
+  assert.ok(result.issues.some(x=>x.code==='mention-coverage'&&x.severity==='warning'));
+  assert.ok(!has(result,'mention-coverage'));
+});
 test('rejects fractional total but permits fractional internal timing', () => {
   assert.ok(has(check(good.replaceAll('8s', '8.5s').replace('时长：8秒', '时长：8.5秒')), 'duration-integer'));
   assert.equal(check(good.replace('0–4秒', '0–3.5秒').replace('4–8秒', '3.5–8秒')).errors, 0);
@@ -134,4 +138,11 @@ test('same-shot dialogue is checked cumulatively', () => {
 test('declared neutral bridge is reviewable rather than an unbridged jump', () => {
   const input=good.replace('轴侧：靠墙侧｜主体：甲','轴侧：窗侧｜主体：甲').replace('台词：','轴线重建：镜头2先以正面中性镜头建立关系，再移动到窗侧。'+String.fromCharCode(10)+'台词：');
   assert.equal(check(input).errors,0);
+});
+
+
+test('per-shot dialogue is checked without duplicating the original line', () => {
+  const input=good.replace('画外：丙','画外：丙\n对白：乙（同期对白）：你说。\n演法：先吸气，抬眼后说出原话。').replace('画外：乙、丙','画外：乙、丙\n对白：甲：等一下。\n演法：放低音量，句尾停住。').replace('台词：镜头1 乙：你说。｜镜头2 甲：等一下。','台词：见逐镜对白');
+  assert.equal(check(input).errors,0);
+  assert.ok(has(check(input.replace('你说。','这是一句特别长特别长需要超过本镜时间才能清楚读完的台词绝对不能直接当成四秒内已经完成。')),'dialogue-overflow'));
 });

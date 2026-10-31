@@ -24,17 +24,19 @@ test('archive puts every linked shared contract inside importer-readable skill r
       entries.set(name,(method===8?inflateRawSync(compressed):compressed).toString());
       pos=begin+size;
     }
-    const contract=readFileSync(join(root,'references/format-contract.md'),'utf8');
     const skills=JSON.parse(readFileSync(join(root,'manifest.json'),'utf8')).skills;
     let checked=0;
     for(const {name} of skills){
       const source=readFileSync(join(root,'skills',name,'SKILL.md'),'utf8');
-      if(!source.includes('../../references/format-contract.md')) continue;
-      checked++;
       const base='drama-plus/skills/'+name+'/';
-      assert.equal(entries.get(base+'references/format-contract.md'),contract,name+' contract would be skipped by current importer');
-      assert.ok(entries.get(base+'SKILL.md').includes('(references/format-contract.md)'),name+' has unresolved shared link');
+      const links=[...source.matchAll(/\]\(\.\.\/\.\.\/(references\/[^)]+)\)/g)].map(match=>match[1]);
+      assert.ok(links.includes('references/workflow-continuation.md'),name+' direct entry lacks continuation policy');
+      for(const link of new Set(links)){
+        checked++;
+        assert.equal(entries.get(base+link),readFileSync(join(root,link),'utf8'),name+' reference would be skipped by current importer: '+link);
+        assert.ok(entries.get(base+'SKILL.md').includes('('+link+')'),name+' has unresolved shared link: '+link);
+      }
     }
-    assert.ok(checked>=4);
+    assert.ok(checked>=skills.length);
   } finally {rmSync(out,{recursive:true,force:true});}
 });
