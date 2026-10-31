@@ -46,8 +46,8 @@ def plan_chunk_frames(
         return 0
     per_frame = frame_bytes(width, height, factor)
     if per_frame >= budget_bytes:
-        # 单帧就超预算，切了也没用；交给 ComfyUI 自己报 OOM。
-        return 0
+        # 单帧超预算时仍应把多帧切成单帧，避免一次分配整段。
+        return 1 if frames > 1 else 0
     per_chunk = budget_bytes // per_frame
     if per_chunk >= frames:
         return 0
@@ -57,7 +57,7 @@ def plan_chunk_frames(
 def split_video(src: Path, out_dir: Path, chunk_frames: int) -> list[Path]:
     """按帧数把视频切成等长片段（帧精确，重编码以保证每段帧数可控）。
 
-    只切画面不切音频：逐帧超分链路本来就不保留音轨，拼回去时音轨同样不参与。
+    中间片段只含画面，拼接后从原文件恢复音轨，避免音频在每段重复。
     """
     binary = shutil.which("ffmpeg")
     if binary is None:
@@ -76,7 +76,7 @@ def split_video(src: Path, out_dir: Path, chunk_frames: int) -> list[Path]:
             [
                 binary, "-y", "-v", "error", "-i", str(src),
                 "-vf", selector, "-vsync", "0",
-                "-c:v", "libx264", "-crf", "12", "-pix_fmt", "yuv420p",
+                "-an", "-c:v", "libx264", "-crf", "12", "-pix_fmt", "yuv420p",
                 "-f", "mp4",
                 str(part),
             ],
@@ -140,3 +140,22 @@ def concat_videos(parts: list[Path], dst: Path) -> None:
             raise RuntimeError(f"ffmpeg concat failed: {result.stderr.strip()[:300]}")
     finally:
         listing.unlink(missing_ok=True)
+
+
+def restore_audio(video: Path, source: Path) -> None:
+    """将全部源音轨无损封装到视频；格式不兼容时显式失败。"""
+    binary = shutil.which("ffmpeg")
+    if binary is None:
+        raise RuntimeError("ffmpeg not found in PATH")
+    target = video.with_name(f"{video.stem}.with-audio.mp4")
+    try:
+        result = subprocess.run(
+            [binary, "-y", "-v", "error", "-i", str(video), "-i", str(source),
+             "-map", "0:v:0", "-map", "1:a?", "-c:v", "copy", "-c:a", "copy", str(target)],
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=3600,
+        )
+        if result.returncode != 0 or not target.exists():
+            raise RuntimeError(f"ffmpeg audio restore failed: {result.stderr.strip()[:300]}")
+        target.replace(video)
+    finally:
+        target.unlink(missing_ok=True)

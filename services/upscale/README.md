@@ -32,6 +32,7 @@ ComfyUI 必须用 UTF-8 启动（`PYTHONUTF8=1`）：FlashVSR 会打印 emoji，
 | `UPSCALE_VIDEO_ATTENTION` | `sparse_sage_attention` | 注意力后端 |
 | `UPSCALE_VIDEO_CHUNK` | `16` | 帧分块大小 |
 | `UPSCALE_IMAGE_MODEL` | `RealESRGAN_x4plus.pth` | 图片放大模型（写实默认；线稿用 `anime_6B`） |
+| `UPSCALE_FAST_BACKEND` | `realesrgan` | 设为 `rtx` 使用 ComfyUI Nvidia VFX 节点处理默认图片和视频快速档；需安装该节点与 `nvidia-vfx`，缺少时任务报错 |
 | `UPSCALE_DTYPE` | `fp16` | 对外声明的精度 |
 | `UPSCALE_JOB_TIMEOUT` | `7200` | 单任务超时（秒）；真实 720P 97 帧要 56 分钟 |
 
@@ -47,6 +48,22 @@ ComfyUI 必须用 UTF-8 启动（`PYTHONUTF8=1`）：FlashVSR 会打印 emoji，
 
 任务串行执行：同一时刻只跑一个，避免 8G 显存被两个任务同时占满。任务状态只在内存里，
 进程重启即丢失；持久化由 Go 后端负责。
+
+RTX 选项需要 [ComfyUI Nvidia VFX Nodes](https://github.com/Comfy-Org/ComfyUI_Nvidia_VFX_Nodes)，
+按节点说明安装后重启 ComfyUI。RTX 节点输出尺寸会四舍五入到 8 的倍数；服务随后用 Lanczos
+恢复精确的目标倍数。画布默认图片模型 ID `realesrgan` 改走 RTX，其他显式图片模型仍按所选模型执行。
+视频输出从原视频无损复制全部音轨；分段中间文件只处理画面。源音轨无法封装进 MP4 时任务会明确报错。
+
+在 ComfyUI 加载 RTX 节点后，可在 PowerShell 启动已安装依赖的超分服务：
+
+```powershell
+cd E:\AI\framegendev\services\upscale
+$env:UPSCALE_FAST_BACKEND = "rtx"
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8010
+```
+
+运行窗口需要保持打开。超分和 H3 生成都交给同一个 8188 ComfyUI 实例排队，避免两个独立
+ComfyUI 实例同时占用显存。缺少 RTX 节点时任务会显示错误，不会悄悄换模型。
 
 ## 测试
 

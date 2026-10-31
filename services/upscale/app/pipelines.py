@@ -148,6 +148,55 @@ def video_frame_graph(
     return graph
 
 
+def rtx_graph(
+    *, uploaded: str, scale: int, kind: str, normalize: bool = True, prefix: str = "upscale/rtx"
+) -> Graph:
+    """使用 NVIDIA VFX 节点放大图片或视频，视频沿用原帧率与音轨。"""
+    if kind not in {"image", "video"}:
+        raise ValueError("RTX graph requires image or video")
+    graph: Graph = {}
+    if kind == "video":
+        graph["1"] = {"class_type": "LoadVideo", "inputs": {"file": uploaded}}
+        graph["2"] = {"class_type": "GetVideoComponents", "inputs": {"video": ["1", 0]}}
+        source = ["2", 0]
+    else:
+        graph["1"] = {"class_type": "LoadImage", "inputs": {"image": uploaded}}
+        source = ["1", 0]
+    graph["3"] = {
+        "class_type": "RTXVideoSuperResolution",
+        "inputs": {
+            "images": source, "resize_type": "scale by multiplier", "resize_type.scale": scale,
+            "quality": "HIGH", "strength": 1.0, "image_encoding": "8-bit RGB",
+        },
+    }
+    tail = ["3", 0]
+    if normalize:
+        # NVIDIA 节点将尺寸舍入到 8 的倍数；只在需要时恢复精确倍数。
+        graph["6"] = {"class_type": "GetImageSize", "inputs": {"image": source}}
+        graph["7"] = {
+            "class_type": "ComfyMathExpression", "inputs": {"expression": f"a * {scale}", "values.a": ["6", 0]},
+        }
+        graph["8"] = {
+            "class_type": "ComfyMathExpression", "inputs": {"expression": f"a * {scale}", "values.a": ["6", 1]},
+        }
+        graph["9"] = {
+            "class_type": "ImageScale",
+            "inputs": {"image": tail, "upscale_method": "lanczos", "width": ["7", 1], "height": ["8", 1], "crop": "disabled"},
+        }
+        tail = ["9", 0]
+    if kind == "video":
+        graph["4"] = {
+            "class_type": "CreateVideo", "inputs": {"images": tail, "fps": ["2", 2], "audio": ["2", 1]},
+        }
+        graph["5"] = {
+            "class_type": "SaveVideo",
+            "inputs": {"video": ["4", 0], "filename_prefix": prefix, "format": "mp4", "codec": "h264"},
+        }
+    else:
+        graph["5"] = {"class_type": "SaveImage", "inputs": {"images": tail, "filename_prefix": prefix}}
+    return graph
+
+
 def output_node_id(graph: Graph) -> str:
     """保存节点是图里唯一带 images 输出的节点，用它取产物。"""
     for node_id, node in graph.items():

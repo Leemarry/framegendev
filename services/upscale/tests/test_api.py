@@ -7,13 +7,107 @@ import json
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
 from app.comfy import ComfyClient, ComfyError
 from app.jobs import _parse_rate, InvalidJobError
 from app.main import app, manager
-from app.pipelines import image_graph, output_node_id, video_frame_graph, video_graph
+from app.pipelines import image_graph, output_node_id, rtx_graph, video_frame_graph, video_graph
+
+
+def test_upload_preserves_existing_comfy_input_and_uses_returned_name() -> None:
+    async def run() -> None:
+        def handle(request: httpx.Request) -> httpx.Response:
+            body = request.read()
+            assert b'name="overwrite"\r\n\r\nfalse\r\n' in body
+            return httpx.Response(200, json={"name": "frame (1).png", "subfolder": "refs"})
+
+        client = ComfyClient("http://comfy.test", 2)
+
+        async def mock_client() -> httpx.AsyncClient:
+            return httpx.AsyncClient(base_url="http://comfy.test", transport=httpx.MockTransport(handle))
+
+        client._client = mock_client
+        assert await client.upload("frame.png", b"new image", "image/png") == "refs/frame (1).png"
+
+    asyncio.run(run())
+
+
+def test_cancel_prompt_targets_only_its_own_comfy_task() -> None:
+    requests: list[tuple[str, dict]] = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self) -> None:
+            length = int(self.headers["Content-Length"])
+            requests.append((self.path, json.loads(self.rfile.read(length))))
+            self.send_response(200)
+            self.end_headers()
+
+        def log_message(self, *args) -> None:
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        client = ComfyClient(f"http://127.0.0.1:{server.server_port}", 2)
+        asyncio.run(client.cancel_prompt("upscale-123"))
+    finally:
+        server.shutdown()
+        thread.join()
+        server.server_close()
+    assert requests == [
+        ("/queue", {"delete": ["upscale-123"]}),
+        ("/interrupt", {"prompt_id": "upscale-123"}),
+    ]
+
+
+def test_cancel_wait_targets_prompt_and_keeps_canceled_status(tmp_path) -> None:
+    from app.jobs import JobManager, JobRecord
+    from app.settings import Settings
+
+    class Client:
+        canceled: list[str] = []
+
+        async def cancel_prompt(self, prompt_id: str) -> None:
+            self.canceled.append(prompt_id)
+
+    client = Client()
+    worker = JobManager(settings=Settings(), client=client, work_dir=tmp_path)
+    job = JobRecord(job_id="job", kind="image", scale=2, source_name="a.png", source=b"a", dtype="fp16")
+
+    async def run() -> None:
+        async def wait_for_prompt(_job) -> None:
+            job.cancel_requested = True
+            await worker._wait(job, "prompt-123")
+
+        worker._run_single = wait_for_prompt
+        await worker._run(job)
+
+    asyncio.run(run())
+    assert client.canceled == ["prompt-123"]
+    assert job.status == "canceled"
+    assert job.error is None
+
+
+def test_timeout_targets_its_prompt(tmp_path) -> None:
+    from app.jobs import JobManager, JobRecord
+    from app.settings import Settings
+
+    class Client:
+        canceled: list[str] = []
+
+        async def cancel_prompt(self, prompt_id: str) -> None:
+            self.canceled.append(prompt_id)
+
+    client = Client()
+    worker = JobManager(settings=Settings(job_timeout=0), client=client, work_dir=tmp_path)
+    job = JobRecord(job_id="job", kind="video", scale=2, source_name="a.mp4", source=b"a", dtype="fp16")
+    with pytest.raises(ComfyError, match="timed out"):
+        asyncio.run(worker._wait(job, "prompt-timeout"))
+    assert client.canceled == ["prompt-timeout"]
 
 
 def test_video_graph_wires_frames_fps_and_audio() -> None:
@@ -61,6 +155,45 @@ def test_video_frame_graph_is_frame_by_frame() -> None:
     )
     assert legacy["5"]["inputs"]["scale_by"] == 0.5
     assert legacy["6"]["inputs"]["images"] == ["5", 0]
+
+
+def test_rtx_video_and_image_use_requested_scale() -> None:
+    video = rtx_graph(uploaded="clip.mp4", scale=2, kind="video")
+    image = rtx_graph(uploaded="frame.png", scale=4, kind="image")
+    assert video["3"]["inputs"]["resize_type.scale"] == 2
+    assert video["4"]["inputs"] == {"images": ["9", 0], "fps": ["2", 2], "audio": ["2", 1]}
+    assert image["3"]["inputs"]["resize_type.scale"] == 4
+    assert output_node_id(video) == output_node_id(image) == "5"
+
+
+def test_rtx_backend_accepts_canvas_default_image_model(tmp_path) -> None:
+    from app.jobs import JobManager, JobRecord
+    from app.settings import Settings
+
+    config = Settings(fast_backend="rtx")
+    worker = JobManager(settings=config, client=ComfyClient("http://localhost:8188", 1), work_dir=tmp_path)
+    job = JobRecord(job_id="test", kind="image", scale=2, source_name="a.png", source=b"a", dtype="fp16", model="realesrgan")
+    assert worker._graph(job, "a.png")["3"]["class_type"] == "RTXVideoSuperResolution"
+    job.source_width, job.source_height = 752, 560
+    assert "9" not in worker._graph(job, "a.png")
+    job.source_width = 751
+    assert worker._graph(job, "a.png")["9"]["class_type"] == "ImageScale"
+    job.model = "realesrgan-anime"
+    assert worker._graph(job, "a.png")["3"]["class_type"] == "ImageUpscaleWithModel"
+
+
+def test_rtx_rejects_single_frame_exceeding_memory_budget(tmp_path) -> None:
+    from app.jobs import JobManager, JobRecord
+    from app.settings import Settings
+
+    worker = JobManager(
+        settings=Settings(fast_backend="rtx", cpu_budget_mb=100),
+        client=ComfyClient("http://localhost:8188", 1), work_dir=tmp_path,
+    )
+    job = JobRecord(job_id="test", kind="video", scale=4, source_name="a.mp4", source=b"a", dtype="fp16")
+    job.source_width, job.source_height = 1920, 1080
+    with pytest.raises(InvalidJobError, match="单帧超分所需内存超过预算"):
+        worker._chunk_frames(job, 1920, 1080, 12)
 
 
 def test_resolve_frame_model_prefers_native_two_x() -> None:

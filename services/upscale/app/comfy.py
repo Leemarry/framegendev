@@ -51,7 +51,7 @@ class ComfyClient:
             response = await client.post(
                 "/upload/image",
                 files={"image": (filename, content, content_type or "application/octet-stream")},
-                data={"overwrite": "true", "type": "input"},
+                data={"overwrite": "false", "type": "input"},
             )
             if response.status_code >= 300:
                 raise ComfyError(f"upload failed: {response.status_code} {response.text[:200]}")
@@ -92,7 +92,12 @@ class ComfyClient:
                 raise ComfyError(f"view failed: {response.status_code}")
             return response.content, response.headers.get("content-type", "application/octet-stream")
 
-    async def interrupt(self) -> None:
-        """中断当前正在执行的任务。"""
+    async def cancel_prompt(self, prompt_id: str) -> None:
+        """先移除指定排队任务，再仅中断指定的运行中任务。"""
         async with await self._client() as client:
-            await client.post("/interrupt")
+            response = await client.post("/queue", json={"delete": [prompt_id]})
+            if response.status_code >= 300:
+                raise ComfyError(f"queue deletion failed: {response.status_code}")
+            response = await client.post("/interrupt", json={"prompt_id": prompt_id})
+            if response.status_code >= 300:
+                raise ComfyError(f"targeted interrupt failed: {response.status_code}")

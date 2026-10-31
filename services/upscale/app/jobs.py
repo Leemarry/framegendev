@@ -19,9 +19,9 @@ from pathlib import Path
 from typing import Any
 
 from .comfy import ComfyClient, ComfyError
-from .pipelines import image_graph, output_node_id, video_frame_graph, video_graph
+from .pipelines import image_graph, output_node_id, rtx_graph, video_frame_graph, video_graph
 from .schemas import JobError, JobView
-from .segments import concat_videos, plan_chunk_frames, split_video, video_suffix
+from .segments import concat_videos, frame_bytes, plan_chunk_frames, restore_audio, split_video, video_suffix
 from .settings import Settings
 
 
@@ -45,6 +45,8 @@ class JobRecord:
     fps: float = 0.0
     frames: int = 0
     source_frames: int = 0
+    source_width: int = 0
+    source_height: int = 0
     cost_ms: int = 0
     peak_vram_mb: int = 0
     error: JobError | None = None
@@ -80,6 +82,10 @@ class JobNotFoundError(KeyError):
 
 class JobFinishedError(RuntimeError):
     """任务已结束，不能再取消。"""
+
+
+class JobCanceledError(RuntimeError):
+    """任务已按请求取消。"""
 
 
 @dataclass
@@ -161,7 +167,7 @@ class JobManager:
             job.status = "canceled"
             job.finished_at = time.time()
             return
-        await self.client.interrupt()
+        # 由 _wait 在取得 prompt_id 后执行定向取消；不能中断别人的 ComfyUI 任务。
 
     async def _consume(self) -> None:
         while True:
@@ -178,16 +184,24 @@ class JobManager:
         sampler = asyncio.create_task(self._sample_vram(job))
         try:
             chunk_frames = 0
-            if job.kind == "video":
+            if job.kind in {"video", "image"}:
                 width, height, _, frames = probe_media_bytes(job.source, job.source_name)
-                job.source_frames = frames
-                chunk_frames = self._chunk_frames(job, width, height, frames)
+                job.source_width, job.source_height = width, height
+                if job.kind == "video":
+                    if self._video_mode(job) == "fast" and self.settings.fast_backend == "rtx" and (
+                        width <= 0 or height <= 0 or frames <= 0
+                    ):
+                        raise InvalidJobError("无法读取视频尺寸或帧数，不能安全规划 RTX 超分分段")
+                    job.source_frames = frames
+                    chunk_frames = self._chunk_frames(job, width, height, frames)
             if chunk_frames:
                 await self._run_segmented(job, chunk_frames)
             else:
                 await self._run_single(job)
             job.status = "succeeded"
             job.progress = 1.0
+        except JobCanceledError:
+            job.status = "canceled"
         except ComfyError as error:
             job.status = "failed"
             job.error = JobError(code="comfy_error", message=str(error))
@@ -206,12 +220,20 @@ class JobManager:
         """超过 CPU 预算就返回每段帧数；质量档不切（每段要重付 6 分钟初始化）。"""
         if self._video_mode(job) != "fast":
             return 0
+        budget = self.settings.cpu_budget_bytes
+        if self.settings.fast_backend == "rtx" and self._rtx_needs_resize(job):
+            # Lanczos 缩放会同时持有输入与输出张量，并产生中间图像。
+            budget //= 3
+        if self.settings.fast_backend == "rtx" and width > 0 and height > 0 and (
+            budget <= 0 or frame_bytes(width, height, job.scale) > budget
+        ):
+            raise InvalidJobError("单帧超分所需内存超过预算，请降低倍数或输入分辨率")
         return plan_chunk_frames(
             frames=frames,
             width=width,
             height=height,
             factor=job.scale,
-            budget_bytes=self.settings.cpu_budget_bytes,
+            budget_bytes=budget,
         )
 
     async def _run_single(self, job: JobRecord) -> None:
@@ -258,6 +280,7 @@ class JobManager:
             await asyncio.to_thread(concat_videos, outputs, final)
             if job.source_frames > 0:
                 await asyncio.to_thread(align_video_frames, final, job.source_frames)
+            await asyncio.to_thread(restore_audio, final, source)
             job.result_path = final
             job.content_type = "video/mp4"
             job.width, job.height, job.fps, job.frames = probe_media(final)
@@ -270,6 +293,8 @@ class JobManager:
     def _graph(self, job: JobRecord, uploaded: str) -> dict[str, Any]:
         if job.kind == "video":
             if self._video_mode(job) == "fast":
+                if self.settings.fast_backend == "rtx":
+                    return rtx_graph(uploaded=uploaded, scale=job.scale, kind="video", normalize=self._rtx_needs_resize(job))
                 model_name, downscale = self.settings.resolve_frame_model(job.scale)
                 return video_frame_graph(
                     uploaded=uploaded,
@@ -285,6 +310,9 @@ class JobManager:
                 attention=self.settings.video_attention,
                 chunk_size=self.settings.video_chunk_size,
             )
+        # Go 后端为画布默认图片请求填入稳定 ID「realesrgan」。
+        if self.settings.fast_backend == "rtx" and job.model.strip().lower() in {"", "realesrgan"}:
+            return rtx_graph(uploaded=uploaded, scale=job.scale, kind="image", normalize=self._rtx_needs_resize(job))
         return image_graph(
             uploaded=uploaded,
             model_name=self.settings.resolve_image_model(job.model),
@@ -295,6 +323,13 @@ class JobManager:
         """视频档位：请求没指定就用服务端默认，非法值在 submit 里已被拒。"""
         return job.mode or self.settings.video_default_mode
 
+    @staticmethod
+    def _rtx_needs_resize(job: JobRecord) -> bool:
+        """未知尺寸或目标尺寸不是 8 的倍数时需要修正。"""
+        return not job.source_width or not job.source_height or any(
+            value * job.scale % 8 for value in (job.source_width, job.source_height)
+        )
+
     async def _wait(
         self, job: JobRecord, prompt_id: str, *, ceiling: float = 0.85
     ) -> dict[str, Any]:
@@ -302,9 +337,8 @@ class JobManager:
         deadline = time.time() + self.settings.job_timeout
         while time.time() < deadline:
             if job.cancel_requested:
-                job.status = "canceled"
-                job.finished_at = time.time()
-                raise ComfyError("job canceled")
+                await self.client.cancel_prompt(prompt_id)
+                raise JobCanceledError("job canceled")
             entry = await self.client.history(prompt_id)
             if entry is not None:
                 status = entry.get("status", {})
@@ -314,7 +348,7 @@ class JobManager:
             job.progress = min(ceiling, job.progress + 0.01)
             await asyncio.sleep(1)
         # 超时必须让 ComfyUI 停手，否则服务已经放弃、GPU 还在空烧几十分钟。
-        await self.client.interrupt()
+        await self.client.cancel_prompt(prompt_id)
         raise ComfyError(f"job timed out after {self.settings.job_timeout}s")
 
     async def _download(
@@ -333,8 +367,15 @@ class JobManager:
         suffix = Path(first["filename"]).suffix or (".mp4" if job.kind == "video" else ".png")
         target = self.work_dir / f"{job.job_id}{suffix}"
         job.content_type = await self._download(graph, entry, target)
-        if job.kind == "video" and job.source_frames > 0:
-            await asyncio.to_thread(align_video_frames, target, job.source_frames)
+        if job.kind == "video":
+            if job.source_frames > 0:
+                await asyncio.to_thread(align_video_frames, target, job.source_frames)
+            source = self.work_dir / f"{job.job_id}.audio-source{video_suffix(job.source_name)}"
+            try:
+                source.write_bytes(job.source)
+                await asyncio.to_thread(restore_audio, target, source)
+            finally:
+                source.unlink(missing_ok=True)
         job.result_path = target
         job.width, job.height, job.fps, job.frames = probe_media(target)
 
@@ -418,13 +459,15 @@ def align_video_frames(path: Path, target_frames: int) -> bool:
     少的复制末帧补齐，音轨原样 copy。
     """
     if target_frames <= 0:
+        raise ValueError("目标帧数必须大于零")
+    _, _, _, frames = probe_media(path)
+    if frames <= 0:
+        raise RuntimeError("无法读取超分视频的帧数，不能确认结果完整")
+    if frames == target_frames:
         return False
     binary = shutil.which("ffmpeg")
     if binary is None:
-        return False
-    _, _, _, frames = probe_media(path)
-    if frames == 0 or frames == target_frames:
-        return False
+        raise RuntimeError("ffmpeg not found in PATH; cannot align video frames")
     aligned = path.with_name(f"{path.stem}.aligned{path.suffix}")
     args = [binary, "-y", "-v", "error", "-i", str(path)]
     if frames < target_frames:
@@ -435,11 +478,18 @@ def align_video_frames(path: Path, target_frames: int) -> bool:
         "-c:a", "copy",
         str(aligned),
     ]
-    result = subprocess.run(args, capture_output=True, text=True, timeout=1800)
-    if result.returncode != 0 or not aligned.exists():
+    try:
+        result = subprocess.run(
+            args, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=1800
+        )
+        if result.returncode != 0 or not aligned.exists():
+            raise RuntimeError(f"视频帧数对齐失败: {result.stderr.strip()[:300]}")
+        _, _, _, aligned_frames = probe_media(aligned)
+        if aligned_frames != target_frames:
+            raise RuntimeError(f"视频帧数对齐后为 {aligned_frames}，预期 {target_frames}")
+        aligned.replace(path)
+    finally:
         aligned.unlink(missing_ok=True)
-        return False
-    aligned.replace(path)
     return True
 
 
