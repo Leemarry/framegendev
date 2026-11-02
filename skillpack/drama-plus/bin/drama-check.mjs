@@ -7,7 +7,7 @@
  *
  * 用法：
  *   node bin/drama-check.mjs storyboard <分镜.md>
- *   node bin/drama-check.mjs entities <角色.md> <场景.md> <道具.md> [--production --resources <索引.json>]
+ *   node bin/drama-check.mjs entities <角色.md> <场景.md> <道具.md> [--text | --production --resources <索引.json>]
  *   node bin/drama-check.mjs script <剧本.md>
  *   node bin/drama-check.mjs outline <分集总表.md>
  *   加 --json 输出机器可读结果
@@ -264,6 +264,28 @@ function checkEntities(paths, options = {}) {
     }
     return '';
   };
+  const textFields = {
+    character: [
+      ['身份', '角色身份'],
+      ['完整外观', '外观描述', '外观'],
+      ['身份锚点', '外形锚点'],
+      ['剧情功能', '功能'],
+    ],
+    scene: [
+      ['空间结构'],
+      ['固定陈设', '固定家具'],
+      ['光线', '主要光源'],
+      ['声音', '环境声'],
+      ['相邻关系', '连接关系'],
+    ],
+    prop: [
+      ['形制', '外观'],
+      ['材质', '材质与做工'],
+      ['识别锚点', '外形锚点'],
+      ['状态变化', '状态'],
+      ['剧情功能', '功能'],
+    ],
+  };
   const hasImagePrompt = body => {
     const heading = /^(?:#{3,6}\s+|\*\*)?出图提示词(?:\*\*)?\s*[：:]?\s*(.*)$/;
     for (let i = 0; i < body.length; i++) {
@@ -286,15 +308,25 @@ function checkEntities(paths, options = {}) {
     entries.forEach((entry) => {
       const where = `${path}#${entry.title}`;
       const anchorName = anchorNames[0];
-      if (!(options.production ? entityField(entry.body, ['功能', '剧情功能']) : field(entry.body, '功能'))) {
-        push(issues, options.production ? 'warning' : 'error', 'function', options.production ? '未找到「功能」字段，请核验剧情用途是否已用其他方式写明' : '缺「功能：」，说不出为什么必须有它', where);
+      if (!entityField(entry.body, ['功能', '剧情功能'])) {
+        push(issues, options.production ? 'warning' : 'error', 'function', options.production ? '未找到「功能」字段，请核验剧情用途是否已用其他方式写明' : '缺「功能：」或「剧情功能：」，说不出为什么必须有它', where);
       }
-      const anchor = options.production ? entityField(entry.body, anchorNames) : field(entry.body, anchorNames.at(-1));
+      const anchor = entityField(entry.body, anchorNames);
       if (!anchor) {
         push(issues, 'error', 'anchor', `缺「${anchorName}：」`, where);
       } else if (!options.production && anchor.split(/[、,，]/).filter(part => part.trim()).length < minAnchors) {
         const count = anchor.split(/[、,，]/).filter(part => part.trim()).length;
         push(issues, 'error', 'anchor-count', `${anchorName}只有 ${count} 条，至少 ${minAnchors} 条`, where);
+      }
+      if (options.text) {
+        for (const names of textFields[category] ?? []) {
+          if (!entityField(entry.body, names)) {
+            push(issues, 'error', 'text-field', `文本三册缺少「${names[0]}」正文，不能只交提取骨架`, where);
+          }
+        }
+        if (!hasImagePrompt(entry.body)) {
+          push(issues, 'error', 'image-prompt', '完整文本三册缺少非空的「出图提示词」小节', where);
+        }
       }
       if (!options.production) return;
       if (!hasImagePrompt(entry.body)) push(issues, 'error', 'image-prompt', '缺少非空的「出图提示词」小节', where);
@@ -333,9 +365,9 @@ function checkEntities(paths, options = {}) {
     return entries.length;
   };
 
-  const characters = inspect(characterPath, '角色', ['身份锚点', '外形锚点'], RULES.characters.minAnchors, 'character');
+  const characters = inspect(characterPath, '角色', ['身份锚点', '外形锚点', '外观锚点'], RULES.characters.minAnchors, 'character');
   const scenes = inspect(scenePath, '场景', ['空间锚点'], RULES.scene.minAnchors, 'scene');
-  const props = inspect(propPath, '道具', ['识别锚点', '外形锚点'], RULES.characters.minAnchors, 'prop');
+  const props = inspect(propPath, '道具', ['识别锚点', '外形锚点', '外观锚点'], RULES.characters.minAnchors, 'prop');
 
   if (!characters || !scenes || !props) {
     push(issues, 'error', 'category-count', `三类必须有产出：角色 ${characters} / 场景 ${scenes} / 道具 ${props}`, '三册');
@@ -365,7 +397,7 @@ function checkScript(path) {
     for (const raw of scene.body) {
       let text = raw.trim();
       if (text.startsWith('台词：')) { dialogue = true; text = text.slice(3).trim(); }
-      else if (/^(动作|场景|出场|道具|静场|时长)[：:]/.test(text)) dialogue = false;
+      else if (/^(动作|场景|出场|道具|静场|时长|音乐)[：:]/.test(text)) dialogue = false;
       if (!dialogue || !text || text === '无台词') continue;
       for (const piece of text.split('｜')) {
         const match = /^[^：:]+[：:](.+)$/.exec(piece);
@@ -429,7 +461,7 @@ function checkOutline(path) {
 /* ---------------------------------- main --------------------------------- */
 
 const args = process.argv.slice(2);
-const options = { production: false };
+const options = { production: false, text: false };
 const files = [];
 let json = false;
 const target = args.shift();
@@ -437,6 +469,7 @@ for (let i=0; i<args.length; i++) {
   const arg=args[i];
   if (arg==='--json') json=true;
   else if (arg==='--production') options.production=true;
+  else if (arg==='--text') options.text=true;
   else if (arg==='--resources' || arg==='--request') {
     const file=args[++i];
     if (!file || file.startsWith('--')) fail(arg+' 缺少 JSON 文件');

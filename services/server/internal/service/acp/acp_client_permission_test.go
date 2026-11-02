@@ -2,11 +2,34 @@ package acp
 
 import (
 	"context"
+	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
 	acp "github.com/coder/acp-go-sdk"
 )
+
+func TestACPEmptyRefusalIsNotReportedAsSuccess(t *testing.T) {
+	response := acp.PromptResponse{StopReason: acp.StopReasonRefusal, Meta: map[string]any{"codebuddy.ai/errorMessage": `{"message":"Authentication required"}`}}
+	if err := acpEmptyRefusalError(response, ""); err == nil || !strings.Contains(err.Error(), "未登录") {
+		t.Fatalf("authentication refusal = %v", err)
+	}
+	if err := acpEmptyRefusalError(response, "拒绝说明"); err != nil {
+		t.Fatalf("visible refusal should be preserved: %v", err)
+	}
+	response.Meta = nil
+	if err := acpEmptyRefusalError(response, ""); err == nil {
+		t.Fatal("empty refusal must be reported")
+	}
+}
+
+func TestACPSelectedPermissionWireFormat(t *testing.T) {
+	selected, err := json.Marshal(acp.RequestPermissionResponse{Outcome: acp.RequestPermissionOutcome{Selected: &acp.RequestPermissionOutcomeSelected{OptionId: "allow"}}})
+	if err != nil || string(selected) != `{"outcome":{"optionId":"allow","outcome":"selected"}}` {
+		t.Fatalf("permission response = %s, %v", selected, err)
+	}
+}
 
 func TestACPClientRequestPermissionTimeoutPublishesResolution(t *testing.T) {
 	events := make(chan agentEvent, 8)

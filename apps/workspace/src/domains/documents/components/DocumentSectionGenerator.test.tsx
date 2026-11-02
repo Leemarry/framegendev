@@ -1,4 +1,5 @@
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import { SWRConfig } from "swr";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MediaGenerationWorkspaceProps } from "@/domains/generation/components/MediaGenerationWorkspace";
 import { DocumentSectionGenerator } from "@/domains/documents/components/DocumentSectionGenerator";
@@ -6,6 +7,8 @@ import type { MarkdownSectionContext } from "@/domains/documents/components/Mark
 import { useDocumentsStore } from "@/domains/documents/stores";
 import type { MarkdownDocument } from "@/domains/documents/stores";
 import type { SelectedGenerationAsset } from "@/domains/generation/api/generation";
+import { useMediaGenerationStore } from "@/domains/generation/stores/media-generation";
+import * as workspaceApi from "@/domains/workspace/api/workspace";
 
 let capturedWorkspaceProps: MediaGenerationWorkspaceProps | null = null;
 
@@ -90,6 +93,73 @@ describe("DocumentSectionGenerator", () => {
 	afterEach(() => {
 		cleanup();
 		useDocumentsStore.getState().prepareWorkspaceLoad("reset");
+		useMediaGenerationStore.setState({ optimisticStatuses: {} });
+		vi.restoreAllMocks();
+	});
+
+	it("keeps the current main image and reference inputs synchronized while retaining referenced character images", () => {
+		const childSection: MarkdownSectionContext = {
+			...section,
+			documentId: "characters",
+			blockId: "section_child",
+			headingText: "童年",
+			markdown:
+				"## 童年\n\n同一人 @[成年](mention://characters/section_adult?kind=section&category=character)",
+		};
+		useDocumentsStore.getState().hydrateWorkspaceDocuments({
+			workspaceDir: "/workspace/project-a",
+			projectId: "project-a",
+			documents: [
+				baseDocument({
+					id: "characters",
+					category: "character",
+					content: `<!-- section-id: section_adult -->\n## 成年\n\n成年描述\n\n<!-- section-id: section_child -->\n${childSection.markdown}`,
+				}),
+			],
+		});
+		const adult = selectedGenerationAsset({
+			id: "adult-selected",
+			mediaAssetId: "adult-image",
+			resourceId: "section_adult",
+			resourceType: "character",
+			sourceDocumentId: "characters",
+			url: "/api/v1/media-assets/adult-image/content",
+		});
+		const child = selectedGenerationAsset({
+			id: "child-selected",
+			mediaAssetId: "child-image",
+			resourceId: "section_child",
+			resourceType: "character",
+			sourceDocumentId: "characters",
+			url: "/api/v1/media-assets/child-image/content",
+		});
+		const props = {
+			kind: "image" as const,
+			resolveLatestSection: false,
+			section: childSection,
+			onGenerationComplete: vi.fn(),
+			onGenerationError: vi.fn(),
+			onGenerationStart: vi.fn(),
+		};
+		const view = render(
+			<DocumentSectionGenerator {...props} selectedGenerationAssets={[adult, child]} />,
+		);
+		expect(resolveReferenceAssetIds(capturedWorkspaceProps)).toEqual([
+			"child-image",
+			"adult-image",
+		]);
+		view.rerender(<DocumentSectionGenerator {...props} selectedGenerationAssets={[adult]} />);
+		expect(resolveReferenceAssetIds(capturedWorkspaceProps)).toEqual(["adult-image"]);
+		expect(
+			resolveReferencePreviewAssets(capturedWorkspaceProps).map((asset) => asset.id),
+		).not.toContain("child-image");
+		view.rerender(
+			<DocumentSectionGenerator {...props} selectedGenerationAssets={[adult, child]} />,
+		);
+		expect(resolveReferenceAssetIds(capturedWorkspaceProps)).toEqual([
+			"child-image",
+			"adult-image",
+		]);
 	});
 
 	it("sends mention references while sending document context as the request source", () => {
@@ -757,6 +827,52 @@ describe("DocumentSectionGenerator", () => {
 		expect(resolveReferencePreviewAssets(capturedWorkspaceProps)).toEqual([]);
 		expect(resolveReferenceAssetIds(capturedWorkspaceProps)).toEqual([]);
 		expect(resolveReferenceBindings(capturedWorkspaceProps)).toEqual([]);
+	});
+
+	it("hands the workspace the section's outside generation so the dialog can say 生成中", async () => {
+		vi.spyOn(workspaceApi, "getWorkspaceDocumentResources").mockResolvedValue({
+			resources: [
+				{
+					id: "res-character",
+					blockId: "section_character",
+					sectionId: "section_character",
+					documentId: "character-doc",
+					title: "沈阔（普通状态）",
+					markdown: "## 沈阔（普通状态）",
+					headingLevel: 2,
+					headingOccurrence: 1,
+				},
+			],
+		} as Awaited<ReturnType<typeof workspaceApi.getWorkspaceDocumentResources>>);
+		// 批量在外面跑：任务还没落库，只有资源栏的乐观占位。
+		useMediaGenerationStore.getState().markGenerating("res-character", {
+			message: "正在优化提示词",
+			taskId: "batch:batch-1:item-1",
+		});
+
+		render(
+			<SWRConfig value={{ provider: () => new Map() }}>
+				<DocumentSectionGenerator
+					kind="image"
+					projectId="project-a"
+					resolveLatestSection={false}
+					section={{
+						...section,
+						blockId: "section_character",
+						documentId: "character-doc",
+						headingText: "沈阔（普通状态）",
+					}}
+					onGenerationComplete={vi.fn()}
+					onGenerationError={vi.fn()}
+					onGenerationStart={vi.fn()}
+				/>
+			</SWRConfig>,
+		);
+
+		await waitFor(() => {
+			expect(capturedWorkspaceProps?.sectionGenerationActivity?.kind).toBe("pending");
+		});
+		expect(capturedWorkspaceProps?.sectionGenerationActivity?.message).toBe("正在优化提示词");
 	});
 });
 

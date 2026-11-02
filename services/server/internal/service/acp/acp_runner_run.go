@@ -2,6 +2,7 @@ package acp
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -19,7 +20,10 @@ func (runner *acpAgentRunner) Run(ctx context.Context, request agentRunRequest, 
 func (runner *acpAgentRunner) runOnce(ctx context.Context, request agentRunRequest, publish func(agentEvent)) (agentRunResult, error) {
 	publish = scopedACPEventPublisher(request.RunID, publish)
 	runStartedAt := time.Now()
-	command, args := runner.activeCommandArgv()
+	command, args, agentID, err := runner.activeCommandArgv()
+	if err != nil {
+		return agentRunResult{}, err
+	}
 	workspaceDir := runner.absoluteWorkspaceDir()
 	runDir := runner.absoluteRunDir(request)
 	if runDir != "." {
@@ -59,7 +63,7 @@ func (runner *acpAgentRunner) runOnce(ctx context.Context, request agentRunReque
 	}
 
 	fixedInstructions := runner.fixedInstructions(request)
-	processConfig, err := runner.prepareProcessConfig(ctx, command, args, request, fixedInstructions)
+	processConfig, err := runner.prepareProcessConfig(ctx, agentID, request, fixedInstructions)
 	if err != nil {
 		return agentRunResult{}, err
 	}
@@ -68,7 +72,7 @@ func (runner *acpAgentRunner) runOnce(ctx context.Context, request agentRunReque
 		instructionDelivery = "native"
 	}
 	currentInstructionHash := instructionFingerprint(
-		acpBackendIdentity(command, args),
+		acpSelectedBackendIdentity(agentID, command, args),
 		instructionDelivery,
 		fixedInstructions,
 	)
@@ -390,6 +394,9 @@ func (runner *acpAgentRunner) runOnce(ctx context.Context, request agentRunReque
 		}
 		return agentRunResult{}, friendlyACPError("running ACP prompt", err)
 	}
+	if err := acpEmptyRefusalError(promptResponse, client.messageText()); err != nil {
+		return agentRunResult{}, err
+	}
 	acpLog().Info(
 		"acp prompt completed",
 		append(append(logArgs,
@@ -440,6 +447,9 @@ func (runner *acpAgentRunner) runOnce(ctx context.Context, request agentRunReque
 			return agentRunResult{}, friendlyACPError("running ACP final-message prompt", finalPromptErr)
 		}
 		promptResponse = finalPromptResponse
+		if err := acpEmptyRefusalError(promptResponse, client.messageText()); err != nil {
+			return agentRunResult{}, err
+		}
 		acpLog().Info(
 			"acp final-message prompt completed",
 			append(append(logArgs,
@@ -499,6 +509,16 @@ func (runner *acpAgentRunner) runOnce(ctx context.Context, request agentRunReque
 		DocumentProposal:   final.ProposedDocument,
 		A2UI:               final.A2UI,
 	}, nil
+}
+
+func acpEmptyRefusalError(response acp.PromptResponse, message string) error {
+	if response.StopReason != acp.StopReasonRefusal || strings.TrimSpace(message) != "" {
+		return nil
+	}
+	if detail, ok := response.Meta["codebuddy.ai/errorMessage"].(string); ok && strings.Contains(strings.ToLower(detail), "authentication required") {
+		return errors.New("CodeBuddy CLI 未登录或登录已失效，请在终端登录后重试")
+	}
+	return errors.New("ACP Agent 拒绝了请求，未返回回复")
 }
 
 func promptACPSession(

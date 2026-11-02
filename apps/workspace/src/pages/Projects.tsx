@@ -124,6 +124,11 @@ export const Projects: React.FC = () => {
 	const [isCreating, setIsCreating] = useState(false);
 	const [isOpeningDirectory, setIsOpeningDirectory] = useState(false);
 	const [isExporting, setIsExporting] = useState<string | null>(null);
+	// 一键清空垃圾箱的进度；null 表示空闲。
+	const [emptyTrashProgress, setEmptyTrashProgress] = useState<{
+		done: number;
+		total: number;
+	} | null>(null);
 	// 正在为哪个项目选封面；null 表示关闭。项目对象一并留存，弹窗才知道 projectId。
 	const [coverTarget, setCoverTarget] = useState<WorkspaceProject | null>(null);
 	const [isSavingCover, setIsSavingCover] = useState(false);
@@ -292,7 +297,7 @@ export const Projects: React.FC = () => {
 	};
 
 	const restoreCurrentProject = async (project: WorkspaceProject) => {
-		if (action) return;
+		if (action || emptyTrashProgress) return;
 
 		setAction({ kind: "restore", projectId: project.id });
 		try {
@@ -413,7 +418,7 @@ export const Projects: React.FC = () => {
 	};
 
 	const permanentlyDeleteCurrentProject = async (project: WorkspaceProject) => {
-		if (action) return false;
+		if (action || emptyTrashProgress) return false;
 
 		setAction({ kind: "permanent", projectId: project.id });
 		try {
@@ -441,6 +446,129 @@ export const Projects: React.FC = () => {
 			onConfirm: () => permanentlyDeleteCurrentProject(project),
 		});
 	};
+
+	/**
+	 * 清空垃圾箱：对当前列表里的项目逐个永久删除。
+	 * 限并发（最多 4 个），单个项目失败不阻断其余项目，最后统一汇报结果。
+	 */
+	const emptyTrash = async () => {
+		if (emptyTrashProgress || action) return;
+		const targets = [...projects];
+		if (targets.length === 0) return;
+
+		setEmptyTrashProgress({ done: 0, total: targets.length });
+		const failed: string[] = [];
+		let cursor = 0;
+		let done = 0;
+		const worker = async () => {
+			while (cursor < targets.length) {
+				const project = targets[cursor];
+				cursor += 1;
+				try {
+					await permanentlyDeleteProject(project.id);
+				} catch {
+					failed.push(project.name);
+				} finally {
+					done += 1;
+					setEmptyTrashProgress({ done, total: targets.length });
+				}
+			}
+		};
+
+		try {
+			const workers = Math.min(4, targets.length);
+			await Promise.all(Array.from({ length: workers }, () => worker()));
+			await refreshProjectLists();
+		} finally {
+			setEmptyTrashProgress(null);
+		}
+
+		const deleted = targets.length - failed.length;
+		if (failed.length === 0) {
+			toast.success("垃圾箱已清空", { description: `已永久删除 ${deleted} 个项目` });
+			return;
+		}
+		const names = failed.slice(0, 3).join("、");
+		if (deleted === 0) {
+			toast.error("清空垃圾箱失败", {
+				description: `${failed.length} 个项目未能删除：${names}`,
+			});
+			return;
+		}
+		toast.error("部分项目未清理", {
+			description: `已删除 ${deleted} 个，失败 ${failed.length} 个：${names}`,
+		});
+	};
+
+	const confirmEmptyTrash = () => {
+		if (emptyTrashProgress || action) return;
+		const count = projects.length;
+		void confirmDialog({
+			title: "清空垃圾箱？",
+			description: (
+				<>
+					将永久删除垃圾箱中的 {count} 个项目，项目文件夹会从磁盘移除，无法恢复。
+					如果还想保留其中某个项目，请先单独「恢复」。
+				</>
+			),
+			confirmLabel: `永久删除 ${count} 个项目`,
+			confirmIcon: <Trash2 />,
+			onConfirm: () => {
+				void emptyTrash();
+				return true;
+			},
+		});
+	};
+
+	const pageActions =
+		activeTab === "active" ? (
+			<>
+				<Button
+					type="button"
+					variant="secondary"
+					size="sm"
+					disabled={isOpeningDirectory}
+					onClick={() => void importProject()}
+					aria-label="导入项目"
+					title="导入 .mediago-project 项目包"
+				>
+					<Upload className="size-4" />
+					<span>导入项目</span>
+				</Button>
+				<Button
+					type="button"
+					variant="ghost"
+					size="sm"
+					disabled={isOpeningDirectory}
+					onClick={() => void openExistingDirectory()}
+					aria-label="打开已有项目目录"
+				>
+					<FolderOpen className="size-4" />
+					<span>打开已有项目目录</span>
+				</Button>
+			</>
+		) : activeTab === "trashed" && projectCount > 0 ? (
+			<Button
+				type="button"
+				variant="destructive"
+				size="sm"
+				disabled={Boolean(emptyTrashProgress)}
+				onClick={confirmEmptyTrash}
+				aria-label={`清空垃圾箱，永久删除全部 ${projectCount} 个项目`}
+				title="永久删除垃圾箱中的全部项目"
+			>
+				{emptyTrashProgress ? (
+					<Loader2 className="size-4 animate-spin" />
+				) : (
+					<Trash2 className="size-4" />
+				)}
+				<span>
+					{emptyTrashProgress
+						? `清理中 ${emptyTrashProgress.done}/${emptyTrashProgress.total}`
+						: "清空垃圾箱"}
+				</span>
+			</Button>
+		) : undefined;
 
 	return (
 		<div className="flex h-full min-h-0 flex-col overflow-hidden bg-ide-editor text-ide-editor-foreground">
@@ -478,35 +606,7 @@ export const Projects: React.FC = () => {
 			<div className="min-h-0 flex-1 overflow-auto bg-background">
 				<div className="mx-auto flex w-full max-w-[1600px] flex-col gap-6 px-6 py-6">
 					<PageIntro
-						actions={
-							activeTab === "active" ? (
-								<>
-									<Button
-										type="button"
-										variant="secondary"
-										size="sm"
-										disabled={isOpeningDirectory}
-										onClick={() => void importProject()}
-										aria-label="导入项目"
-										title="导入 .mediago-project 项目包"
-									>
-										<Upload className="size-4" />
-										<span>导入项目</span>
-									</Button>
-									<Button
-										type="button"
-										variant="ghost"
-										size="sm"
-										disabled={isOpeningDirectory}
-										onClick={() => void openExistingDirectory()}
-										aria-label="打开已有项目目录"
-									>
-										<FolderOpen className="size-4" />
-										<span>打开已有项目目录</span>
-									</Button>
-								</>
-							) : undefined
-						}
+						actions={pageActions}
 						description={projectSummary}
 						eyebrow={meta.description}
 						title={activeTab === "active" ? "全部项目" : meta.description}

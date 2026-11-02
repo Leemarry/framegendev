@@ -1008,6 +1008,10 @@ func (workflow *GenerationService) submitPendingGeneration(
 	projectID string,
 	conversationID string,
 ) {
+	// 提交阶段也要可取消：上游受理慢的时候，用户点取消应当立刻停手。
+	ctx, releaseRun := workflow.beginGenerationTaskRun(ctx, task.ID)
+	defer releaseRun()
+
 	submittingTask := task
 	submittingTask.Status = "submitting"
 	submittingTask.Message = "视频生成任务正在提交到模型服务，完成提交后会自动检查状态。"
@@ -1034,6 +1038,11 @@ func (workflow *GenerationService) submitPendingGeneration(
 		generationProviderLogContext{Action: action, TaskID: task.ID},
 	)
 	if err != nil {
+		// 用户取消会直接掐断上游请求，这里的 err 是 context.Canceled 而不是真失败。
+		// 状态已经由取消接口写成 canceled，不要再落一条 failed 把界面拉回去。
+		if generationRunCanceled(ctx) {
+			return
+		}
 		messageResponse := FailedGenerationResponse(task.ID, err)
 		failedTask := GenerationTaskWithMessage(submittingTask, messageResponse)
 		failedExisted, saveErr := workflow.generationTasks.UpsertExisting(failedTask)
@@ -1085,6 +1094,10 @@ func (workflow *GenerationService) completeSubmittedGeneration(
 	projectID string,
 	conversationID string,
 ) {
+	// 生成阶段可取消：这是用户最常遇到「卡住」的那一步（同步出图、生视频）。
+	ctx, releaseRun := workflow.beginGenerationTaskRun(ctx, task.ID)
+	defer releaseRun()
+
 	runningTask := task
 	runningTask.Status = "running"
 	runningTask.Message = "生成请求正在服务器上运行，可以安全刷新页面。"
@@ -1112,6 +1125,11 @@ func (workflow *GenerationService) completeSubmittedGeneration(
 		generationProviderLogContext{Action: action, TaskID: task.ID},
 	)
 	if err != nil {
+		// 用户取消后上游返回的是 context.Canceled；状态已由取消接口落成
+		// canceled，保留已有进度素材即可，不要再写 failed。
+		if generationRunCanceled(ctx) {
+			return
+		}
 		messageResponse := FailedGenerationResponse(task.ID, err)
 		failedTask := GenerationTaskWithMessage(runningTask, messageResponse)
 		failedTask = workflow.taskWithCurrentProgressAssets(task.ID, failedTask)

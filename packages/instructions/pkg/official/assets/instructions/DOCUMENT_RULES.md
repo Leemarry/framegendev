@@ -9,6 +9,12 @@ injectable: true
 
 # 核心文档规则
 
+## 查找已有文档
+
+需要检查项目资料时，列出当前文档根目录中的 Markdown 文件。空目录是正常结果，不要将其报告为命令失败或推断为读取错误。
+Windows PowerShell 使用 `Get-ChildItem -LiteralPath . -Filter '*.md' -File -Recurse -ErrorAction Stop | Select-Object -ExpandProperty FullName`；其他系统使用 `find . -type f -name '*.md' -print`。文件系统读取错误应明确报告，不得当作空目录。
+不要单独搜索 `AGENTS.md` 来检查项目资料；已有的运行时指引已提供操作规则。
+
 ## 文档类型
 
 新建业务文档时，必须在 Markdown 顶部写 YAML frontmatter，并保证 `category` 与内容类型一致：

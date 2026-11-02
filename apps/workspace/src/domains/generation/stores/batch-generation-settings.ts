@@ -15,7 +15,12 @@ export interface BatchGenerationStoredSettings {
 	promptOptimizeItemId?: string;
 	promptOptimizeInstructions?: string;
 	promptOptimizeRouteId?: string;
+	promptOptimizeDirect?: boolean;
+	promptOptimizeInlineName?: string;
+	promptOptimizeInlinePrompt?: string;
 	promptSupplementItemIds?: string[];
+	promptSupplementInlineItems?: { referenceName: string; referencePrompt: string }[];
+	promptSupplementText?: string;
 	routeId?: string;
 	usePromptOptimization?: boolean;
 	usePromptSupplement?: boolean;
@@ -196,7 +201,16 @@ export function normalizeBatchGenerationStoredSettings(
 		promptOptimizeItemId: stringValue(value.promptOptimizeItemId),
 		promptOptimizeInstructions: stringValue(value.promptOptimizeInstructions),
 		promptOptimizeRouteId: stringValue(value.promptOptimizeRouteId),
+		promptOptimizeDirect:
+			typeof value.promptOptimizeDirect === "boolean" ? value.promptOptimizeDirect : undefined,
+		promptOptimizeInlineName: stringValue(value.promptOptimizeInlineName),
+		promptOptimizeInlinePrompt: stringValue(value.promptOptimizeInlinePrompt),
 		promptSupplementItemIds: promptSupplementItemIdsValue(value),
+		promptSupplementInlineItems: promptSupplementInlineItemsValue(
+			value.promptSupplementInlineItems,
+		),
+		promptSupplementText:
+			typeof value.promptSupplementText === "string" ? value.promptSupplementText : undefined,
 		routeId: stringValue(value.routeId),
 		usePromptOptimization:
 			typeof value.usePromptOptimization === "boolean" ? value.usePromptOptimization : undefined,
@@ -206,9 +220,8 @@ export function normalizeBatchGenerationStoredSettings(
 	});
 }
 
-// Keep the persisted preference intentionally smaller than a generation request.
-// In particular, references and prompt snapshots are request-scoped and must never
-// be restored into a later generation by localStorage.
+// Media references remain request-scoped; explicitly selected library text is a
+// saved preference because it has no stable prompt-pack id to restore.
 export const batchGenerationStoredSettingsForPersistence = (
 	settings: BatchGenerationStoredSettings,
 ): BatchGenerationStoredSettings => normalizeBatchGenerationStoredSettings(settings) ?? {};
@@ -232,7 +245,16 @@ function compactBatchGenerationStoredSettings(
 	if (promptOptimizeItemId) next.promptOptimizeItemId = promptOptimizeItemId;
 	if (promptOptimizeInstructions) next.promptOptimizeInstructions = promptOptimizeInstructions;
 	if (promptOptimizeRouteId) next.promptOptimizeRouteId = promptOptimizeRouteId;
+	if (typeof settings.promptOptimizeDirect === "boolean")
+		next.promptOptimizeDirect = settings.promptOptimizeDirect;
+	if (settings.promptOptimizeInlineName)
+		next.promptOptimizeInlineName = settings.promptOptimizeInlineName;
+	if (settings.promptOptimizeInlinePrompt)
+		next.promptOptimizeInlinePrompt = settings.promptOptimizeInlinePrompt;
 	if (promptSupplementItemIds) next.promptSupplementItemIds = promptSupplementItemIds;
+	const inlineItems = promptSupplementInlineItemsValue(settings.promptSupplementInlineItems);
+	if (inlineItems) next.promptSupplementInlineItems = inlineItems;
+	if (settings.promptSupplementText) next.promptSupplementText = settings.promptSupplementText;
 	if (routeId) next.routeId = routeId;
 	if (typeof settings.usePromptOptimization === "boolean") {
 		next.usePromptOptimization = settings.usePromptOptimization;
@@ -265,4 +287,15 @@ function promptSupplementItemIdsValue(value: Record<string, unknown>): string[] 
 		),
 	];
 	return ids.length > 0 ? ids : undefined;
+}
+
+function promptSupplementInlineItemsValue(value: unknown) {
+	if (!Array.isArray(value)) return undefined;
+	const items = value.flatMap((item) => {
+		if (!isRecord(item)) return [];
+		const referencePrompt = stringValue(item.referencePrompt);
+		if (!referencePrompt) return [];
+		return [{ referenceName: stringValue(item.referenceName) || "提示词库", referencePrompt }];
+	});
+	return items.length ? items : undefined;
 }

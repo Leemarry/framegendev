@@ -3053,3 +3053,13 @@ func slicesContainsTaskID(tasks []GenerationTaskRecord, id string) bool {
 	}
 	return false
 }
+
+func TestPromptOptimizationUsesSelectedLocalAgent(t *testing.T) {
+	request := &GenerationPromptOptimizationRequest{RouteID: "local-agent/codebuddy/model-from-cli", ReferencePrompt: "style"}
+	if err := ValidateGenerationPromptOptimizationRequest(request); err != nil {
+		t.Fatal(err)
+	}
+	if request.Executor != "codebuddy" || request.RouteID != "" || request.Model != "model-from-cli" {
+		t.Fatalf("selection = %#v", request)
+	}
+}

@@ -30,9 +30,12 @@ import {
 import {
 	MediaGenerationWorkspace,
 	type MediaGenerationWorkspaceViewMode,
+	type PromptOptimizeDelegate,
 } from "@/domains/generation/components/MediaGenerationWorkspace";
 import { selectedGenerationAssetKeysForSection } from "@/domains/generation/lib/selected-asset-keys";
 import { useSectionReferenceImages } from "@/domains/generation/hooks/useSectionReferenceImages";
+import { useSectionGenerationActivity } from "@/domains/generation/hooks/useSectionGenerationActivity";
+import { sectionGenerationActivityOf } from "@/domains/generation/lib/section-generation-activity";
 import { PromptEditor, type PromptEditorProps } from "@/domains/generation/components/PromptEditor";
 import { parseMentionsFromMarkdown } from "@/domains/documents/lib/mention-resolver";
 import { useDocumentSectionGenerationContext } from "@/domains/documents/components/useDocumentSectionGenerationContext";
@@ -49,6 +52,9 @@ export interface DocumentSectionGeneratorProps {
 	promptDraft?: string;
 	onPromptDraftChange?: (prompt: string) => void;
 	resolveLatestSection?: boolean;
+	/** 优化交给弹窗层执行，切角色不中断。 */
+	promptOptimizeDelegate?: PromptOptimizeDelegate;
+	promptOptimizeTargetKey?: string;
 	onGenerationComplete: (
 		pendingId: string,
 		assets: GenerationAsset[],
@@ -89,6 +95,8 @@ export const DocumentSectionGenerator: React.FC<DocumentSectionGeneratorProps> =
 	projectId,
 	promptDraft,
 	onPromptDraftChange,
+	promptOptimizeDelegate,
+	promptOptimizeTargetKey,
 	resolveLatestSection = true,
 	section,
 	selectedAssetKeys,
@@ -162,6 +170,16 @@ export const DocumentSectionGenerator: React.FC<DocumentSectionGeneratorProps> =
 	);
 	const { assetsBySection: sectionReferenceImagesBySection, replaceSectionReferences } =
 		useSectionReferenceImages(normalizedProjectId, activeSection.documentId);
+	// 生成活动（含外面发起的批量）按 section 查：弹窗里看到「生成中」，和资源栏是同一件事。
+	const sectionActivity = useSectionGenerationActivity({
+		kind: generationKind,
+		projectId: normalizedProjectId,
+	});
+	const activeSectionGenerationActivity = sectionGenerationActivityOf(
+		sectionActivity,
+		activeSection.documentId,
+		activeSection.blockId,
+	);
 	const projectReferences = useSectionReferenceImages(normalizedProjectId);
 	const activeSectionReferenceImages = useMemo(
 		() => sectionReferenceImagesBySection.get(activeSection.blockId) ?? [],
@@ -303,6 +321,8 @@ export const DocumentSectionGenerator: React.FC<DocumentSectionGeneratorProps> =
 				/>
 			) : null}
 			<MediaGenerationWorkspace
+				promptOptimizeDelegate={promptOptimizeDelegate}
+				promptOptimizeTargetKey={promptOptimizeTargetKey}
 				validatePrompt={validateSectionGeneration}
 				kind={generationKind}
 				defaultHistorySourceLabel={
@@ -316,6 +336,7 @@ export const DocumentSectionGenerator: React.FC<DocumentSectionGeneratorProps> =
 				documentContext={documentContext}
 				historyScopeId={historyScopeId}
 				sectionId={sectionId}
+				sectionGenerationActivity={activeSectionGenerationActivity}
 				taskType={taskType}
 				initialPrompt={activeSection.prompt}
 				promptDraft={promptDraft}

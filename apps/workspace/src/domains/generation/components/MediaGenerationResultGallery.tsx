@@ -17,6 +17,9 @@ import {
 } from "@/domains/generation/hooks/useGenerationWorkspace.helpers";
 import { Button } from "@/shared/components/ui/button";
 import { cn } from "@/shared/lib/utils";
+import { GenerationCancelTaskButton } from "@/domains/generation/components/GenerationCancelTaskButton";
+import type { ResourceGenerationStatus } from "@/domains/generation/lib/resource-generation-status";
+import { taskIdFromGenerationEntryId } from "@/domains/generation/hooks/generationWorkspaceState";
 import { generatedAssetSaveKey } from "@/domains/generation/components/generatedResultActions";
 
 export const GenerationResultGallery: React.FC<{
@@ -26,6 +29,8 @@ export const GenerationResultGallery: React.FC<{
 	onSaveAsset?: (entry: GenerationEntry, asset: GenerationAsset) => void;
 	onToggleAsset?: (asset: GenerationAsset, selected: boolean) => void;
 	onUseAssetAsReference?: (asset: GenerationAsset) => void;
+	/** 生成中但还没有结果条目（排队/优化/提交中，或外面刚发起的批量）。 */
+	pendingActivity?: ResourceGenerationStatus;
 	savedAssetKeys?: string[];
 	selectedAssetKeys: string[];
 	savingAssetKeys?: string[];
@@ -36,6 +41,7 @@ export const GenerationResultGallery: React.FC<{
 	onSaveAsset,
 	onToggleAsset,
 	onUseAssetAsReference,
+	pendingActivity,
 	savedAssetKeys = [],
 	selectedAssetKeys,
 	savingAssetKeys = [],
@@ -61,6 +67,25 @@ export const GenerationResultGallery: React.FC<{
 	);
 
 	if (entries.length === 0) {
+		if (pendingActivity) {
+			return (
+				<div
+					role="status"
+					className="flex h-full min-h-0 w-full flex-col items-center justify-center gap-2 px-4 text-center"
+				>
+					<Loader2 className="size-5 animate-spin text-primary" />
+					<span className="text-xs font-semibold text-info-foreground">
+						{pendingActivity.label}
+					</span>
+					{pendingActivity.message ? (
+						<span className="max-w-64 text-2xs leading-4 text-muted-foreground">
+							{pendingActivity.message}
+						</span>
+					) : null}
+					<GenerationCancelTaskButton size="sm" taskId={pendingActivity.taskId} />
+				</div>
+			);
+		}
 		return (
 			<div className="flex h-full min-h-0 w-full items-center justify-center px-4 text-center text-xs text-muted-foreground">
 				{emptyText}
@@ -125,7 +150,7 @@ const GenerationResultEntry: React.FC<{
 	if (generatedAssets.length === 0) {
 		return (
 			<article className="flex h-full min-w-0 items-center justify-center">
-				<div className="flex h-full items-center justify-center px-3 text-center text-xs text-muted-foreground">
+				<div className="flex h-full flex-col items-center justify-center gap-2 px-3 text-center text-xs text-muted-foreground">
 					{loading ? (
 						<span className="flex items-center gap-2">
 							<Loader2 className="size-4 animate-spin" />
@@ -138,6 +163,9 @@ const GenerationResultEntry: React.FC<{
 					) : (
 						"暂无视频"
 					)}
+					{loading ? (
+						<GenerationCancelTaskButton size="xs" taskId={taskIdFromGenerationEntryId(entry.id)} />
+					) : null}
 				</div>
 			</article>
 		);
@@ -201,6 +229,12 @@ const GenerationResultEntry: React.FC<{
 					/>
 				);
 			})}
+			{loading ? (
+				<div className="flex shrink-0 flex-col items-center gap-2 text-xs text-muted-foreground">
+					<Loader2 className="size-4 animate-spin" />
+					<GenerationCancelTaskButton size="xs" taskId={taskIdFromGenerationEntryId(entry.id)} />
+				</div>
+			) : null}
 		</>
 	);
 };

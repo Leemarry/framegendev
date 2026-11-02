@@ -60,7 +60,9 @@ const emptyStageCounts = (): SectionAutomationStageCounts => ({
 export const sectionAutomationStageFromTask = (task?: GenerationTask): SectionAutomationStage => {
 	if (!task) return "not_started";
 	const kind = resourceGenerationStatusKind(task.status);
-	if (kind === "failed") return "failed";
+	// 取消也算这一环没产出：自动化摘要只关心「这章有没有出片」，
+	// 但原因已经在任务状态里说清楚了，不需要再区分一种环节。
+	if (kind === "failed" || kind === "canceled") return "failed";
 	if (kind === "completed") return "succeeded";
 	return queuedGenerationStatuses.has(task.status.toLowerCase().trim()) ? "queued" : "generating";
 };

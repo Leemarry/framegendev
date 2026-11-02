@@ -10,6 +10,8 @@ import { useCascadedPickerHoverIntent } from "./cascadedPickerSafeTriangle";
 
 export interface PromptInsertItem {
 	id: string;
+	/** 原始分类 id（style / layout / extra…）。链路要按它判断进哪个槽位。 */
+	category?: string;
 	categoryLabel: string;
 	name: string;
 	prompt: string;

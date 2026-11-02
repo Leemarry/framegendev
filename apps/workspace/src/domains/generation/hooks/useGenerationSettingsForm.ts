@@ -1,6 +1,8 @@
+import { useLocalTextAgents } from "@/domains/generation/hooks/useLocalTextAgents";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import useSWR from "swr";
+import { getProjectConfig, projectConfigKey } from "@/domains/projects/api/projects";
 import { toast } from "@/shared/lib/toast";
 import type {
 	GenerationFamily,
@@ -10,6 +12,7 @@ import type {
 } from "@/domains/generation/api/generation";
 import {
 	batchGenerationStoredSettingsFromValue,
+	type GenerationPromptSupplementValue,
 	type GenerationSettingsKind,
 	type GenerationSettingsValue,
 	generationSettingsValueForSubmit,
@@ -84,6 +87,8 @@ export interface GenerationSettingsFormController {
 	isReady: boolean;
 	isUploadingReference: boolean;
 	isValid: boolean;
+	projectId?: string;
+	setProjectStyle: (selection: GenerationSettingsValue["projectStyle"]) => void;
 	maxReferenceImages?: number;
 	mutateMediaAssets: () => void | Promise<unknown>;
 	promptInsertItems: PromptInsertItem[];
@@ -111,6 +116,11 @@ export interface GenerationSettingsFormController {
 	setPromptOptimizationInstructions: (instructions: string) => void;
 	setPromptOptimizationItemId: (id: string | null) => void;
 	setPromptOptimizationRouteId: (id: string) => void;
+	setPromptSupplementText: (text: string) => void;
+	/** 从「提示词库」选中的提示词作为内联补充项加入（不依赖本地预设 id）。 */
+	addPromptSupplementFromLibrary: (item: { id: string; name: string; prompt: string }) => void;
+	/** 从「提示词库」选中一条作为优化参考（内联正文，不传 referenceId）。 */
+	setPromptOptimizationFromLibrary: (item: { id: string; name: string; prompt: string }) => void;
 	setPromptSupplementEnabled: (enabled: boolean) => void;
 	setReferenceDialogOpen: (open: boolean) => void;
 	togglePromptSupplementItem: (id: string) => void;
@@ -132,6 +142,7 @@ export const useGenerationSettingsForm = ({
 	uploadIdPrefix = "generation-settings",
 }: UseGenerationSettingsFormOptions): GenerationSettingsFormController => {
 	const codexAvailable = useCodexTextAvailability();
+	const { agents: localAgents, isLoading: localAgentsLoading } = useLocalTextAgents();
 	const storedSettings = useBatchGenerationSettingsPreferenceStore((state) =>
 		preferenceCategory
 			? (state.settingsByCategory[preferenceCategory]?.[kind] ?? null)
@@ -151,12 +162,24 @@ export const useGenerationSettingsForm = ({
 		uploadIdPrefix,
 		useRawPrompt: true,
 	});
+	const settingsCatalog = useMemo(() => {
+		const localRoutes = listPromptOptimizeModelOptions(workspace.catalog, localAgents)
+			.filter((option) => option.id.startsWith("local-agent/"))
+			.map((option) => option.route);
+		return localRoutes.length
+			? { ...workspace.catalog, routes: [...workspace.catalog.routes, ...localRoutes] }
+			: workspace.catalog;
+	}, [workspace.catalog, localAgents]);
 	const promptItemsLoaded = workspace.hasLoadedPromptInsertItems;
 	const promptItemsForNormalization = promptItemsLoaded
 		? workspace.promptReferenceItems
 		: undefined;
 	const [value, setValue] = useState<GenerationSettingsValue>(() =>
 		emptyGenerationSettingsValue(kind),
+	);
+	const { data: projectConfig } = useSWR(
+		projectId && kind === "image" ? projectConfigKey(projectId) : null,
+		() => getProjectConfig(projectId ?? ""),
 	);
 	const { data: presetData, mutate: mutatePresets } = useSWR(
 		projectId ? generationPresetListKey(projectId, kind) : null,
@@ -183,11 +206,19 @@ export const useGenerationSettingsForm = ({
 	const promptOptimizationDraftRouteClearedRef = useRef(false);
 	const [promptOptimizationInstructions, setPromptOptimizationInstructionsState] = useState("");
 	const promptOptimizationInstructionsRef = useRef("");
+	// 提示词库条目以正文快照保存，不依赖技能包条目 id。
+	const [promptSupplementInlineItems, setPromptSupplementInlineItems] = useState<
+		PromptInsertItem[]
+	>([]);
+	const promptSupplementInlineItemsRef = useRef<PromptInsertItem[]>([]);
+	const [promptOptimizationInlineItem, setPromptOptimizationInlineItem] =
+		useState<PromptInsertItem | null>(null);
+	const promptOptimizationInlineItemRef = useRef<PromptInsertItem | null>(null);
 	const [referenceDialogOpen, setReferenceDialogOpen] = useState(false);
 	const [isUploadingReference, setIsUploadingReference] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 	const defaultValueKey = stableValueKey(defaultValue);
-	const initializationKey = `${kind}:${defaultValueKey}`;
+	const initializationKey = `${kind}:${projectId ?? ""}:${defaultValueKey}`;
 
 	useEffect(() => {
 		onValueChangeRef.current = onValueChange;
@@ -202,13 +233,14 @@ export const useGenerationSettingsForm = ({
 
 	useEffect(() => {
 		if (
+			localAgentsLoading ||
 			!workspace.hasLiveCatalog ||
 			!workspace.hasSettledGenerationPreferences ||
 			!workspace.hasSettledPromptInsertItems
 		) {
 			return;
 		}
-		const optimizationOptions = listPromptOptimizeModelOptions(workspace.catalog);
+		const optimizationOptions = listPromptOptimizeModelOptions(workspace.catalog, localAgents);
 		const preferredOptimizationModel = defaultPromptOptimizeModelOption(
 			optimizationOptions,
 			codexAvailable,
@@ -216,7 +248,7 @@ export const useGenerationSettingsForm = ({
 
 		if (initializedKeyRef.current !== initializationKey) {
 			let next = resolveGenerationSettingsValue({
-				catalog: workspace.catalog,
+				catalog: settingsCatalog,
 				contextValue: defaultValue,
 				generationPreference: workspace.generationPreferences,
 				kind,
@@ -235,6 +267,24 @@ export const useGenerationSettingsForm = ({
 				workspace.promptReferenceItems,
 				promptItemsLoaded,
 			);
+			const inlineSupplements = (
+				usesContextValue
+					? recordArray(defaultValue, "promptSupplements")
+							.filter((item) => !recordString(item, "referenceId"))
+							.map((item) => ({
+								referenceName: recordString(item, "referenceName"),
+								referencePrompt: recordString(item, "referencePrompt"),
+							}))
+					: (storedSettings?.promptSupplementInlineItems ?? [])
+			)
+				.filter((item) => item.referencePrompt)
+				.map((item, index) => ({
+					id: `inline-supplement-${index}`,
+					name: item.referenceName || "提示词库",
+					prompt: item.referencePrompt,
+					categoryLabel: "提示词库",
+					sourceLabel: "提示词库",
+				}));
 			const optimizationDraftItemId = resolvePromptOptimizationDraftItemId(
 				usesContextValue
 					? recordNestedString(defaultValue, "promptOptimization", "referenceId")
@@ -262,31 +312,60 @@ export const useGenerationSettingsForm = ({
 			const optimizationInstructions = usesContextValue
 				? recordNestedString(defaultValue, "promptOptimization", "instructions")
 				: (storedSettings?.promptOptimizeInstructions ?? "");
+			const inlinePrompt = usesContextValue
+				? recordNestedString(defaultValue, "promptOptimization", "referencePrompt")
+				: (storedSettings?.promptOptimizeInlinePrompt ?? "");
+			const inlineName = usesContextValue
+				? recordNestedString(defaultValue, "promptOptimization", "referenceName")
+				: (storedSettings?.promptOptimizeInlineName ?? "");
+			const inlineItem =
+				inlinePrompt &&
+				!(usesContextValue
+					? recordNestedString(defaultValue, "promptOptimization", "referenceId")
+					: storedSettings?.promptOptimizeItemId)
+					? {
+							id: "",
+							name: inlineName || "提示词库",
+							prompt: inlinePrompt,
+							categoryLabel: "提示词库",
+							sourceLabel: "提示词库",
+						}
+					: null;
 
 			promptSupplementEnabledRef.current = supplementEnabled;
 			setPromptSupplementEnabledState(supplementEnabled);
 			promptSupplementDraftItemIdsRef.current = supplementDraftItemIds;
 			setPromptSupplementDraftItemIds(supplementDraftItemIds);
-			promptOptimizationDraftItemIdRef.current = optimizationDraftItemId;
-			promptOptimizationDraftItemClearedRef.current = false;
-			setPromptOptimizationDraftItemId(optimizationDraftItemId);
+			promptOptimizationDraftItemIdRef.current = inlineItem ? null : optimizationDraftItemId;
+			promptOptimizationDraftItemClearedRef.current = Boolean(inlineItem);
+			setPromptOptimizationDraftItemId(inlineItem ? null : optimizationDraftItemId);
 			promptOptimizationDraftRouteIdRef.current = optimizationDraftRouteId;
 			promptOptimizationDraftRouteClearedRef.current = false;
 			setPromptOptimizationDraftRouteId(optimizationDraftRouteId);
 			promptOptimizationInstructionsRef.current = optimizationInstructions;
 			setPromptOptimizationInstructionsState(optimizationInstructions);
+			promptSupplementInlineItemsRef.current = inlineSupplements;
+			setPromptSupplementInlineItems(inlineSupplements);
+			promptOptimizationInlineItemRef.current = inlineItem;
+			setPromptOptimizationInlineItem(inlineItem);
 			next = {
 				...next,
+				...(kind === "image" && projectId
+					? { projectStyle: next.projectStyle ?? { mode: "current" } }
+					: {}),
 				promptOptimization: optimizationEnabled
 					? promptOptimizationValue(
-							optimizationDraftItem,
+							inlineItem ?? optimizationDraftItem,
 							optimizationDraftModel,
 							codexAvailable,
 							optimizationInstructions,
 						)
 					: { enabled: false },
 				promptSupplements: supplementEnabled
-					? promptSupplementValues(supplementDraftItemIds, workspace.promptReferenceItems)
+					? [
+							...promptSupplementValues(supplementDraftItemIds, workspace.promptReferenceItems),
+							...promptSupplementInlineValues(inlineSupplements),
+						]
 					: [],
 			};
 			initializedKeyRef.current = initializationKey;
@@ -335,7 +414,7 @@ export const useGenerationSettingsForm = ({
 			(option) => option.id === optimizationDraftRouteId,
 		);
 		const normalized = normalizeGenerationSettingsValue(
-			workspace.catalog,
+			settingsCatalog,
 			kind,
 			current,
 			promptItemsForNormalization,
@@ -344,14 +423,17 @@ export const useGenerationSettingsForm = ({
 			...normalized,
 			promptOptimization: current.promptOptimization.enabled
 				? promptOptimizationValue(
-						optimizationDraftItem,
+						promptOptimizationInlineItemRef.current ?? optimizationDraftItem,
 						optimizationDraftModel,
 						codexAvailable,
 						promptOptimizationInstructionsRef.current,
 					)
 				: { enabled: false },
 			promptSupplements: promptSupplementEnabledRef.current
-				? promptSupplementValues(supplementDraftItemIds, workspace.promptReferenceItems)
+				? [
+						...promptSupplementValues(supplementDraftItemIds, workspace.promptReferenceItems),
+						...promptSupplementInlineValues(promptSupplementInlineItemsRef.current),
+					]
 				: [],
 		};
 		commitValue(next);
@@ -361,12 +443,16 @@ export const useGenerationSettingsForm = ({
 		defaultValue,
 		initializationKey,
 		kind,
+		projectId,
 		promptItemsLoaded,
 		promptItemsForNormalization,
 		storedSettings,
 		workspace.catalog,
+		settingsCatalog,
 		workspace.generationPreferences,
 		workspace.hasLiveCatalog,
+		localAgents,
+		localAgentsLoading,
 		workspace.hasSettledGenerationPreferences,
 		workspace.hasSettledPromptInsertItems,
 		workspace.promptReferenceItems,
@@ -415,8 +501,13 @@ export const useGenerationSettingsForm = ({
 			promptOptimizeInstructions: promptOptimizationInstructions || undefined,
 			promptOptimizeItemId: promptOptimizationDraftItemId ?? undefined,
 			promptOptimizeRouteId: promptOptimizationDraftRouteId || undefined,
+			promptOptimizeDirect: false,
+			promptOptimizeInlineName: promptOptimizationInlineItem?.name,
+			promptOptimizeInlinePrompt: promptOptimizationInlineItem?.prompt,
 			promptSupplementItemIds:
 				promptSupplementDraftItemIds.length > 0 ? promptSupplementDraftItemIds : undefined,
+			promptSupplementInlineItems: promptSupplementInlineValues(promptSupplementInlineItems),
+			promptSupplementText: value.promptSupplementText,
 			usePromptOptimization: value.promptOptimization.enabled,
 			usePromptSupplement: promptSupplementEnabled,
 		};
@@ -435,7 +526,9 @@ export const useGenerationSettingsForm = ({
 		promptOptimizationDraftItemId,
 		promptOptimizationDraftRouteId,
 		promptOptimizationInstructions,
+		promptOptimizationInlineItem,
 		promptSupplementDraftItemIds,
+		promptSupplementInlineItems,
 		promptSupplementEnabled,
 		setCategoryStoredSettings,
 		setStoredSettings,
@@ -482,7 +575,7 @@ export const useGenerationSettingsForm = ({
 	const updateParam = useCallback(
 		(name: string, paramValue: unknown) => {
 			const next = normalizeGenerationSettingsValue(
-				workspace.catalog,
+				settingsCatalog,
 				kind,
 				{
 					...valueRef.current,
@@ -492,7 +585,7 @@ export const useGenerationSettingsForm = ({
 			);
 			commitValue(next);
 		},
-		[commitValue, kind, promptItemsForNormalization, workspace.catalog],
+		[commitValue, kind, promptItemsForNormalization, settingsCatalog],
 	);
 
 	// 视频设置里的一个开关会同时改两个值（开关位 + 参数值），必须一次提交，
@@ -500,7 +593,7 @@ export const useGenerationSettingsForm = ({
 	const updateParams = useCallback(
 		(patch: Record<string, unknown>) => {
 			const next = normalizeGenerationSettingsValue(
-				workspace.catalog,
+				settingsCatalog,
 				kind,
 				{
 					...valueRef.current,
@@ -510,7 +603,7 @@ export const useGenerationSettingsForm = ({
 			);
 			commitValue(next);
 		},
-		[commitValue, kind, promptItemsForNormalization, workspace.catalog],
+		[commitValue, kind, promptItemsForNormalization, settingsCatalog],
 	);
 	const { generationCountControl } = useGenerationCountControl({
 		hasConfiguredRoutesForKind,
@@ -530,7 +623,7 @@ export const useGenerationSettingsForm = ({
 			);
 			if (!route) return;
 			const next = normalizeGenerationSettingsValue(
-				workspace.catalog,
+				settingsCatalog,
 				kind,
 				{
 					...valueRef.current,
@@ -541,7 +634,7 @@ export const useGenerationSettingsForm = ({
 			);
 			commitValue(next);
 		},
-		[commitValue, kind, promptItemsForNormalization, workspace.catalog],
+		[commitValue, kind, promptItemsForNormalization, workspace.catalog, settingsCatalog],
 	);
 	const updateFamily = useCallback(
 		(familyId: string) => {
@@ -591,18 +684,37 @@ export const useGenerationSettingsForm = ({
 			}
 			setPromptSupplementEnabledState(restore.promptSupplement.enabled);
 			setPromptSupplementDraftItemIds(restore.promptSupplement.itemIds);
+			promptSupplementEnabledRef.current = restore.promptSupplement.enabled;
+			promptSupplementDraftItemIdsRef.current = restore.promptSupplement.itemIds;
+			promptOptimizationDraftItemIdRef.current = restore.promptOptimization.itemId;
+			promptOptimizationDraftItemClearedRef.current = !restore.promptOptimization.itemId;
+			promptOptimizationDraftRouteIdRef.current = restore.promptOptimization.routeId;
+			const inlineItem = restore.promptOptimization.referencePrompt
+				? {
+						id: "",
+						name: restore.promptOptimization.referenceName || "提示词库",
+						prompt: restore.promptOptimization.referencePrompt,
+						categoryLabel: "提示词库",
+						sourceLabel: "提示词库",
+					}
+				: null;
+			promptOptimizationInlineItemRef.current = inlineItem;
+			setPromptOptimizationInlineItem(inlineItem);
 			setPromptOptimizationDraftItemId(restore.promptOptimization.itemId);
 			setPromptOptimizationDraftRouteId(restore.promptOptimization.routeId);
 			commitValue(
 				normalizeGenerationSettingsValue(
-					workspace.catalog,
+					settingsCatalog,
 					kind,
 					{
 						...valueRef.current,
 						params: restore.params,
+						promptSupplementText: restore.promptSupplement.text,
 						promptOptimization: {
-							...valueRef.current.promptOptimization,
 							enabled: restore.promptOptimization.enabled,
+							referenceId: restore.promptOptimization.itemId || undefined,
+							referenceName: restore.promptOptimization.referenceName,
+							referencePrompt: restore.promptOptimization.referencePrompt,
 							routeId: restore.promptOptimization.routeId || undefined,
 						},
 						routeId: route.id,
@@ -612,7 +724,14 @@ export const useGenerationSettingsForm = ({
 			);
 			toast.success(`已应用预设「${preset.name}」`);
 		},
-		[commitValue, kind, presetRecords, promptItemsForNormalization, workspace.catalog],
+		[
+			commitValue,
+			kind,
+			presetRecords,
+			promptItemsForNormalization,
+			workspace.catalog,
+			settingsCatalog,
+		],
 	);
 	const saveGenerationPreset = useCallback(
 		async (name: string) => {
@@ -629,11 +748,18 @@ export const useGenerationSettingsForm = ({
 				promptOptimization: {
 					enabled: valueRef.current.promptOptimization.enabled,
 					itemId: promptOptimizationDraftItemId ?? undefined,
+					...(promptOptimizationInlineItemRef.current
+						? {
+								referenceName: promptOptimizationInlineItemRef.current.name,
+								referencePrompt: promptOptimizationInlineItemRef.current.prompt,
+							}
+						: {}),
 					routeId: promptOptimizationDraftRouteId || undefined,
 				},
 				promptSupplement: {
 					enabled: promptSupplementEnabledRef.current,
 					itemIds: promptSupplementDraftItemIdsRef.current,
+					text: valueRef.current.promptSupplementText,
 				},
 				routeId: route.id,
 				version: generationPresetPayloadVersion,
@@ -668,8 +794,11 @@ export const useGenerationSettingsForm = ({
 	);
 
 	const promptOptimizationModelOptions = useMemo(
-		() => (workspace.hasLiveCatalog ? listPromptOptimizeModelOptions(workspace.catalog) : []),
-		[workspace.catalog, workspace.hasLiveCatalog],
+		() =>
+			workspace.hasLiveCatalog
+				? listPromptOptimizeModelOptions(workspace.catalog, localAgents)
+				: [],
+		[workspace.catalog, workspace.hasLiveCatalog, localAgents],
 	);
 	const preferredPromptOptimizationModel = useMemo(
 		() => defaultPromptOptimizeModelOption(promptOptimizationModelOptions, codexAvailable),
@@ -679,14 +808,17 @@ export const useGenerationSettingsForm = ({
 		promptOptimizationModelOptions.find((option) => option.id === promptOptimizationDraftRouteId) ??
 		null;
 	const selectedPromptOptimizationItem =
+		promptOptimizationInlineItem ??
 		workspace.promptReferenceItems.find((item) => item.id === promptOptimizationDraftItemId) ??
 		null;
 	const selectedPromptSupplementItems = useMemo(
-		() =>
-			promptSupplementDraftItemIds
+		() => [
+			...promptSupplementDraftItemIds
 				.map((id) => workspace.promptReferenceItems.find((item) => item.id === id))
 				.filter((item): item is PromptInsertItem => Boolean(item)),
-		[promptSupplementDraftItemIds, workspace.promptReferenceItems],
+			...promptSupplementInlineItems,
+		],
+		[promptSupplementDraftItemIds, promptSupplementInlineItems, workspace.promptReferenceItems],
 	);
 
 	const setPromptSupplementEnabled = useCallback(
@@ -696,10 +828,13 @@ export const useGenerationSettingsForm = ({
 			commitValue({
 				...valueRef.current,
 				promptSupplements: enabled
-					? promptSupplementValues(
-							promptSupplementDraftItemIdsRef.current,
-							workspace.promptReferenceItems,
-						)
+					? [
+							...promptSupplementValues(
+								promptSupplementDraftItemIdsRef.current,
+								workspace.promptReferenceItems,
+							),
+							...promptSupplementInlineValues(promptSupplementInlineItemsRef.current),
+						]
 					: [],
 			});
 		},
@@ -707,6 +842,25 @@ export const useGenerationSettingsForm = ({
 	);
 	const togglePromptSupplementItem = useCallback(
 		(id: string) => {
+			const inlineItem = promptSupplementInlineItemsRef.current.find((item) => item.id === id);
+			if (inlineItem) {
+				const nextInlineItems = promptSupplementInlineItemsRef.current.filter(
+					(item) => item.id !== id,
+				);
+				promptSupplementInlineItemsRef.current = nextInlineItems;
+				setPromptSupplementInlineItems(nextInlineItems);
+				commitValue({
+					...valueRef.current,
+					promptSupplements: [
+						...promptSupplementValues(
+							promptSupplementDraftItemIdsRef.current,
+							workspace.promptReferenceItems,
+						),
+						...promptSupplementInlineValues(nextInlineItems),
+					],
+				});
+				return;
+			}
 			const item = workspace.promptReferenceItems.find((candidate) => candidate.id === id);
 			if (!item) return;
 			const selected = promptSupplementDraftItemIdsRef.current.includes(item.id);
@@ -719,7 +873,10 @@ export const useGenerationSettingsForm = ({
 			setPromptSupplementEnabledState(true);
 			commitValue({
 				...valueRef.current,
-				promptSupplements: promptSupplementValues(nextDraftItemIds, workspace.promptReferenceItems),
+				promptSupplements: [
+					...promptSupplementValues(nextDraftItemIds, workspace.promptReferenceItems),
+					...promptSupplementInlineValues(promptSupplementInlineItemsRef.current),
+				],
 			});
 		},
 		[commitValue, workspace.promptReferenceItems],
@@ -750,7 +907,9 @@ export const useGenerationSettingsForm = ({
 			setPromptOptimizationDraftItemId(itemId);
 			promptOptimizationDraftRouteIdRef.current = routeId;
 			setPromptOptimizationDraftRouteId(routeId);
-			const item = workspace.promptReferenceItems.find((candidate) => candidate.id === itemId);
+			const item =
+				promptOptimizationInlineItemRef.current ??
+				workspace.promptReferenceItems.find((candidate) => candidate.id === itemId);
 			const model = promptOptimizationModelOptions.find((option) => option.id === routeId);
 			commitValue({
 				...valueRef.current,
@@ -773,14 +932,16 @@ export const useGenerationSettingsForm = ({
 	);
 	const setPromptOptimizationItemId = useCallback(
 		(id: string | null) => {
+			promptOptimizationInlineItemRef.current = null;
+			setPromptOptimizationInlineItem(null);
 			promptOptimizationDraftItemIdRef.current = id;
 			promptOptimizationDraftItemClearedRef.current = id === null;
 			if (id) rememberPromptPackId(id);
 			setPromptOptimizationDraftItemId(id);
-			if (!valueRef.current.promptOptimization.enabled) return;
 			const item = id
 				? (workspace.promptReferenceItems.find((candidate) => candidate.id === id) ?? null)
 				: null;
+			if (!valueRef.current.promptOptimization.enabled) return;
 			const model =
 				promptOptimizationModelOptions.find(
 					(option) => option.id === promptOptimizationDraftRouteIdRef.current,
@@ -838,6 +999,89 @@ export const useGenerationSettingsForm = ({
 		[commitValue],
 	);
 
+	// 从「提示词库」选中的提示词以内联正文加入，不依赖本地预设 id。
+	const addPromptSupplementFromLibrary = useCallback(
+		(input: { id: string; name: string; prompt: string }) => {
+			const promptText = input.prompt.trim();
+			if (!promptText) return;
+			if (
+				promptSupplementInlineItemsRef.current.some((item) => item.prompt.trim() === promptText)
+			) {
+				return;
+			}
+			const inlineItem: PromptInsertItem = {
+				categoryLabel: "提示词库",
+				id: `library:${input.id}`,
+				name: input.name.trim() || "提示词库",
+				prompt: promptText,
+				sourceLabel: "提示词库",
+			};
+			const nextInlineItems = [...promptSupplementInlineItemsRef.current, inlineItem];
+			promptSupplementInlineItemsRef.current = nextInlineItems;
+			setPromptSupplementInlineItems(nextInlineItems);
+			promptSupplementEnabledRef.current = true;
+			setPromptSupplementEnabledState(true);
+			commitValue({
+				...valueRef.current,
+				promptSupplements: [
+					...promptSupplementValues(
+						promptSupplementDraftItemIdsRef.current,
+						workspace.promptReferenceItems,
+					),
+					...promptSupplementInlineValues(nextInlineItems),
+				],
+			});
+		},
+		[commitValue, workspace.promptReferenceItems],
+	);
+	const setPromptOptimizationFromLibrary = useCallback(
+		(input: { id: string; name: string; prompt: string }) => {
+			const promptText = input.prompt.trim();
+			if (!promptText) return;
+			const inlineItem: PromptInsertItem = {
+				categoryLabel: "提示词库",
+				// 内联正文：故意不传预设 id，避免服务端按 id 解析失败。
+				id: "",
+				name: input.name.trim() || "提示词库",
+				prompt: promptText,
+				sourceLabel: "提示词库",
+			};
+			promptOptimizationInlineItemRef.current = inlineItem;
+			setPromptOptimizationInlineItem(inlineItem);
+			promptOptimizationDraftItemIdRef.current = null;
+			promptOptimizationDraftItemClearedRef.current = true;
+			setPromptOptimizationDraftItemId(null);
+			const model =
+				promptOptimizationModelOptions.find(
+					(option) => option.id === promptOptimizationDraftRouteIdRef.current,
+				) ?? preferredPromptOptimizationModel;
+			if (model && !promptOptimizationDraftRouteIdRef.current) {
+				promptOptimizationDraftRouteIdRef.current = model.id;
+				setPromptOptimizationDraftRouteId(model.id);
+			}
+			if (!valueRef.current.promptOptimization.enabled) return;
+			commitValue({
+				...valueRef.current,
+				promptOptimization: promptOptimizationValue(
+					inlineItem,
+					model,
+					codexAvailable,
+					promptOptimizationInstructionsRef.current,
+				),
+			});
+		},
+		[codexAvailable, commitValue, preferredPromptOptimizationModel, promptOptimizationModelOptions],
+	);
+	const setPromptSupplementText = useCallback(
+		(text: string) => {
+			const next = { ...valueRef.current };
+			if (text) next.promptSupplementText = text;
+			else delete next.promptSupplementText;
+			commitValue(next);
+		},
+		[commitValue],
+	);
+
 	const supportsReferenceImages =
 		kind === "image" && hasAvailableRoute && selectedRoute.supportsReferenceUrls;
 	const imageReferenceAssets = useMemo(
@@ -866,7 +1110,7 @@ export const useGenerationSettingsForm = ({
 			}
 			setError(null);
 			const next = normalizeGenerationSettingsValue(
-				workspace.catalog,
+				settingsCatalog,
 				kind,
 				{
 					...current,
@@ -884,7 +1128,7 @@ export const useGenerationSettingsForm = ({
 			maxReferenceImages,
 			promptItemsForNormalization,
 			supportsReferenceImages,
-			workspace.catalog,
+			settingsCatalog,
 		],
 	);
 	const uploadReferenceAsset = useCallback(
@@ -913,18 +1157,24 @@ export const useGenerationSettingsForm = ({
 		workspace.hasSettledPromptInsertItems &&
 		initializedKey === initializationKey;
 	const submitValue = isReady
-		? generationSettingsValueForSubmit(workspace.catalog, value, promptItemsForNormalization)
+		? generationSettingsValueForSubmit(settingsCatalog, value, promptItemsForNormalization)
 		: null;
 	const isBusy = !isReady || isUploadingReference;
 	const isValid =
 		isReady &&
 		hasAvailableRoute &&
+		(!projectId ||
+			kind !== "image" ||
+			value.projectStyle?.mode === "none" ||
+			projectConfig?.projectStyleSupported === true) &&
 		Boolean(submitValue) &&
 		Boolean(submitValue && sameGenerationSettingsValue(value, submitValue)) &&
-		(!promptSupplementEnabled || Boolean(submitValue?.promptSupplements.length));
+		(!promptSupplementEnabled ||
+			Boolean(submitValue?.promptSupplements.length) ||
+			Boolean(submitValue?.promptSupplementText?.trim()));
 
 	return {
-		catalog: workspace.catalog,
+		catalog: settingsCatalog,
 		codexAvailable,
 		canSaveGenerationPreset: Boolean(projectId) && Boolean(value.routeId) && hasAvailableRoute,
 		applyGenerationPreset,
@@ -940,6 +1190,8 @@ export const useGenerationSettingsForm = ({
 		isReady,
 		isUploadingReference,
 		isValid,
+		projectId,
+		setProjectStyle: (selection) => commitValue({ ...valueRef.current, projectStyle: selection }),
 		maxReferenceImages,
 		mutateMediaAssets: workspace.mutateMediaAssets,
 		promptInsertItems: workspace.promptReferenceItems,
@@ -966,6 +1218,9 @@ export const useGenerationSettingsForm = ({
 		setPromptOptimizationInstructions,
 		setPromptOptimizationItemId,
 		setPromptOptimizationRouteId,
+		setPromptSupplementText,
+		addPromptSupplementFromLibrary,
+		setPromptOptimizationFromLibrary,
 		setPromptSupplementEnabled,
 		setReferenceDialogOpen,
 		togglePromptSupplementItem,
@@ -1000,7 +1255,7 @@ const promptOptimizationValue = (
 	...(model ? { label: model.route.label.trim() || model.route.id, routeId: model.route.id } : {}),
 	...(item
 		? {
-				referenceId: item.id,
+				...(item.id.trim() ? { referenceId: item.id } : {}),
 				referenceName: item.name.trim(),
 				referencePrompt: item.prompt.trim(),
 			}
@@ -1045,6 +1300,16 @@ const resolvePromptOptimizationDraftRouteId = (
 	// preferredModel 为 null 有两种含义：上次选的是 Codex，或目录里根本没有文本模型。
 	return codexAvailable ? "" : (modelOptions[0]?.id ?? "");
 };
+
+const promptSupplementInlineValues = (
+	items: readonly PromptInsertItem[],
+): GenerationPromptSupplementValue[] =>
+	items
+		.map((item) => ({
+			referenceName: item.name.trim(),
+			referencePrompt: item.prompt.trim(),
+		}))
+		.filter((item) => item.referencePrompt);
 
 const promptSupplementValues = (
 	itemIds: readonly string[],

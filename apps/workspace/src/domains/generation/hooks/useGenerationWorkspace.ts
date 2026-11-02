@@ -7,6 +7,7 @@ import {
 	type GenerationMessageRequest,
 	type GenerationNotificationOpenTarget,
 	type GenerationReferenceBinding,
+	type GenerationTasksResponse,
 	generationConversationsQueryKey,
 	generationModelsKey,
 	generationPreferencesQueryKey,
@@ -36,6 +37,7 @@ import {
 	type GenerationTaskType,
 } from "@/domains/generation/lib/prompt-categories";
 import { promptInsertItemsFromPresets } from "@/domains/generation/lib/prompt-insertions";
+import { hasPendingGenerationTasks } from "@/domains/generation/lib/resource-generation-status";
 import type { SoftFirstFrame } from "@/domains/generation/lib/generation-reference-continuity";
 import type { PromptInsertItem } from "@/domains/generation/components/PromptSlashCommand";
 import type { MediaAsset } from "@/domains/workspace/api/media";
@@ -58,6 +60,10 @@ import {
 	type GenerationSubmitStartEvent,
 } from "./useGenerationSubmit";
 import { useGenerationTaskActions } from "./useGenerationTaskActions";
+
+// 稳定的刷新间隔函数：SWR 用它做轮询依赖，每次渲染换一个新函数会把计时器反复重启。
+const generationTasksRefreshInterval = (page?: GenerationTasksResponse | null) =>
+	page && hasPendingGenerationTasks(page.tasks) ? 3_000 : 15_000;
 
 export type {
 	GenerationSubmitFailureEvent,
@@ -217,6 +223,9 @@ export const useGenerationWorkspace = ({
 			? null
 			: generationTasksQueryKey(conversationId, initialKind, taskScopeId, taskProjectId),
 		() => getGenerationTasks(conversationId, initialKind, taskScopeId, taskProjectId),
+		// 项目级历史（弹窗/资源面板）要能跟上外面发起的批量：有任务在跑就快刷新，
+		// 否则「生成中」永远不会变成结果，用户只能手动点刷新。
+		{ refreshInterval: projectHistory ? generationTasksRefreshInterval : 0 },
 	);
 	const { data: stylePresets = [] } = useSWR(
 		projectStyleOnly ? null : stylePresetsKey,

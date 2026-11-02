@@ -11,6 +11,7 @@ import type {
 import { GenerationModalShell } from "@/domains/documents/components/GenerationModalShell";
 import {
 	generationSettingsValueForSubmit,
+	generationSettingsRequestValue,
 	type GenerationPromptSupplementValue,
 	type GenerationSettingsValue,
 } from "@/domains/generation/components/generationSettingsValue";
@@ -27,6 +28,7 @@ export interface BatchGenerationSettings {
 	params: Record<string, unknown>;
 	promptOptimization?: GenerationPromptOptimizationRequest;
 	promptSupplements?: GenerationPromptSupplementValue[];
+	projectStyle?: GenerationSettingsValue["projectStyle"];
 	referenceAssetIds?: string[];
 	route: GenerationRoute;
 	version: GenerationVersion;
@@ -58,6 +60,8 @@ export const BatchGenerationSettingsDialog: React.FC<{
 	selectedCount,
 	settingsOnly,
 }) => (
+	// 五个设置分区叠起来远超 620px；高度卡太死会让「追加提示词」正好断在页脚上沿，
+	// 看着像内容丢了。抬高上限让整份表单尽量一次看完，宽一点也让标签和控件同行。
 	<GenerationModalShell
 		open={open}
 		title={`批量生成${kind === "image" ? "图片" : "视频"}设置`}
@@ -67,8 +71,8 @@ export const BatchGenerationSettingsDialog: React.FC<{
 			</Badge>
 		}
 		titleId={`batch-generation-settings-${kind}-title`}
-		contentClassName="h-[min(88vh,620px)] max-w-3xl"
-		contentLayerClassName="max-w-3xl"
+		contentClassName="h-[min(92vh,860px)] max-w-4xl"
+		contentLayerClassName="max-w-4xl"
 		onOpenChange={onOpenChange}
 	>
 		{open ? (
@@ -150,7 +154,7 @@ const BatchGenerationSettingsDialogContent: React.FC<{
 
 	return (
 		<div className="flex h-full min-h-0 flex-col bg-card">
-			<div className="min-h-0 flex-1 overflow-y-auto p-4">
+			<div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4">
 				<GenerationSettingsForm controller={controller} />
 			</div>
 
@@ -221,11 +225,13 @@ export const batchGenerationSettingsFromValue = (
 		};
 	}
 
+	const supplements = generationSettingsRequestValue(value).promptSupplements;
 	return {
 		family,
 		params: value.params,
 		promptOptimization,
-		promptSupplements: value.promptSupplements.length > 0 ? value.promptSupplements : undefined,
+		promptSupplements: supplements.length > 0 ? supplements : undefined,
+		projectStyle: value.projectStyle,
 		referenceAssetIds: value.referenceAssetIds.length > 0 ? value.referenceAssetIds : undefined,
 		route,
 		version,

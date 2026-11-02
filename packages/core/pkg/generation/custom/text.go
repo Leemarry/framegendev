@@ -194,7 +194,8 @@ func (p *TextProvider) payload(request multimodal.GenerateRequest, stream bool) 
 			if len(part.Data) > 0 {
 				uri = "data:" + part.MIMEType + ";base64," + base64.StdEncoding.EncodeToString(part.Data)
 			}
-			media, err := p.mediaPart(part, uri)
+			tryImageInput, _ := request.Options.Metadata["try_image_input"].(bool)
+			media, err := p.mediaPart(part, uri, tryImageInput)
 			if err != nil {
 				return nil, "", err
 			}

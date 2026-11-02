@@ -32,6 +32,36 @@ func TestPromptBuilderUsesFixedAgentPrompt(t *testing.T) {
 	assertNoInlineToolUsageCatalog(t, prompt)
 }
 
+func TestPromptBuilderPreservesDetailedPlusOpeningCard(t *testing.T) {
+	prompt := BuildWorkspaceACPPrompt(AgentRunRequest{ProjectID: "project-1"})
+	for _, phrase := range []string{
+		"三种模式新建创作都先用一次 `ask_user_form`",
+		"7 至 9 道选择题 + 一个补充输入框",
+		"人物、设定钩子、情绪、体量",
+		"自己填写或「你来定」",
+		"只出角色侧",
+		"已有项目续写和局部修改不重走立项",
+	} {
+		if !strings.Contains(prompt, phrase) {
+			t.Fatalf("opening card instruction missing %q", phrase)
+		}
+	}
+}
+
+func TestPromptBuilderProvidesEmptySafeDocumentDiscovery(t *testing.T) {
+	prompt := BuildWorkspaceACPPrompt(AgentRunRequest{ProjectID: "project-1"})
+	for _, expected := range []string{
+		"空目录是正常结果",
+		"Get-ChildItem -LiteralPath . -Filter '*.md' -File -Recurse -ErrorAction Stop",
+		"find . -type f -name '*.md' -print",
+		"文件系统读取错误应明确报告",
+	} {
+		if !strings.Contains(prompt, expected) {
+			t.Fatalf("document discovery instruction missing %q", expected)
+		}
+	}
+}
+
 func TestPromptBuilderDoesNotInlineProjectBrief(t *testing.T) {
 	brief := ProjectBrief{
 		Medium: "2D 数码插画",

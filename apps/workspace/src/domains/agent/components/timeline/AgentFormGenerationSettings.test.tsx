@@ -85,6 +85,40 @@ describe("AgentFormGenerationSettings", () => {
 		expect(onValidityChange).toHaveBeenLastCalledWith(true);
 	});
 
+	it("submits free text as a verbatim supplement without the disabled optimization reference", async () => {
+		mocks.controller = {
+			...mocks.controller,
+			value: {
+				...value,
+				promptSupplementText: "补充原文",
+				promptOptimization: {
+					enabled: false,
+					includeUnoptimized: true,
+					referenceName: "风格",
+					referencePrompt: "原文",
+				},
+			},
+		};
+		const onChange = vi.fn();
+		render(
+			<AgentFormGenerationSettings
+				disabled={false}
+				fieldId="settings"
+				kind="image"
+				onChange={onChange}
+				selectionId="selection-a"
+			/>,
+		);
+		await waitFor(() =>
+			expect(onChange).toHaveBeenCalledWith(
+				expect.objectContaining({
+					promptOptimization: { enabled: false },
+					promptSupplements: [{ referenceName: "补充内容", referencePrompt: "补充原文" }],
+				}),
+			),
+		);
+	});
+
 	it("reports hydration and validity separately from an actual upload", async () => {
 		mocks.controller = {
 			...mocks.controller,

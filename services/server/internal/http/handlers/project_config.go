@@ -13,6 +13,28 @@ import (
 type ProjectConfigStore interface {
 	LoadProjectConfig(projectID string) (mediamcp.ProjectConfig, error)
 	SaveProjectConfigPatchInput(projectID string, input mediamcp.ProjectConfigPatchInput) (service.ProjectConfigMutationResult, error)
+	RestoreProjectStyleReferences(projectID string) (map[string]string, error)
+}
+
+// HandleRestoreProjectStyleReferences restores verified current-style image records.
+// @Summary 恢复项目风格参考图
+// @Tags Project Config
+// @Produce json
+// @Param projectId path string true "Project ID"
+// @Success 200 {object} SwaggerEnvelope
+// @Failure 500 {object} SwaggerEnvelope
+// @Router /api/v1/projects/{projectId}/style-references/restore [post]
+func (handler ProjectConfigs) HandleRestoreProjectStyleReferences(context *gin.Context) {
+	projectID, ok := requiredProjectID(context)
+	if !ok {
+		return
+	}
+	resolved, err := handler.store.RestoreProjectStyleReferences(projectID)
+	if err != nil {
+		httpresponse.Fail(context, http.StatusBadRequest, "无法恢复风格参考图，请检查项目素材是否完整、未被删除且内容未改变。", err)
+		return
+	}
+	httpresponse.OK(context, gin.H{"assetIds": resolved})
 }
 
 // ProjectConfigs handles project.media.json HTTP routes.

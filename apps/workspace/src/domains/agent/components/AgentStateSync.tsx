@@ -13,9 +13,12 @@ import {
 	type AgentSessionSummary,
 } from "@/domains/agent/api/agent";
 import {
+	pendingLocalUserTurn,
 	refreshAgentChatTranscript,
 	shouldPreserveLocalTranscript,
+	userMessageContents,
 } from "@/domains/agent/lib/chat-sync";
+import { isTerminalAgentRunStatus } from "@/domains/agent/lib/session-sync";
 import {
 	closeAllResumedAgentEventStreams,
 	resumeAgentSessionEventStream,
@@ -207,13 +210,22 @@ export const AgentStateSync: React.FC<AgentStateSyncProps> = ({
 		if (loadedRequestKey.current === requestKey) return;
 
 		const agentStore = useAgentStore.getState();
+		const localMessages = selectAgentMessages(agentStore);
+		// Only compare turns when both sides describe the same session: switching
+		// sessions must still adopt the fetched transcript wholesale.
+		const sameSessionTranscript =
+			!agentStore.sessionId ||
+			!resolvedSessionId ||
+			agentStore.sessionId.trim() === resolvedSessionId;
 		const preserveLocalTranscript = shouldPreserveLocalTranscript({
 			isRunning: agentStore.isRunning,
 			appliedLastEventId: agentStore.lastEventId,
-			localMessageCount: selectAgentMessages(agentStore).length,
+			localMessageCount: localMessages.length,
+			localPendingUserContent: sameSessionTranscript ? pendingLocalUserTurn(localMessages) : null,
 			snapshotLastEventId: data.lastEventId,
 			snapshotIsEmpty:
 				data.messages.length === 0 && Object.keys(data.conversations ?? {}).length === 0,
+			snapshotUserContents: sameSessionTranscript ? userMessageContents(data.messages) : [],
 		});
 		if (preserveLocalTranscript) {
 			if (resolvedSessionId) agentStore.setSessionId(resolvedSessionId);
@@ -335,7 +347,12 @@ const firstAgentSessionId = (sessions?: AgentSessionSummary[]) =>
 const applyTerminalSessionStatus = (status: AgentSessionStatus) => {
 	const store = useAgentStore.getState();
 	const message = status.lastMessage?.trim();
-	switch (status.lastStatus) {
+	const lastStatus = (status.lastStatus ?? "").trim();
+	// Never end a run on an empty/unknown status: a brand-new session reports no
+	// lastStatus, and the first send is read before the backend registers the
+	// run. Ending here would wipe the optimistic user turn from the timeline.
+	if (!isTerminalAgentRunStatus(lastStatus)) return;
+	switch (lastStatus) {
 		case "cancelled":
 			store.cancelRun(message || "智能体运行已中断。");
 			return;

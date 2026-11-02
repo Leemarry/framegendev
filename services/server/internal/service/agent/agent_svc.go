@@ -146,6 +146,7 @@ type AgentConversationRecord struct {
 
 // AgentRuntimeConfigResponse describes runtime-selectable agent configuration.
 type AgentRuntimeConfigResponse struct {
+	BackendID  string                    `json:"backendId,omitempty"`
 	Model      *AgentRuntimeSelectConfig `json:"model,omitempty"`
 	Reasoning  *AgentRuntimeSelectConfig `json:"reasoning,omitempty"`
 	Permission *AgentRuntimeSelectConfig `json:"permission,omitempty"`

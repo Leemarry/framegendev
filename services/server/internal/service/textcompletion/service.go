@@ -16,98 +16,138 @@ func (fn BackendFunc) Complete(ctx context.Context, request Request) (Result, er
 // AvailabilityFunc reports whether a backend is configured before a request starts.
 type AvailabilityFunc func(context.Context, Request) bool
 
-// Service selects between generation-route, Codex and DeepSeek Harness text backends.
+// ModelChoice is a model advertised by a local runtime.
+type ModelChoice struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+// LocalAgent is an installed, configured text executor and its live model choices.
+type LocalAgent struct {
+	ID     ExecutorType  `json:"id"`
+	Name   string        `json:"name"`
+	Models []ModelChoice `json:"models"`
+}
+
+// CatalogFunc probes a local runtime without making a model request.
+type CatalogFunc func(context.Context) ([]ModelChoice, error)
+type registration struct {
+	backend   Backend
+	available AvailabilityFunc
+	name      string
+	catalog   CatalogFunc
+}
+
+// Service coordinates text executors through one ordered registry.
 type Service struct {
-	route          Backend
-	codex          Backend
-	dsh            Backend
-	routeAvailable AvailabilityFunc
-	codexAvailable AvailabilityFunc
-	dshAvailable   AvailabilityFunc
+	backends map[ExecutorType]registration
+	order    []ExecutorType
 }
 
 // NewService creates a route-first text completion coordinator.
 func NewService(route Backend, codex Backend, routeAvailable AvailabilityFunc, codexAvailable AvailabilityFunc) *Service {
-	return &Service{
-		route:          route,
-		codex:          codex,
-		routeAvailable: routeAvailable,
-		codexAvailable: codexAvailable,
-	}
+	s := &Service{backends: map[ExecutorType]registration{}}
+	s.Register(ExecutorRoute, "API", route, routeAvailable, nil)
+	s.Register(ExecutorCodex, "Codex", codex, codexAvailable, nil)
+	return s
 }
 
-// UseDSH registers the DeepSeek Harness backend. Call it during wiring only:
-// the automatic fallback order is route, then Codex, then DSH, so registering
-// DSH never changes which backend an existing setup already picks.
-func (service *Service) UseDSH(backend Backend, available AvailabilityFunc) *Service {
-	if service == nil {
-		return service
+// Register adds or replaces an executor during application wiring.
+func (s *Service) Register(id ExecutorType, name string, backend Backend, available AvailabilityFunc, catalog CatalogFunc) {
+	if s == nil {
+		return
 	}
-	service.dsh = backend
-	service.dshAvailable = available
-	return service
+	if _, exists := s.backends[id]; !exists {
+		s.order = append(s.order, id)
+	}
+	s.backends[id] = registration{backend, available, name, catalog}
 }
 
-// Complete executes the explicitly selected backend or performs availability-only fallback.
-func (service *Service) Complete(ctx context.Context, request Request) (Result, error) {
-	if service == nil {
+// SetCatalog attaches model discovery to an existing executor.
+func (s *Service) SetCatalog(id ExecutorType, catalog CatalogFunc) {
+	if s == nil {
+		return
+	}
+	entry, ok := s.backends[id]
+	if !ok {
+		return
+	}
+	entry.catalog = catalog
+	s.backends[id] = entry
+}
+
+// UseDSH registers the Harness after the existing fallback executors.
+func (s *Service) UseDSH(backend Backend, available AvailabilityFunc) *Service {
+	s.Register(ExecutorDSH, "DeepSeek Harness", backend, available, nil)
+	return s
+}
+
+// Complete executes an explicit selection, or selects by availability before running.
+// Runtime failures never trigger a second executor or charge another provider.
+func (s *Service) Complete(ctx context.Context, request Request) (Result, error) {
+	if s == nil {
 		return Result{}, fmt.Errorf("%w: text completion service is nil", ErrUnavailable)
 	}
-	switch request.Executor {
-	case "", ExecutorAuto:
-		if service.available(ctx, service.route, service.routeAvailable, request) {
-			request.Executor = ExecutorRoute
-			return service.route.Complete(ctx, request)
+	if request.Executor == "" || request.Executor == ExecutorAuto {
+		for _, id := range s.order {
+			entry := s.backends[id]
+			if entry.ready(ctx, request) {
+				request.Executor = id
+				return entry.backend.Complete(ctx, request)
+			}
 		}
-		if service.available(ctx, service.codex, service.codexAvailable, request) {
-			request.Executor = ExecutorCodex
-			return service.codex.Complete(ctx, request)
-		}
-		if service.available(ctx, service.dsh, service.dshAvailable, request) {
-			request.Executor = ExecutorDSH
-			return service.dsh.Complete(ctx, request)
-		}
-		return Result{}, fmt.Errorf("%w: configure a text model, sign in to Codex, or install DeepSeek Harness", ErrUnavailable)
-	case ExecutorRoute:
-		if service.route == nil {
-			return Result{}, fmt.Errorf("%w: generation text backend is not configured", ErrUnavailable)
-		}
-		return service.route.Complete(ctx, request)
-	case ExecutorCodex:
-		if service.codex == nil {
-			return Result{}, fmt.Errorf("%w: Codex text backend is not configured", ErrUnavailable)
-		}
-		return service.codex.Complete(ctx, request)
-	case ExecutorDSH:
-		if service.dsh == nil {
-			return Result{}, fmt.Errorf("%w: DeepSeek Harness text backend is not configured", ErrUnavailable)
-		}
-		return service.dsh.Complete(ctx, request)
-	default:
-		return Result{}, fmt.Errorf("unknown text executor %q", request.Executor)
+		return Result{}, fmt.Errorf("%w: 请配置文本模型或安装并登录本地 Agent", ErrUnavailable)
 	}
+	entry, ok := s.backends[request.Executor]
+	if !ok || entry.backend == nil {
+		return Result{}, fmt.Errorf("%w: executor %q is not configured", ErrUnavailable, request.Executor)
+	}
+	return entry.backend.Complete(ctx, request)
 }
 
-// AvailableExecutors reports which executors can serve a request right now, so
-// callers can show only the backends the user can actually pick.
-func (service *Service) AvailableExecutors(ctx context.Context) map[ExecutorType]bool {
-	if service == nil {
-		return map[ExecutorType]bool{}
+// AvailableExecutors reports current availability without retaining stale install state.
+func (s *Service) AvailableExecutors(ctx context.Context) map[ExecutorType]bool {
+	result := map[ExecutorType]bool{}
+	if s != nil {
+		for _, id := range s.order {
+			result[id] = s.backends[id].ready(ctx, Request{})
+		}
 	}
-	request := Request{}
-	return map[ExecutorType]bool{
-		ExecutorRoute: service.available(ctx, service.route, service.routeAvailable, request),
-		ExecutorCodex: service.available(ctx, service.codex, service.codexAvailable, request),
-		ExecutorDSH:   service.available(ctx, service.dsh, service.dshAvailable, request),
-	}
+	return result
 }
 
-func (service *Service) available(ctx context.Context, backend Backend, check AvailabilityFunc, request Request) bool {
-	if backend == nil {
-		return false
+// LocalAgents lists only ready local executors, using the same checks as automatic execution.
+func (s *Service) LocalAgents(ctx context.Context) []LocalAgent {
+	result := []LocalAgent{}
+	if s == nil {
+		return result
 	}
-	if check == nil {
-		return true
+	for _, id := range s.order {
+		if !IsLocalExecutor(id) {
+			continue
+		}
+		entry := s.backends[id]
+		if !entry.ready(ctx, Request{}) {
+			continue
+		}
+		models := []ModelChoice{}
+		if entry.catalog != nil {
+			var err error
+			models, err = entry.catalog(ctx)
+			if err != nil {
+				if id != ExecutorCodex {
+					continue
+				}
+				models = nil
+			}
+		}
+		if len(models) == 0 {
+			models = []ModelChoice{{ID: "", Name: "当前 Agent 默认模型"}}
+		}
+		result = append(result, LocalAgent{ID: id, Name: entry.name, Models: models})
 	}
-	return check(ctx, request)
+	return result
+}
+func (r registration) ready(ctx context.Context, request Request) bool {
+	return r.backend != nil && (r.available == nil || r.available(ctx, request))
 }

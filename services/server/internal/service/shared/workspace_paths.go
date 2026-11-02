@@ -60,6 +60,7 @@ type ProjectManifestFile struct {
 	Description   string                      `json:"description"`
 	Overview      ProjectManifestOverviewFile `json:"overview"`
 	Cover         *ProjectManifestCoverFile   `json:"cover,omitempty"`
+	StyleVersions []json.RawMessage           `json:"styleVersions,omitempty"`
 	CreatedAt     string                      `json:"createdAt"`
 }
 
@@ -106,7 +107,75 @@ func EnsureProjectManifestFile(path string, project mediamcp.Project) error {
 	if reflect.DeepEqual(current, next) {
 		return nil
 	}
-	return WriteJSONFile(path, next)
+	return WriteProjectManifestFile(path, next)
+}
+
+// WriteProjectManifestFile updates known manifest fields while preserving fields
+// owned by other versions or extensions, including unknown overview fields.
+func WriteProjectManifestFile(path string, manifest ProjectManifestFile) error {
+	fields := map[string]json.RawMessage{}
+	data, err := os.ReadFile(path)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("reading project manifest: %w", err)
+	}
+	if err == nil {
+		if err := json.Unmarshal(data, &fields); err != nil || fields == nil {
+			return fmt.Errorf("decoding project manifest: invalid JSON object")
+		}
+	}
+	encoded, err := json.Marshal(manifest)
+	if err != nil {
+		return fmt.Errorf("encoding project manifest: %w", err)
+	}
+	known := map[string]json.RawMessage{}
+	if err := json.Unmarshal(encoded, &known); err != nil {
+		return fmt.Errorf("decoding encoded project manifest: %w", err)
+	}
+	overview := map[string]json.RawMessage{}
+	if raw, ok := fields["overview"]; ok && string(raw) != "null" {
+		if err := json.Unmarshal(raw, &overview); err != nil || overview == nil {
+			return fmt.Errorf("decoding project manifest overview: invalid JSON object")
+		}
+	}
+	knownOverview := map[string]json.RawMessage{}
+	if err := json.Unmarshal(known["overview"], &knownOverview); err != nil {
+		return fmt.Errorf("decoding encoded project overview: %w", err)
+	}
+	delete(overview, "categoryDefaults")
+	for key, value := range knownOverview {
+		overview[key] = value
+	}
+	known["overview"], err = json.Marshal(overview)
+	if err != nil {
+		return fmt.Errorf("encoding project overview: %w", err)
+	}
+	if manifest.Cover != nil {
+		cover := map[string]json.RawMessage{}
+		if raw, ok := fields["cover"]; ok && string(raw) != "null" {
+			if err := json.Unmarshal(raw, &cover); err != nil || cover == nil {
+				return fmt.Errorf("decoding project manifest cover: invalid JSON object")
+			}
+		}
+		knownCover := map[string]json.RawMessage{}
+		if err := json.Unmarshal(known["cover"], &knownCover); err != nil {
+			return fmt.Errorf("decoding encoded project cover: %w", err)
+		}
+		for _, key := range []string{"assetId", "url", "relativePath"} {
+			delete(cover, key)
+		}
+		for key, value := range knownCover {
+			cover[key] = value
+		}
+		known["cover"], err = json.Marshal(cover)
+		if err != nil {
+			return fmt.Errorf("encoding project cover: %w", err)
+		}
+	}
+	delete(fields, "cover")
+	for key, value := range known {
+		fields[key] = value
+	}
+	return WriteJSONFile(path, fields)
 }
 
 // ReadProjectManifestFile reads project.media.json.
@@ -114,6 +183,13 @@ func ReadProjectManifestFile(path string) (ProjectManifestFile, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return ProjectManifestFile{}, fmt.Errorf("reading %s: %w", filepath.Base(path), err)
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(data, &fields); err != nil || fields == nil {
+		return ProjectManifestFile{}, fmt.Errorf("decoding %s: invalid JSON object", filepath.Base(path))
+	}
+	if raw, ok := fields["styleVersions"]; ok && strings.TrimSpace(string(raw)) == "null" {
+		return ProjectManifestFile{}, fmt.Errorf("decoding %s: invalid styleVersions", filepath.Base(path))
 	}
 	var manifest ProjectManifestFile
 	if err := json.Unmarshal(data, &manifest); err != nil {
@@ -147,8 +223,9 @@ func NormalizeProjectManifestFile(project mediamcp.Project, current ProjectManif
 		},
 		// Cover is project metadata this function does not own; carry it through
 		// unchanged so normalizing never discards a user's cover.
-		Cover:     normalizeProjectManifestCover(current.Cover),
-		CreatedAt: createdAt,
+		Cover:         normalizeProjectManifestCover(current.Cover),
+		StyleVersions: current.StyleVersions,
+		CreatedAt:     createdAt,
 	}
 }
 

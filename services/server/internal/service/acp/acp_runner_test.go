@@ -220,7 +220,7 @@ func TestACPAgentRunnerPrepareProcessConfigForManagedACPBackends(t *testing.T) {
 		},
 	}
 
-	config, err := runner.prepareProcessConfig(context.Background(), "/usr/local/bin/opencode", []string{"acp"}, request)
+	config, err := runner.prepareProcessConfig(context.Background(), "opencode", request)
 	if err != nil {
 		t.Fatalf("prepareProcessConfig returned error: %v", err)
 	}
@@ -249,7 +249,7 @@ func TestACPAgentRunnerPrepareProcessConfigForManagedACPBackends(t *testing.T) {
 		t.Fatalf("profile key env = %q, want injected key", config.Env["MEDIAGO_AGENT_MODEL_MINIMAX_API_KEY"])
 	}
 
-	codexConfig, err := runner.prepareProcessConfig(context.Background(), "codex-acp", nil, request)
+	codexConfig, err := runner.prepareProcessConfig(context.Background(), "codex", request)
 	if err != nil {
 		t.Fatalf("prepareProcessConfig codex returned error: %v", err)
 	}
@@ -263,7 +263,7 @@ func TestACPAgentRunnerPrepareProcessConfigForManagedACPBackends(t *testing.T) {
 		t.Fatalf("codex env should not include OPENCODE_CONFIG_DIR: %#v", codexConfig.Env)
 	}
 
-	if _, err := runner.prepareProcessConfig(context.Background(), "custom-acp", nil, request); err != nil {
+	if _, err := runner.prepareProcessConfig(context.Background(), "", request); err != nil {
 		t.Fatalf("prepareProcessConfig custom returned error: %v", err)
 	}
 	if len(provider.requests) != 2 {
@@ -284,8 +284,7 @@ func TestACPAgentRunnerPrepareProcessConfigUsesPreRenderedInstructions(t *testin
 
 	if _, err := runner.prepareProcessConfig(
 		context.Background(),
-		"codex-acp",
-		nil,
+		"codex",
 		agentRunRequest{},
 		"pre-rendered instructions",
 	); err != nil {
@@ -2065,7 +2064,7 @@ func TestBuildACPPromptDoesNotInlineInjectedSystemOrUserPrompt(t *testing.T) {
 	}
 	if !strings.Contains(prompt, "# 工具使用原则") ||
 		!strings.Contains(prompt, "- 使用中文回复用户。") ||
-		!strings.Contains(prompt, "不要根据本机可用命令、Skills、MCP、环境变量或工具描述中的 Ark") {
+		!strings.Contains(prompt, "不要根据本机命令、Skills、MCP、环境变量或工具描述猜测第三方平台") {
 		t.Fatalf("prompt = %q, want general tool principles preserved", prompt)
 	}
 	if strings.Contains(prompt, "get_document") || strings.Contains(prompt, "replace_section") {

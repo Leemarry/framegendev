@@ -38,9 +38,13 @@ const isHistoryRoute = (pathname: string) =>
 export const resolveSidebarScreen = (
 	pathname: string,
 	_search: string,
-	{ projectId, workMode }: ResolveSidebarScreenOptions,
+	{ projectId }: ResolveSidebarScreenOptions,
 ): SidebarScreenId => {
 	if (isSettingsRoute(pathname)) return "settings";
+
+	// 风格反推是从创作首页的工具区进去的独立页，挂回 studio 首页这一屏；
+	// 不单独占一屏，摘掉这个功能时只要删掉这一行。
+	if (pathname === "/style-reverse") return "studio-types";
 
 	if (pathname === "/agent/archived") return "global-agent-archive";
 	if (pathname === "/agent") return "global-agent";
@@ -62,8 +66,9 @@ export const resolveSidebarScreen = (
 
 	if (pathname === "/projects") return "project";
 
+	// `/` 永远是项目管理：创作首页有独立的 /toolbox，不再按 workMode 分流，
+	// 否则两个页面共用一个 URL，切到创作模式后点「项目管理」回不去。
 	if (pathname === "/") {
-		if (workMode === "studio") return "studio-types";
 		return projectId ? "project" : "projects";
 	}
 
@@ -73,6 +78,13 @@ export const resolveSidebarScreen = (
 /** isRootScreen marks the level 1 screens, which slide out instead of stacking. */
 export const isRootScreen = (screen: SidebarScreenId) =>
 	screen === "projects" || screen === "studio-types";
+
+/**
+ * isStudioContentScreen marks the screens whose sidebar lists 创作内容（生成会话），
+ * 而不是项目文档。同一句「全局搜索」在两边搜的东西不是一个域，别共用一份结果。
+ */
+export const isStudioContentScreen = (screen: SidebarScreenId) =>
+	screen === "studio-types" || screen === "studio-conversations" || screen === "generation-history";
 
 /**
  * sidebarStackScreen maps every route screen onto a screen the current sidebar stack

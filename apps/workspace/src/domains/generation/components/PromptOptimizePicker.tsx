@@ -41,13 +41,11 @@ export const PromptOptimizePicker: React.FC<PromptOptimizePickerProps> = ({
 	const groups = useMemo(() => groupOptimizeItems(filtered), [filtered]);
 
 	return (
-		<div
-			className="flex min-h-0 flex-1 flex-col gap-[var(--generation-popover-gap)]"
-			style={{
-				maxHeight:
-					"min(27.5rem, calc(var(--radix-popover-content-available-height, 30rem) - var(--generation-popover-padding) * 2 - 0.5rem))",
-			}}
-		>
+		/*
+		 * 这一块是浮窗里唯一该滚的东西：给一个下限（约三条技能包），
+		 * 让下方的项目风格/追加区不再把它挤到只剩一行。
+		 */
+		<div className="flex min-h-[11rem] min-w-0 flex-1 flex-col gap-[var(--generation-popover-gap)] px-[var(--generation-popover-padding-lg)] pb-[var(--generation-popover-padding-lg)]">
 			<div className="relative shrink-0">
 				<Search className="absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
 				<input
@@ -73,7 +71,8 @@ export const PromptOptimizePicker: React.FC<PromptOptimizePickerProps> = ({
 						const Icon = group.icon;
 						return (
 							<section key={group.id} className="mb-2 last:mb-0">
-								<div className="flex items-center gap-1.5 px-1 py-1 text-2xs font-semibold text-muted-foreground">
+								{/* 分组标题吸顶：技能包一多，滚动时还能知道自己在哪一类里。 */}
+								<div className="sticky top-0 z-[1] flex items-center gap-1.5 bg-popover px-1 py-1 text-2xs font-semibold text-muted-foreground">
 									<Icon className="size-3" />
 									<span>{group.label}</span>
 									<span className="text-muted-foreground/60">({group.items.length})</span>

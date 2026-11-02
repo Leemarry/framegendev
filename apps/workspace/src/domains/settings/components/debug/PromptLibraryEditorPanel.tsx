@@ -299,20 +299,6 @@ export const PromptLibraryEditorPanel: React.FC<{ showActions?: boolean }> = ({
 		}
 	};
 
-	const confirmDeletePreset = () => {
-		if (!selectedPreset) return;
-		const isUserCreated = selectedPreset.source === "user" && !selectedPreset.overridden;
-		void confirmDialog({
-			title: "删除提示词预设？",
-			description: isUserCreated
-				? `确定要删除“${selectedPreset.name}”吗？此操作无法撤销。`
-				: `确定要删除“${selectedPreset.name}”吗？来自包的预设会从列表中隐藏。`,
-			confirmLabel: "删除",
-			confirmIcon: <Trash2 className="size-4" />,
-			onConfirm: deletePreset,
-		});
-	};
-
 	const resetPreset = async () => {
 		if (!selectedPreset || !canResetPreset) return false;
 		setIsResetting(true);
@@ -365,7 +351,7 @@ export const PromptLibraryEditorPanel: React.FC<{ showActions?: boolean }> = ({
 						<Button
 							type="button"
 							variant="destructive"
-							onClick={confirmDeletePreset}
+							onClick={() => void deletePreset()}
 							disabled={isDeleting}
 						>
 							{isDeleting ? (

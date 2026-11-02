@@ -1,5 +1,6 @@
 import httpClient from "@/shared/lib/http";
 import type { PromptPresetCategory } from "@/domains/generation/api/prompt-presets";
+import type { GenerationProjectStyleSnapshot } from "@/api/types/generation";
 import type {
 	CreateWorkspaceProjectRequest as GeneratedCreateWorkspaceProjectRequest,
 	ProjectBrief,
@@ -68,8 +69,18 @@ export interface ProjectConfig {
 	description: string;
 	overview: ProjectOverviewConfig;
 	cover?: ProjectCover;
+	styleVersions?: ProjectStyleVersion[];
+	projectStyleSupported?: boolean;
+	projectStyleDeleteSupported?: boolean;
 	createdAt: string;
 }
+
+export type ProjectStyleVersion = GenerationProjectStyleSnapshot;
+
+export const formatProjectStyleVersion = (version: string) => {
+	const date = new Date(version);
+	return Number.isNaN(date.getTime()) ? version : date.toLocaleString();
+};
 
 export interface ProjectOverviewConfigPatch {
 	categoryDefaults?: ProjectCategoryDefaults | null;
@@ -79,6 +90,8 @@ export interface ProjectConfigPatch {
 	overview?: ProjectOverviewConfigPatch | null;
 	/** 省略表示保持原封面；所有字段为空的对象表示清除封面。 */
 	cover?: ProjectCover | null;
+	style?: { name: string; prompt: string; referenceAssetIds?: string[] };
+	deleteStyleVersion?: string;
 }
 
 export interface ProjectConfigMutationResult {
@@ -180,6 +193,14 @@ export const updateProjectConfig = async (projectId: string, payload: ProjectCon
 	};
 };
 
+/** Re-registers verified packaged reference images without changing their files. */
+export const restoreProjectStyleReferences = async (projectId: string) => {
+	const response = await httpClient.post<{ assetIds: Record<string, string> }>(
+		`${projectsKey}/${encodeURIComponent(projectId)}/style-references/restore`,
+	);
+	return response.data.assetIds;
+};
+
 export const projectBriefKey = (projectId: string) =>
 	`${projectsKey}/${encodeURIComponent(projectId)}/brief`;
 
@@ -241,8 +262,39 @@ const normalizeProjectConfig = (config: Partial<ProjectConfig> | undefined): Pro
 		categoryDefaults: config?.overview?.categoryDefaults ?? {},
 	},
 	cover: normalizeProjectCover(config?.cover),
+	styleVersions: normalizeProjectStyleVersions(config?.styleVersions),
+	projectStyleSupported: config?.projectStyleSupported === true,
+	projectStyleDeleteSupported: config?.projectStyleDeleteSupported === true,
 	createdAt: config?.createdAt ?? "",
 });
+
+/** Invalid stored versions must be reported, never replaced by an empty list. */
+const normalizeProjectStyleVersions = (value: unknown): ProjectStyleVersion[] | undefined => {
+	if (value === undefined) return undefined;
+	if (!Array.isArray(value)) throw new Error("项目风格版本数据无效");
+	const versions = new Set<string>();
+	for (const item of value) {
+		if (!item || typeof item !== "object" || Array.isArray(item))
+			throw new Error("项目风格版本数据无效");
+		const record = item as Record<string, unknown>;
+		if (
+			typeof record.version !== "string" ||
+			!record.version.trim() ||
+			versions.has(record.version) ||
+			typeof record.name !== "string" ||
+			typeof record.prompt !== "string" ||
+			!record.prompt.trim() ||
+			(record.deleted !== undefined && typeof record.deleted !== "boolean") ||
+			(record.referenceAssetIds !== undefined &&
+				(!Array.isArray(record.referenceAssetIds) ||
+					record.referenceAssetIds.some((id) => typeof id !== "string" || !id.trim())))
+		) {
+			throw new Error("项目风格版本数据无效");
+		}
+		versions.add(record.version);
+	}
+	return value.filter((item) => !(item as { deleted?: boolean }).deleted) as ProjectStyleVersion[];
+};
 
 /** 封面只有全部字段为空时才视为未设置，和服务端保持同一判定。 */
 export const normalizeProjectCover = (cover?: ProjectCover | null): ProjectCover | undefined => {

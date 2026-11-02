@@ -14,6 +14,7 @@ import (
 	"github.com/mediago-dev/mediago-drama/services/server/internal/http/dto"
 	httpresponse "github.com/mediago-dev/mediago-drama/services/server/internal/http/response"
 	service "github.com/mediago-dev/mediago-drama/services/server/internal/service/generation"
+	"github.com/mediago-dev/mediago-drama/services/server/internal/service/textcompletion"
 )
 
 // GenerationTaskService supplies generation task operations.
@@ -45,6 +46,7 @@ type GenerationTaskService interface {
 	UpdateSelectedGenerationAsset(projectID string, payload dto.UpdateSelectedGenerationAssetRequest) (dto.UpdateSelectedGenerationAssetResponse, int, error)
 	DeleteSelectedGenerationAsset(projectID string, id string) (bool, error)
 	GetGenerationTask(id string) (dto.GenerationTaskRecord, bool, error)
+	CancelGenerationTask(id string) (dto.GenerationTaskRecord, bool, error)
 	UpdateGenerationTaskAsset(id string, assetIndex int, patch dto.UpdateGenerationTaskAssetRequest) (dto.GenerationTaskRecord, bool, error)
 	DeleteGenerationTaskAsset(id string, assetIndex int) (dto.GenerationTaskRecord, bool, error)
 	DeleteGenerationTask(id string) (dto.GenerationTasksResponse, bool, error)
@@ -1080,6 +1082,41 @@ func (handler GenerationTasks) HandleGenerationTask(context *gin.Context) {
 	httpresponse.OK(context, task)
 }
 
+// HandleCancelGenerationTask godoc
+// @Summary 取消单条生成任务
+// @Description 用户显式取消时调用：立刻停掉这条任务的等待与上游请求，状态落为 canceled。
+// @Description 只会由用户点击触发；切换角色、关闭弹窗都不会调用它。
+// @Tags Generation
+// @Produce json
+// @Param taskId path string true "Task ID"
+// @Success 200 {object} SwaggerEnvelope
+// @Failure 404 {object} SwaggerEnvelope
+// @Failure 409 {object} SwaggerEnvelope "任务已结束，无需取消"
+// @Failure 500 {object} SwaggerEnvelope
+// @Router /api/v1/generation/tasks/{taskId}/cancel [post]
+func (handler GenerationTasks) HandleCancelGenerationTask(context *gin.Context) {
+	id, ok := requiredPathParam(context, "taskId", "taskId")
+	if !ok {
+		return
+	}
+
+	task, found, err := handler.service.CancelGenerationTask(id)
+	if err != nil {
+		if errors.Is(err, service.ErrGenerationTaskNotCancelable) {
+			httpresponse.Error(context, http.StatusConflict, "这条任务已经结束，无法取消。")
+			return
+		}
+		httpresponse.Fail(context, http.StatusInternalServerError, "internal error", err)
+		return
+	}
+	if !found {
+		httpresponse.Error(context, http.StatusNotFound, "generation task not found")
+		return
+	}
+
+	httpresponse.OK(context, task)
+}
+
 // HandleUpdateGenerationTaskAsset godoc
 // @Summary 更新生成任务资产
 // @Description 更新生成任务中某个结果资产的元数据。
@@ -1201,4 +1238,21 @@ func (handler GenerationTasks) HandleDeleteGenerationTask(context *gin.Context) 
 	}
 
 	httpresponse.OK(context, tasks)
+}
+
+// HandleLocalTextAgents godoc
+// @Summary 检测已安装并配置的本地文本 Agent 及模型
+// @Tags Generation
+// @Produce json
+// @Success 200 {object} SwaggerEnvelope
+// @Router /api/v1/generation/text-agents [get]
+func (handler GenerationTasks) HandleLocalTextAgents(c *gin.Context) {
+	provider, ok := handler.service.(interface {
+		LocalTextAgents(context.Context) []textcompletion.LocalAgent
+	})
+	if !ok {
+		httpresponse.OK(c, []textcompletion.LocalAgent{})
+		return
+	}
+	httpresponse.OK(c, provider.LocalTextAgents(c.Request.Context()))
 }

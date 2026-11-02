@@ -25,6 +25,9 @@ func routeCatalog() routeCatalogIndex {
 		for _, group := range ModelFamilyGroups() {
 			routes = append(routes, group.Routes...)
 		}
+		for index := range routes {
+			routes[index].VisionCapable = supportsVisionInput(routes[index])
+		}
 
 		routesByID := make(map[string]ModelRoute, len(routes))
 		routesByLegacyModelID := make(map[string]ModelRoute)

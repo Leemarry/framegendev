@@ -80,6 +80,10 @@ const { catalog } = vi.hoisted(() => ({
 	},
 }));
 
+vi.mock("@/domains/generation/hooks/useLocalTextAgents", () => ({
+	useLocalTextAgents: () => ({ agents: [], isLoading: false, error: undefined, refresh: vi.fn() }),
+}));
+
 vi.mock("swr", () => ({
 	default: () => ({
 		data: catalog,

@@ -61,6 +61,9 @@ func TestConsumeStopsWhenHandlerFails(t *testing.T) {
 }
 
 func TestRunRequiresCommand(t *testing.T) {
+	for _, key := range []string{"PATH", "LOCALAPPDATA", "ProgramFiles", "ProgramFiles(x86)"} {
+		t.Setenv(key, t.TempDir())
+	}
 	runner := &CLIRunner{}
 	if _, err := runner.Run(context.Background(), RunRequest{Cwd: t.TempDir(), Task: "hi"}, nil); err == nil {
 		t.Fatal("Run without a command should fail")

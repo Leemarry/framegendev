@@ -64,3 +64,54 @@ it("never falls back to an available model or silently drops a missing prompt pa
 		),
 	).toBeNull();
 });
+
+it("sends only append content when optimization is disabled", () => {
+	const promptItems = [
+		{ id: "style", name: "风格", prompt: "原样风格", categoryLabel: "风格" },
+		{ id: "layout", name: "版式", prompt: "原样版式", categoryLabel: "版式" },
+	];
+	const settings = rememberedImageBatchSettings(
+		catalog,
+		{
+			routeId: "r",
+			usePromptOptimization: false,
+			promptOptimizeDirect: true,
+			promptOptimizeItemId: "style",
+			usePromptSupplement: true,
+			promptSupplementItemIds: ["layout"],
+			promptSupplementText: "补充原文",
+		},
+		promptItems,
+	);
+	expect(settings?.promptOptimization).toBeUndefined();
+	expect(settings?.promptSupplements).toEqual([
+		{ referenceId: "layout", referenceName: "版式", referencePrompt: "原样版式" },
+		{ referenceName: "补充内容", referencePrompt: "补充原文" },
+	]);
+	expect(
+		rememberedImageBatchSettings(
+			catalog,
+			{
+				routeId: "r",
+				promptOptimizeDirect: true,
+				promptOptimizeItemId: "missing",
+			},
+			promptItems,
+		)?.promptOptimization,
+	).toBeUndefined();
+});
+
+it("restores an inline supplement for direct remembered generation", () => {
+	const settings = rememberedImageBatchSettings(
+		catalog,
+		{
+			routeId: "r",
+			usePromptSupplement: true,
+			promptSupplementInlineItems: [{ referenceName: "附加", referencePrompt: "附加原文" }],
+		},
+		[],
+	);
+	expect(settings?.promptSupplements).toEqual([
+		{ referenceName: "附加", referencePrompt: "附加原文" },
+	]);
+});

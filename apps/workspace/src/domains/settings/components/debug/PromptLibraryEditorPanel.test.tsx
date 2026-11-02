@@ -211,7 +211,7 @@ describe("PromptLibraryEditorPanel", () => {
 		expect(allFilter.getAttribute("aria-pressed")).toBe("true");
 	});
 
-	it("confirms before deleting a user prompt preset", async () => {
+	it("deletes a user prompt preset directly without confirmation", async () => {
 		vi.mocked(listPromptPresetIndex).mockResolvedValue([
 			{
 				id: "custom-style",
@@ -228,11 +228,8 @@ describe("PromptLibraryEditorPanel", () => {
 		await screen.findByText("自定义风格");
 		fireEvent.click(await screen.findByRole("button", { name: "删除" }));
 
-		expect(deletePromptPreset).not.toHaveBeenCalled();
-		const dialog = await screen.findByRole("alertdialog", { name: "删除提示词预设？" });
-		fireEvent.click(within(dialog).getByRole("button", { name: "删除" }));
-
 		await waitFor(() => expect(deletePromptPreset).toHaveBeenCalledWith("custom-style"));
+		expect(screen.queryByRole("alertdialog", { name: "删除提示词预设？" })).not.toBeInTheDocument();
 	});
 
 	it("does not offer reset for a default pack prompt preset", async () => {

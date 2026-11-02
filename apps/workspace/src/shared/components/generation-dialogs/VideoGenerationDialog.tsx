@@ -1,5 +1,5 @@
 import type React from "react";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { GenerationAsset, SelectedGenerationAsset } from "@/domains/generation/api/generation";
 import { GenerationModalShell } from "@/domains/documents/components/GenerationModalShell";
 import { DocumentSectionGenerator } from "@/domains/documents/components/DocumentSectionGenerator";
@@ -9,6 +9,14 @@ import {
 	type MediaGenerationWorkspaceProps,
 } from "@/domains/generation/components/MediaGenerationWorkspace";
 import { GlobalToolboxButton } from "@/domains/workspace/components/GlobalToolboxDrawer";
+import { usePromptOptimizeDelegate } from "@/domains/generation/hooks/usePromptOptimizeDelegate";
+import { useSectionGenerationActivity } from "@/domains/generation/hooks/useSectionGenerationActivity";
+import {
+	generationActivityRailState,
+	sectionGenerationActivityOf,
+} from "@/domains/generation/lib/section-generation-activity";
+import { taskTypeForCategory } from "@/domains/generation/lib/prompt-categories";
+import { useDocumentsStore } from "@/domains/documents/stores";
 import { Button } from "@/shared/components/ui/button";
 import { GenerationTargetRail } from "./GenerationTargetRail";
 import { WorkflowGenerationSurface } from "@/domains/generation/components/WorkflowGenerationSurface";
@@ -86,13 +94,72 @@ export const VideoGenerationDialog: React.FC<VideoGenerationDialogProps> = ({
 		? `${activeSection.documentId}:${activeSection.blockId}`
 		: workspaceProps?.historyScopeId;
 	useEffect(() => setMaterialLibraryOpen(false), [sectionKey]);
+
+	const resolvedProjectId = projectId ?? workspaceProps?.projectId;
+	const documents = useDocumentsStore((state) => state.documents);
+	const documentMetaById = useMemo(
+		() => new Map(documents.map((document) => [document.id, document])),
+		[documents],
+	);
+	// 提示词草稿按镜头分开存：切换镜头不会清，后台跑完的优化稿也能落回它自己的镜头。
+	const [drafts, setDrafts] = useState<Record<string, string>>({});
+	const optimizeTargetKey = sectionKey ?? "";
+	const delegateTargets = useMemo(() => {
+		if (!activeSection || !optimizeTargetKey) return [];
+		const document = documentMetaById.get(activeSection.documentId);
+		return [
+			{
+				capabilityId: taskTypeForCategory(document?.category),
+				documentContext: {
+					...(resolvedProjectId ? { projectId: resolvedProjectId } : {}),
+					documentId: activeSection.documentId,
+					sectionId: activeSection.blockId,
+					...(document?.version !== undefined ? { documentVersion: document.version } : {}),
+				},
+				key: optimizeTargetKey,
+				title: activeSection.headingText,
+			},
+		];
+	}, [activeSection, documentMetaById, optimizeTargetKey, resolvedProjectId]);
+	const { delegate, optimizeStatusByTarget } = usePromptOptimizeDelegate({
+		kind: "video",
+		onResult: (key, prompt) =>
+			setDrafts((previous) =>
+				previous[key] === prompt ? previous : { ...previous, [key]: prompt },
+			),
+		projectId: resolvedProjectId,
+		targets: delegateTargets,
+	});
+	const handleDraftChange = (prompt: string) =>
+		setDrafts((previous) =>
+			previous[optimizeTargetKey] === prompt
+				? previous
+				: { ...previous, [optimizeTargetKey]: prompt },
+		);
+
 	const resourceTargets =
 		targets ?? (activeSection ? [{ id: sectionKey!, title: activeSection.headingText }] : []);
+	// 外面（资源栏批量/别的窗口）发起的生成，侧栏也要显示「生成中」，不用点进去才发现。
+	const activityBySection = useSectionGenerationActivity({
+		kind: "video",
+		projectId: resolvedProjectId,
+	});
+	const activeGenerationActivity = activeSection
+		? sectionGenerationActivityOf(
+				activityBySection,
+				activeSection.documentId,
+				activeSection.blockId,
+			)
+		: undefined;
 	const rightPane =
 		resourceTargets.length > 0 ? (
 			<GenerationTargetRail
 				kind="video"
-				targets={resourceTargets}
+				targets={resourceTargets.map((target) => ({
+					...target,
+					generation: generationActivityRailState(activityBySection.get(target.id)),
+					status: optimizeStatusByTarget[target.id],
+				}))}
 				activeId={activeTargetId ?? sectionKey}
 				onSelect={onSelectTarget}
 			/>
@@ -158,9 +225,12 @@ export const VideoGenerationDialog: React.FC<VideoGenerationDialogProps> = ({
 						key={workspaceProps.historyScopeId}
 						{...workspaceProps}
 						kind="video"
+						sectionGenerationActivity={activeGenerationActivity}
 						viewMode="history"
 						materialLibraryImportOpen={materialLibraryOpen}
 						onMaterialLibraryImportOpenChange={setMaterialLibraryOpen}
+						promptOptimizeDelegate={delegate}
+						promptOptimizeTargetKey={optimizeTargetKey}
 						showMaterialLibraryImportCard
 					/>
 				)}
@@ -198,6 +268,10 @@ export const VideoGenerationDialog: React.FC<VideoGenerationDialogProps> = ({
 					kind="video"
 					materialLibraryImportOpen={materialLibraryOpen}
 					projectId={projectId}
+					promptDraft={drafts[optimizeTargetKey]}
+					onPromptDraftChange={handleDraftChange}
+					promptOptimizeDelegate={delegate}
+					promptOptimizeTargetKey={optimizeTargetKey}
 					resolveLatestSection={resolveLatestSection}
 					section={activeSection}
 					selectedAssetKeys={selectedAssetKeys}

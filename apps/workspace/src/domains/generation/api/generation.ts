@@ -1,6 +1,7 @@
 import httpClient from "@/shared/lib/http";
 import { apiURL } from "@/shared/lib/api-base";
 import { ManagedEventSource } from "@/shared/lib/sse/managed-event-source";
+import { getProjectConfig } from "@/domains/projects/api/projects";
 import type {
 	Capabilities,
 	GenerationBatchResponse as GeneratedGenerationBatchResponse,
@@ -290,9 +291,22 @@ export const projectGenerationConversation = (
 
 const generationRequestTimeoutMs = 1_000_000;
 const generationPollTimeoutMs = 45_000;
+// 取消只是一次写库 + 掐断上游，必须立刻返回；卡住的话界面会比生成本身还难用。
+const generationCancelTimeoutMs = 15_000;
 
 export const getGenerationModels = async () => {
 	const response = await httpClient.get<GenerationModelsResponse>(generationModelsKey);
+	return response.data;
+};
+
+export interface LocalTextAgent {
+	id: string;
+	name: string;
+	models: { id: string; name: string }[];
+}
+export const localTextAgentsKey = "/generation/text-agents";
+export const getLocalTextAgents = async (): Promise<LocalTextAgent[]> => {
+	const response = await httpClient.get<LocalTextAgent[]>(localTextAgentsKey, { timeout: 90000 });
 	return response.data;
 };
 
@@ -571,6 +585,21 @@ export const retryGenerationTask = async (id: string) => {
 	return response.data;
 };
 
+/**
+ * 取消一条正在跑的生成任务。
+ *
+ * 只由用户显式点击「取消生成 / 停止」触发。切换角色、关闭弹窗、离开页面都
+ * 不该调用它——那些是看别的视图，不是放弃这次生成。
+ */
+export const cancelGenerationTask = async (id: string) => {
+	const response = await httpClient.post<GenerationTask>(
+		`/generation/tasks/${encodeURIComponent(id)}/cancel`,
+		undefined,
+		{ timeout: generationCancelTimeoutMs },
+	);
+	return normalizeGenerationTask(response.data);
+};
+
 export const deleteGenerationTask = async (id: string) => {
 	const response = await httpClient.delete<GenerationTasksResponse>(
 		`/generation/tasks/${encodeURIComponent(id)}`,
@@ -628,6 +657,7 @@ export const importGenerationMediaAssets = async (request: ImportGenerationMedia
 };
 
 export const sendGenerationMessage = async (request: GenerationMessageRequest) => {
+	await ensureProjectStyleSupport([request]);
 	const payload = generationMessagePayload(request);
 	const response = await httpClient.post<GenerationMessageResponse>(
 		`${generationConversationsKey}/${encodeURIComponent(payload.sessionId)}/messages`,
@@ -640,6 +670,12 @@ export const sendGenerationMessage = async (request: GenerationMessageRequest) =
 };
 
 export const sendGenerationBatch = async (request: GenerationBatchRequest) => {
+	await ensureProjectStyleSupport(
+		request.items.map((item) => ({
+			...item.request,
+			projectId: item.request.projectId || request.projectId,
+		})),
+	);
 	const response = await httpClient.post<GenerationBatchResponse>(generationBatchesKey, request, {
 		timeout: generationRequestTimeoutMs,
 	});
@@ -671,6 +707,7 @@ export const cancelGenerationBatch = async (batchId: string) => {
 };
 
 export const sendPromptOptimizedGenerationMessage = async (request: GenerationMessageRequest) => {
+	await ensureProjectStyleSupport([request]);
 	const payload = generationMessagePayload(request);
 	const response = await httpClient.post<GenerationOptimizeAndGenerateResponse>(
 		`${generationConversationsKey}/${encodeURIComponent(payload.sessionId)}/messages/optimize-and-generate`,
@@ -681,6 +718,23 @@ export const sendPromptOptimizedGenerationMessage = async (request: GenerationMe
 	);
 	return response.data;
 };
+
+async function ensureProjectStyleSupport(requests: GenerationMessageRequest[]) {
+	const projectIds = new Set<string>();
+	for (const request of requests) {
+		if (!request.projectStyle || request.projectStyle.mode === "none") continue;
+		const projectId = request.projectId?.trim();
+		if (!projectId) throw new Error("使用项目风格需要选择项目。");
+		projectIds.add(projectId);
+	}
+	await Promise.all(
+		[...projectIds].map(async (projectId) => {
+			const config = await getProjectConfig(projectId);
+			if (!config.projectStyleSupported)
+				throw new Error("当前后端不支持项目风格，请更新并重启后端，或选择本次不使用项目风格。");
+		}),
+	);
+}
 
 export const previewGenerationVoice = async (request: GenerationVoicePreviewRequest) => {
 	const response = await httpClient.post<GenerationVoicePreviewResponse>(
@@ -871,7 +925,13 @@ const parseSSEBlock = (block: string): GenerationTextStreamEvent | null => {
 	}
 	if (dataLines.length === 0) return null;
 
-	const parsed = JSON.parse(dataLines.join("\n")) as GenerationTextStreamEvent;
+	// SSE 分块可能携带残缺数据、心跳或注释行，解析失败不应中断整条生成流。
+	let parsed: GenerationTextStreamEvent;
+	try {
+		parsed = JSON.parse(dataLines.join("\n")) as GenerationTextStreamEvent;
+	} catch {
+		return null;
+	}
 	return {
 		...parsed,
 		type: parsed.type || eventType || "message",

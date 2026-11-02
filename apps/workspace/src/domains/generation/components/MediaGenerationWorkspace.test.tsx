@@ -59,13 +59,19 @@ const generationApiMocks = vi.hoisted(() => ({
 		}),
 	),
 	previewGenerationVoice: vi.fn(),
+	deleteSelectedGenerationAsset: vi.fn(async () => ({ deleted: true })),
 	selectedGenerationAssetsQueryKey: vi.fn((projectId: string) => [
 		"generation-selected-assets",
 		projectId,
 	]),
 	streamGenerationText: vi.fn(),
 	updateSelectedGenerationAsset: vi.fn(
-		async (_projectId: string, _request: Record<string, unknown>) => ({}),
+		async (_projectId: string, request: Record<string, unknown>) =>
+			request.selected === false
+				? { deleted: true }
+				: {
+						asset: { id: "selected-test", kind: "image", resourceType: "character", assetIndex: 0 },
+					},
 	),
 }));
 const mediaApiMocks = vi.hoisted(() => ({
@@ -94,6 +100,7 @@ vi.mock("@/domains/generation/api/generation", async (importOriginal) => {
 		...actual,
 		createGenerationConversation: generationApiMocks.createGenerationConversation,
 		previewGenerationVoice: generationApiMocks.previewGenerationVoice,
+		deleteSelectedGenerationAsset: generationApiMocks.deleteSelectedGenerationAsset,
 		selectedGenerationAssetsQueryKey: generationApiMocks.selectedGenerationAssetsQueryKey,
 		streamGenerationText: generationApiMocks.streamGenerationText,
 		updateSelectedGenerationAsset: generationApiMocks.updateSelectedGenerationAsset,
@@ -1606,6 +1613,101 @@ describe("MediaGenerationWorkspace", () => {
 		);
 	});
 
+	it("removes the authoritative selected row when a generated asset has both an asset id and a task", async () => {
+		const entry: GenerationEntry = {
+			...imageEntry,
+			id: "task-primary",
+			assets: [
+				{
+					kind: "image",
+					assetId: "media-a",
+					taskId: "task-primary",
+					slotIndex: 0,
+					url: "/api/v1/media-assets/media-a/content",
+				},
+			],
+		};
+		vi.mocked(useGenerationWorkspace).mockReturnValue({
+			...workspaceDefaults,
+			orderedGenerationEntries: [entry],
+		} as unknown as ReturnType<typeof useGenerationWorkspace>);
+		render(
+			<MediaGenerationWorkspace
+				historyScopeId="history-a"
+				initialPrompt=""
+				kind="image"
+				projectId="project-a"
+				selectedAssetKeys={["image:/api/v1/media-assets/media-a/content"]}
+				selectedAssetKeysPersisted
+				selectedGenerationAssets={[
+					{
+						id: "selected-by-task",
+						kind: "image",
+						resourceType: "character",
+						assetIndex: 0,
+						sourceAssetIndex: 0,
+						sourceTaskId: "task-primary",
+						mediaAssetId: "media-a",
+					},
+				]}
+				selectedAssetResourceId="section-a"
+				taskType="character"
+				viewMode="history"
+			/>,
+		);
+		fireEvent.click(screen.getByRole("checkbox", { name: "取消选入结果" }));
+		await waitFor(() =>
+			expect(generationApiMocks.deleteSelectedGenerationAsset).toHaveBeenCalledWith(
+				"project-a",
+				"selected-by-task",
+			),
+		);
+		expect(generationApiMocks.updateSelectedGenerationAsset).not.toHaveBeenCalled();
+	});
+
+	it("restores the checkmark when the selected row could not be removed", async () => {
+		generationApiMocks.deleteSelectedGenerationAsset.mockResolvedValueOnce({ deleted: false });
+		const entry: GenerationEntry = {
+			...imageEntry,
+			id: "task-primary",
+			assets: [{ kind: "image", assetId: "media-a", url: "/api/v1/media-assets/media-a/content" }],
+		};
+		vi.mocked(useGenerationWorkspace).mockReturnValue({
+			...workspaceDefaults,
+			orderedGenerationEntries: [entry],
+		} as unknown as ReturnType<typeof useGenerationWorkspace>);
+		render(
+			<MediaGenerationWorkspace
+				historyScopeId="history-a"
+				initialPrompt=""
+				kind="image"
+				projectId="project-a"
+				selectedAssetKeys={["image:/api/v1/media-assets/media-a/content"]}
+				selectedAssetKeysPersisted
+				selectedGenerationAssets={[
+					{
+						id: "selected-by-task",
+						kind: "image",
+						resourceType: "character",
+						assetIndex: 0,
+						mediaAssetId: "media-a",
+					},
+				]}
+				selectedAssetResourceId="section-a"
+				taskType="character"
+				viewMode="history"
+			/>,
+		);
+		fireEvent.click(screen.getByRole("checkbox", { name: "取消选入结果" }));
+		await waitFor(() =>
+			expect(toastMocks.error).toHaveBeenCalledWith("主图已变化，请刷新后重试。"),
+		);
+		expect(screen.getByRole("checkbox", { name: "取消选入结果" })).toHaveAttribute(
+			"aria-checked",
+			"true",
+		);
+	});
+
 	it("ignores an older failed selection save after a newer toggle", async () => {
 		const selectedEntry: GenerationEntry = {
 			...imageEntry,
@@ -1784,7 +1886,9 @@ describe("MediaGenerationWorkspace", () => {
 		};
 		generationApiMocks.updateSelectedGenerationAsset
 			.mockRejectedValueOnce(new Error("backend unavailable"))
-			.mockResolvedValueOnce({});
+			.mockResolvedValueOnce({
+				asset: { id: "selected-test", kind: "image", resourceType: "character", assetIndex: 0 },
+			});
 		vi.mocked(useGenerationWorkspace).mockReturnValue({
 			...workspaceDefaults,
 			activeEntryId: selectedEntry.id,
@@ -2412,16 +2516,18 @@ describe("MediaGenerationWorkspace", () => {
 		expect(setPrompt).toHaveBeenCalledWith("optimized prompt");
 	});
 
-	it("uses typed text as the optimization reference when no prompt pack is selected", async () => {
+	it("includes append text in ordinary generation without calling optimization", async () => {
+		const submitGeneration = vi.fn();
 		vi.mocked(useGenerationWorkspace).mockReturnValue({
 			...workspaceDefaults,
 			catalog: textGenerationCatalog,
 			prompt: "原始角色提示词",
 			promptReferenceItems: [promptInsertItem],
 			setPrompt: vi.fn(),
+			submitGeneration,
 		} as unknown as ReturnType<typeof useGenerationWorkspace>);
 
-		render(
+		const { container } = render(
 			<MediaGenerationWorkspace
 				historyScopeId="history-a"
 				initialPrompt="原始角色提示词"
@@ -2432,23 +2538,20 @@ describe("MediaGenerationWorkspace", () => {
 		);
 
 		fireEvent.click(screen.getByRole("button", { name: "优化提示词" }));
-		fireEvent.change(screen.getByRole("textbox", { name: "优化参考或补充要求" }), {
+		fireEvent.change(screen.getByRole("textbox", { name: "补充内容" }), {
 			target: { value: "电影感镜头，镜头更慢" },
 		});
-		await waitFor(() => expect(screen.getByRole("button", { name: "优化" })).toBeEnabled());
-		fireEvent.click(screen.getByRole("button", { name: "优化" }));
-
-		await waitFor(() => expect(generationApiMocks.streamGenerationText).toHaveBeenCalled());
-		const [request] = generationApiMocks.streamGenerationText.mock.calls[0];
-		expect(request.prompt).toBe("原始角色提示词");
-		expect(request.promptOptimization).toMatchObject({
-			referenceName: "自定义参考",
-			referencePrompt: "电影感镜头，镜头更慢",
-		});
-		expect((request.promptOptimization as { referenceId?: string }).referenceId).toBeUndefined();
+		fireEvent.submit(container.querySelector("form") as HTMLFormElement);
+		await waitFor(() =>
+			expect(submitGeneration).toHaveBeenCalledWith({
+				projectStyle: { mode: "current" },
+				promptSupplements: [{ referenceName: "补充内容", referencePrompt: "电影感镜头，镜头更慢" }],
+			}),
+		);
+		expect(generationApiMocks.streamGenerationText).not.toHaveBeenCalled();
 	});
 
-	it("sends typed text beside a selected prompt pack as extra requirements", async () => {
+	it("does not send appended text to the optimization model", async () => {
 		vi.mocked(useGenerationWorkspace).mockReturnValue({
 			...workspaceDefaults,
 			catalog: textGenerationCatalog,
@@ -2469,7 +2572,7 @@ describe("MediaGenerationWorkspace", () => {
 
 		fireEvent.click(screen.getByRole("button", { name: "优化提示词" }));
 		fireEvent.click(screen.getByRole("button", { name: /电影质感/ }));
-		fireEvent.change(screen.getByRole("textbox", { name: "优化参考或补充要求" }), {
+		fireEvent.change(screen.getByRole("textbox", { name: "补充内容" }), {
 			target: { value: "保留风铃声音" },
 		});
 		await waitFor(() => expect(screen.getByRole("button", { name: "优化" })).toBeEnabled());
@@ -2478,10 +2581,10 @@ describe("MediaGenerationWorkspace", () => {
 		await waitFor(() => expect(generationApiMocks.streamGenerationText).toHaveBeenCalled());
 		const [request] = generationApiMocks.streamGenerationText.mock.calls[0];
 		expect(request.promptOptimization).toMatchObject({
-			instructions: "保留风铃声音",
 			referenceName: "电影质感",
 			referencePrompt: "cinematic lighting, detailed composition",
 		});
+		expect(JSON.stringify(request)).not.toContain("保留风铃声音");
 	});
 
 	it("lists and resolves a protected prompt pack without exposing its body", async () => {
@@ -2555,11 +2658,15 @@ describe("MediaGenerationWorkspace", () => {
 
 		fireEvent.click(screen.getByRole("button", { name: "优化提示词" }));
 		fireEvent.click(screen.getByRole("button", { name: /电影质感/ }));
+		fireEvent.change(screen.getByRole("textbox", { name: "补充内容" }), {
+			target: { value: "原样追加" },
+		});
 		await waitFor(() => expect(screen.getByRole("button", { name: "优化并生成" })).toBeEnabled());
 		fireEvent.click(screen.getByRole("button", { name: "优化并生成" }));
 
 		await waitFor(() =>
 			expect(submitGeneration).toHaveBeenCalledWith({
+				projectStyle: { mode: "current" },
 				/*
 				 * 提示词没改过时不传 override：服务端按 documentContext 回填段原文，
 				 * 分镜段的标题与时长只有文档里才有。
@@ -2575,6 +2682,7 @@ describe("MediaGenerationWorkspace", () => {
 					scopeId: "agent",
 					sessionId: "project-a-text",
 				}),
+				promptSupplements: [{ referenceName: "补充内容", referencePrompt: "原样追加" }],
 				sourceRefs: [],
 			}),
 		);
@@ -2611,6 +2719,7 @@ describe("MediaGenerationWorkspace", () => {
 
 		await waitFor(() =>
 			expect(submitGeneration).toHaveBeenCalledWith({
+				projectStyle: { mode: "current" },
 				promptOptimization: expect.objectContaining({
 					capabilityId: "studio",
 					conversationTitle: "项目 · 提示词生成",

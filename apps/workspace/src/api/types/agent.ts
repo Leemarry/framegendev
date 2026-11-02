@@ -84,6 +84,9 @@ export interface AgentBackend {
 	name: string;
 	command: string;
 	description?: string;
+	guideUrl?: string;
+	setupHint?: string;
+	pathConfigurable?: boolean;
 	isBuiltin?: boolean;
 }
 
@@ -192,6 +195,7 @@ export interface AgentConversationRecord {
 }
 
 export interface AgentRuntimeConfigResponse {
+	backendId?: string;
 	model?: AgentRuntimeSelectConfig;
 	reasoning?: AgentRuntimeSelectConfig;
 	permission?: AgentRuntimeSelectConfig;
@@ -267,6 +271,7 @@ export interface AgentFormField {
 	kind?: "image" | "video" | "audio";
 	description?: string;
 	options?: AgentFormFieldOption[];
+	allowCustom?: boolean;
 	default?: unknown;
 	min?: number;
 	max?: number;

@@ -8,6 +8,9 @@ type GenerationModelsResponse = dto.GenerationModelsResponse
 // GenerationMessageRequest creates or retries a generation request.
 type GenerationMessageRequest = dto.GenerationMessageRequest
 
+// GenerationProjectStyleSelection is a user-selected project style configuration.
+type GenerationProjectStyleSelection = dto.GenerationProjectStyleSelection
+
 // GenerationBatchRequest submits multiple normal generation requests as one batch.
 type GenerationBatchRequest = dto.GenerationBatchRequest
 

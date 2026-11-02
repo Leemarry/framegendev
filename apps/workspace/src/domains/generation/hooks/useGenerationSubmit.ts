@@ -74,6 +74,9 @@ export interface GenerationSubmitOverrides {
 	notificationTarget?: GenerationNotificationOpenTarget | null;
 	prompt?: string;
 	promptOptimization?: GenerationMessageRequest["promptOptimization"];
+	projectStyle?: GenerationMessageRequest["projectStyle"];
+	/** 追加提示词：服务端在优化结果之后原样拼上，不进入改写。 */
+	promptSupplements?: GenerationMessageRequest["promptSupplements"];
 	requestDetails?: ChatMessageDetail[];
 	referenceAssetIds?: string[];
 	referenceBindings?: GenerationReferenceBinding[];
@@ -376,6 +379,14 @@ export const useGenerationSubmit = ({
 				overrides.promptOptimization,
 				softFirstFramePrompt,
 			);
+			// 追加提示词不参与改写：服务端在优化结果之后原样拼上（无优化时直接拼在提示词后）。
+			const requestPromptSupplements = overrides.promptSupplements?.length
+				? overrides.promptSupplements
+				: undefined;
+			const requestProjectStyle =
+				requestKind === "image" && mediaAssetProjectId
+					? (overrides.projectStyle ?? { mode: "current" as const })
+					: undefined;
 			const localID = `local-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 			const submittedAt = new Date();
 			const submittedAtValue = submittedAt.toISOString();
@@ -462,6 +473,8 @@ export const useGenerationSubmit = ({
 							assetTitle: requestAssetTitle || undefined,
 							params: requestParams,
 							promptOptimization: requestPromptOptimization,
+							promptSupplements: requestPromptSupplements,
+							projectStyle: requestProjectStyle,
 							referenceUrls: requestReferenceUrls,
 							referenceMedia: requestReferenceMedia,
 							referenceAssetIds: requestReferenceAssetIds,
@@ -560,6 +573,8 @@ export const useGenerationSubmit = ({
 					assetTitle: requestAssetTitle || undefined,
 					params: requestParams,
 					promptOptimization: requestPromptOptimization,
+					promptSupplements: requestPromptSupplements,
+					projectStyle: requestProjectStyle,
 					sourceRefs: requestSourceRefs,
 					referenceUrls: requestReferenceUrls,
 					referenceMedia: requestReferenceMedia,

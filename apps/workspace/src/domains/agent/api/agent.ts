@@ -257,14 +257,24 @@ export const getAgentBackendHealth = async (id: string) => {
 export const agentRuntimeConfigKey = (projectId?: string | null) =>
 	projectAgentPath(projectId, "/runtime-config");
 
-export const isAgentRuntimeConfigKey = (key: unknown) =>
-	typeof key === "string" && key.endsWith("/agent/runtime-config");
+export const agentRuntimeConfigCacheKey = (
+	projectId: string | null | undefined,
+	backendId: string,
+) => [agentRuntimeConfigKey(projectId), backendId] as const;
 
-export const getAgentRuntimeConfig = async (projectId?: string | null) => {
+export const isAgentRuntimeConfigKey = (key: unknown) => {
+	const path = Array.isArray(key) ? key[0] : key;
+	return typeof path === "string" && path.endsWith("/agent/runtime-config");
+};
+
+export const getAgentRuntimeConfig = async (projectId?: string | null, backendId?: string) => {
 	const response = await httpClient.get<AgentRuntimeConfigPayload>(
 		agentRuntimeConfigKey(projectId),
 		{ timeout: 60000 },
 	);
+	if (backendId && response.data.backendId && response.data.backendId !== backendId) {
+		throw new Error("Agent 已切换，请重新读取当前 Agent 的模型配置");
+	}
 	return response.data;
 };
 
@@ -475,4 +485,23 @@ export const agentAttentionKey = "/agent/attention";
 export const listAgentAttention = async () => {
 	const response = await httpClient.get<AgentAttentionItem[]>(agentAttentionKey);
 	return response.data;
+};
+
+export const agentBackendPathKey = (id: string) => `${agentBackendsKey}/${id}/path`;
+export const getAgentBackendPath = async (id: string) => {
+	const response = await httpClient.get<{ path: string }>(agentBackendPathKey(id));
+	return response.data;
+};
+export const saveAgentBackendPath = async (id: string, path: string) => {
+	const response = await httpClient.put<{ path: string }>(agentBackendPathKey(id), { path });
+	return response.data;
+};
+
+export const browseAgentBackendDirectory = async (id: string) => {
+	const response = await httpClient.post<{ path: string }>(
+		`${agentBackendsKey}/${id}/browse-directory`,
+		{},
+		{ timeout: 125000 },
+	);
+	return response.data.path;
 };

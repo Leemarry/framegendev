@@ -39,7 +39,9 @@ const makeTask = (overrides: Partial<GenerationTask> = {}): GenerationTask => ({
 describe("resourceGenerationStatusKind", () => {
 	it("maps server status strings to a status kind (case/whitespace insensitive)", () => {
 		expect(resourceGenerationStatusKind(" Failed ")).toBe("failed");
-		expect(resourceGenerationStatusKind("CANCELLED")).toBe("failed");
+		// 取消是终态但不是失败：它有自己的 kind，界面据此不画红色告警。
+		expect(resourceGenerationStatusKind("CANCELLED")).toBe("canceled");
+		expect(resourceGenerationStatusKind("canceled")).toBe("canceled");
 		expect(resourceGenerationStatusKind("succeeded")).toBe("completed");
 		expect(resourceGenerationStatusKind("success")).toBe("completed");
 		expect(resourceGenerationStatusKind("submitted")).toBe("pending");

@@ -16,6 +16,8 @@ interface GenerationDialogShellProps {
 	footer?: React.ReactNode;
 	onOpenChange: (open: boolean) => void;
 	open: boolean;
+	/** 在另一个弹窗上再叠一层时，用它把遮罩抬到父弹窗之上。 */
+	overlayClassName?: string;
 	title: React.ReactNode;
 	titleId: string;
 	toolbar?: React.ReactNode;
@@ -32,6 +34,7 @@ export const GenerationDialogShell: React.FC<GenerationDialogShellProps> = ({
 	footer,
 	onOpenChange,
 	open,
+	overlayClassName,
 	title,
 	titleId,
 	toolbar,
@@ -44,7 +47,12 @@ export const GenerationDialogShell: React.FC<GenerationDialogShellProps> = ({
 	return (
 		<DialogPrimitive.Root open={open} onOpenChange={requestOpenChange}>
 			<DialogPrimitive.Portal>
-				<DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-foreground/30 p-4 backdrop-blur-sm data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:animate-in data-[state=open]:fade-in-0 duration-200" />
+				<DialogPrimitive.Overlay
+					className={cn(
+						"fixed inset-0 z-50 bg-foreground/30 p-4 backdrop-blur-sm data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:animate-in data-[state=open]:fade-in-0 duration-200",
+						overlayClassName,
+					)}
+				/>
 				<DialogPrimitive.Content
 					aria-describedby={description ? `${titleId}-description` : undefined}
 					className={cn(

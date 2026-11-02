@@ -1,7 +1,10 @@
 import type React from "react";
 import { useEffect } from "react";
 import { GenerationSettingsForm } from "@/domains/generation/components/GenerationSettingsForm";
-import type { GenerationSettingsValue } from "@/domains/generation/components/generationSettingsValue";
+import {
+	generationSettingsRequestValue,
+	type GenerationSettingsValue,
+} from "@/domains/generation/components/generationSettingsValue";
 import { useGenerationSettingsForm } from "@/domains/generation/hooks/useGenerationSettingsForm";
 
 export interface AgentFormGenerationSettingsProps {
@@ -39,7 +42,7 @@ export const AgentFormGenerationSettings: React.FC<AgentFormGenerationSettingsPr
 	const valid = controller.isReady && controller.isValid;
 
 	useEffect(() => {
-		if (controller.isReady) onChange(controller.value);
+		if (controller.isReady) onChange(generationSettingsRequestValue(controller.value));
 	}, [controller.isReady, controller.value, onChange]);
 
 	// Catalog hydration and validation affect only confirmation. Busy reports a

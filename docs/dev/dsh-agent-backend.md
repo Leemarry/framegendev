@@ -1,5 +1,17 @@
 # DeepSeek Harness 作为 ACP agent 后端接入
 
+## 2026-11-01：模型控件恢复与开发适配器执行上下文
+
+旧“服务端能读 profile”自检不能证明子适配器也可用。实际复现：仓库 `bin/dsh-acp` 启动后，向用户 Temp 写供应商 overlay 报 Access denied；相同字节在用户应用运行目录启动则返回 3 家供应商、4 个模型和推理等级。`resolveCatalog` 不再吞掉 DumpConfig 失败，NewSession 失败不留下空配置会话。开发环境将已构建适配器按内容哈希放在 `os.UserCacheDir()/MediaGoDrama/runtime/dsh`；正式包仍从 manifest 定位，不需要 Go。部分 Windows 运行环境对临时文件重命名为 EXE 返回跨磁盘错误，因此复制到最终路径并校验哈希，进程内锁避免并发加载半成品。
+
+健康检查执行适配器 `--diagnose`，使检查与真实模型目录处于相同权限上下文。新建对话读取当前配置；提示词优化每轮构建新的 Harness runner，不长期缓存旧供应商配置。安装目录选择、动态文本目录与聊天切换缓存规则见 [CodeBuddy / 本地 Agent 接入](codebuddy-acp-backend.md)。
+
+## 打包应用的依赖发现
+
+桌面包会把本项目的 `dsh-acp` 适配器放在 `resources/agents/dsh/`，用户不需要另外编译。常规和跨平台构建都包含适配器；开发环境在仓库根目录执行 `task build:dsh-agent` 后，`go run` 启动的服务会发现 `bin/dsh-acp/`。自检同时检查 Harness 与应用适配器，缺少任何一项都不能报告可用。
+
+DeepSeek Harness 本体由用户从 [官方网站](https://www.deepseek.com/harness/) 安装并在 Models 页配置模型；不必保持桌面窗口打开。每次检测/新运行按指定路径、PATH、Windows 标准安装目录查找 `dsh.cmd`，所以安装后可以重新检测，不把启动时路径永久缓存。设置页可选择非标准路径，保存到本机应用设置；留空恢复自动检测。`dsh.path` 仍可提供初始值。自检读取 profile、模型及凭据可用状态，不发送模型请求，也不向前端输出密钥。
+
 本文记录把本地 DeepSeek Harness（下称 DSH）接成产品第二个 agent 后端的方案、实测证据与已知缺口。
 功能进度只记在 [差距表](../parity/GAP.md)，本文只讲实现。
 

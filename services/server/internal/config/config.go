@@ -34,8 +34,9 @@ type ServerConfig struct {
 
 // AgentConfig contains ACP agent binary selection and vendored bin settings.
 type AgentConfig struct {
-	ID     string `yaml:"id"`
-	BinDir string `yaml:"bin_dir"`
+	ID            string `yaml:"id"`
+	BinDir        string `yaml:"bin_dir"`
+	CodeBuddyPath string `yaml:"codebuddy_path"`
 }
 
 // DSHConfig contains the DeepSeek Harness launcher used by the dsh agent backend.
@@ -186,6 +187,7 @@ func normalize(config ServerConfig) ServerConfig {
 func normalizeAgentConfig(config AgentConfig) AgentConfig {
 	config.ID = strings.TrimSpace(config.ID)
 	config.BinDir = strings.TrimSpace(config.BinDir)
+	config.CodeBuddyPath = strings.TrimSpace(config.CodeBuddyPath)
 	return config
 }
 

@@ -264,13 +264,18 @@ const runStreamingACPAgent = async (
 		closeResumedAgentEventStream(agentStore.sessionId, projectId);
 	}
 
+	// The resume cursor belongs to one session. A brand-new session must start
+	// from the beginning of its own event log, otherwise the previous session's
+	// sequence filters out this run's events as "already applied" and nothing
+	// reaches the timeline until a manual refresh.
+	const resumedSessionId = agentStore.sessionId?.trim() || null;
 	const connection = await connectRemoteAgentRuntime(
 		(event, meta) => {
 			handleStreamingAgentEvent(event, { ...streamingContext, meta });
 		},
-		agentStore.sessionId,
+		resumedSessionId,
 		projectId,
-		agentStore.lastEventId,
+		resumedSessionId ? agentStore.lastEventId : null,
 	);
 
 	agentStore.setSessionId(connection.sessionId);

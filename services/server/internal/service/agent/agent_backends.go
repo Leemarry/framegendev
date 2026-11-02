@@ -18,6 +18,8 @@ const (
 	customAgentBackendID       = "custom"
 	dshAgentBackendID          = "dsh"
 	dshAgentBackendCommand     = "dsh-acp"
+	codeBuddyBackendID         = "codebuddy"
+	codeBuddyBackendCommand    = "codebuddy --acp"
 
 	// ActiveBackendSettingKey is the app setting that remembers the chosen backend.
 	ActiveBackendSettingKey = "agent.backend"
@@ -31,11 +33,14 @@ var utf8BOM = []byte{0xEF, 0xBB, 0xBF}
 
 // AgentBackend describes one configured ACP-compatible agent backend.
 type AgentBackend struct {
-	ID          string `json:"id"`
-	Name        string `json:"name"`
-	Command     string `json:"command"`
-	Description string `json:"description,omitempty"`
-	IsBuiltin   bool   `json:"isBuiltin,omitempty"`
+	ID               string `json:"id"`
+	Name             string `json:"name"`
+	Command          string `json:"command"`
+	Description      string `json:"description,omitempty"`
+	GuideURL         string `json:"guideUrl,omitempty"`
+	SetupHint        string `json:"setupHint,omitempty"`
+	PathConfigurable bool   `json:"pathConfigurable,omitempty"`
+	IsBuiltin        bool   `json:"isBuiltin,omitempty"`
 }
 
 // AgentBackendsPayload is returned by the configured agent backend API.
@@ -55,9 +60,11 @@ type AgentBackendService struct {
 
 	// DeepSeek Harness location, mirrored from server config so the backend can
 	// be self-checked with exactly the values handed to the adapter process.
-	dshCommand string
-	dshProfile string
-	dshHome    string
+	dshCommand    string
+	dshProfile    string
+	dshHome       string
+	codeBuddyPath string
+	pathStore     BackendPathStore
 }
 
 type agentManifest struct {
@@ -157,20 +164,26 @@ func (store *AgentBackendService) SetActive(id string) error {
 	if store == nil {
 		return fmt.Errorf("%w: backend service is unavailable", ErrUnknownAgentBackend)
 	}
-	if err := store.switchActive(id); err != nil {
-		return err
+	id = strings.TrimSpace(id)
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	known := false
+	for _, backend := range store.backends {
+		if backend.ID == id {
+			known = true
+			break
+		}
 	}
+	if !known {
+		return fmt.Errorf("%w: %s", ErrUnknownAgentBackend, id)
+	}
+	if store.persister != nil {
+		if err := store.persister(id); err != nil {
+			return fmt.Errorf("saving active agent backend %s: %w", id, err)
+		}
+	}
+	store.activeID = id
 
-	store.mu.RLock()
-	persist := store.persister
-	activeID := store.activeID
-	store.mu.RUnlock()
-	if persist == nil {
-		return nil
-	}
-	if err := persist(activeID); err != nil {
-		return fmt.Errorf("saving active agent backend %s: %w", activeID, err)
-	}
 	return nil
 }
 
@@ -214,25 +227,63 @@ func (store *AgentBackendService) ActiveCommand() string {
 
 // ActiveArgv returns the executable argv for the active backend.
 func (store *AgentBackendService) ActiveArgv() []string {
+	_, argv, _ := store.ActiveRuntime()
+	return argv
+}
+
+// ActiveRuntime returns the backend identity and executable argv from one selection snapshot.
+func (store *AgentBackendService) ActiveRuntime() (string, []string, error) {
 	if store == nil {
-		return splitAgentBackendCommand(defaultAgentBackendCommand)
+		return defaultAgentBackendID, splitAgentBackendCommand(defaultAgentBackendCommand), nil
 	}
 
-	store.mu.RLock()
-	activeID := store.activeID
-	binDir := store.binDir
-	command := store.activeCommandLocked()
-	store.mu.RUnlock()
+	return store.Runtime(store.ActiveBackendID())
+}
 
+// Runtime resolves a particular backend without changing the user's active chat Agent.
+func (store *AgentBackendService) Runtime(activeID string) (string, []string, error) {
+	store.mu.RLock()
+	binDir := store.binDir
+	codeBuddyPath := store.codeBuddyPath
+	command := ""
+	for _, backend := range store.backends {
+		if backend.ID == activeID {
+			command = backend.Command
+			break
+		}
+	}
+	store.mu.RUnlock()
+	if command == "" {
+		return activeID, nil, fmt.Errorf("%w: %s", ErrUnknownAgentBackend, activeID)
+	}
+
+	if activeID == codeBuddyBackendID {
+		resolved := resolveCodeBuddy(binDir, codeBuddyPath)
+		return activeID, resolved.argv, resolved.err
+	}
+	if activeID == dshAgentBackendID {
+		resolved := resolveDSHAdapter(binDir)
+		return activeID, resolved.argv, resolved.err
+	}
 	if activeID != defaultAgentBackendID && strings.TrimSpace(binDir) != "" && strings.TrimSpace(activeID) != "" {
 		if manifest, err := loadAgentManifest(binDir, activeID); err == nil {
 			if argv := manifestArgv(binDir, activeID, manifest); len(argv) > 0 {
-				return argv
+				return activeID, argv, nil
 			}
 		}
 	}
+	return activeID, splitAgentBackendCommand(command), nil
+}
 
-	return splitAgentBackendCommand(command)
+// SetCodeBuddyPath sets an optional explicit CodeBuddy CLI path. An empty path
+// keeps automatic discovery enabled, which is the normal packaged-app mode.
+func (store *AgentBackendService) SetCodeBuddyPath(path string) {
+	if store == nil {
+		return
+	}
+	store.mu.Lock()
+	store.codeBuddyPath = strings.TrimSpace(path)
+	store.mu.Unlock()
 }
 
 func (store *AgentBackendService) activeCommandLocked() string {
@@ -257,19 +308,26 @@ func builtinAgentBackends() []AgentBackend {
 			Description: "使用本机 Codex Agent，默认跟随本机配置。",
 			IsBuiltin:   true,
 		},
+		{ID: "opencode", Name: "OpenCode", Command: "opencode acp", Description: "使用本平台配置的 API 供应商和模型运行 Agent。", GuideURL: "https://opencode.ai/docs/", IsBuiltin: true},
 		{
-			ID:          "opencode",
-			Name:        "OpenCode",
-			Command:     "opencode acp",
-			Description: "OpenCode ACP 后端。",
-			IsBuiltin:   true,
+			ID:               dshAgentBackendID,
+			Name:             "DeepSeek Harness",
+			Command:          dshAgentBackendCommand,
+			Description:      "复用本机 DeepSeek Harness 的模型和凭据，无需保持桌面窗口打开。",
+			GuideURL:         "https://www.deepseek.com/harness/",
+			PathConfigurable: true,
+			SetupHint:        "安装 DeepSeek Harness 并在 Models 页配置模型；自动检测未找到时选择其 resources/runtime/cli/bin/dsh.cmd。普通 DeepSeek 网页不是 Harness。",
+			IsBuiltin:        true,
 		},
 		{
-			ID:          dshAgentBackendID,
-			Name:        "DeepSeek Harness",
-			Command:     dshAgentBackendCommand,
-			Description: "本地 DeepSeek Harness 后端（经 dsh-acp 适配器）。",
-			IsBuiltin:   true,
+			ID:               codeBuddyBackendID,
+			Name:             "CodeBuddy（WorkBuddy 同账号）",
+			Command:          codeBuddyBackendCommand,
+			Description:      "腾讯 CodeBuddy CLI Agent（需单独登录，可使用相同账号）。",
+			GuideURL:         "https://www.codebuddy.cn/docs/cli/installation",
+			PathConfigurable: true,
+			SetupHint:        "优先按官方文档安装原生 CLI（无需 Node.js），在 CLI 中用同一账号登录一次；已登录后无需打开 WorkBuddy。npm 版本需 Node.js 18.20+。",
+			IsBuiltin:        true,
 		},
 	}
 }

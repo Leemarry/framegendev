@@ -27,6 +27,8 @@ export const MediaGenerationInputPanel: React.FC<{
 	modelControls?: React.ReactNode;
 	onCopyPrompt?: () => void;
 	onOpenReferenceDialog: () => void;
+	/** 提示词区工具栏左侧的额外按钮，用于插入「提示词库」入口。 */
+	promptLibraryButton?: React.ReactNode;
 	onRemoveReferencePreview: (asset: MediaAsset) => void;
 	onToggleFirstFrame?: (asset: MediaAsset) => void;
 	/** 被标记为“本镜首帧（上一镜尾帧）”的素材 id；为空表示没有软首帧。 */
@@ -37,6 +39,8 @@ export const MediaGenerationInputPanel: React.FC<{
 	primaryParamControls?: React.ReactNode;
 	promptEditor: React.ReactNode;
 	promptExtras: React.ReactNode;
+	/** 「历史」入口单独给：它和复制/放大是一组，不该沉到底部工具栏。 */
+	promptHistoryControl?: React.ReactNode;
 	promptOptimizeControl?: React.ReactNode;
 	promptActions?: React.ReactNode;
 	referenceBadges?: Record<string, string>;
@@ -68,8 +72,10 @@ export const MediaGenerationInputPanel: React.FC<{
 	previewReferenceAssets,
 	promptEditor,
 	promptExtras,
+	promptHistoryControl,
 	promptOptimizeControl,
 	promptActions,
+	promptLibraryButton,
 	referenceButtonLabel,
 	primaryParamControls,
 	referenceBadges,
@@ -94,10 +100,17 @@ export const MediaGenerationInputPanel: React.FC<{
 		layeredComposer={layeredComposer}
 		leftControls={
 			<>
+				{promptLibraryButton}
 				{modelControls ?? <p className="truncate text-xs text-muted-foreground">{modelSummary}</p>}
 			</>
 		}
 		promptExtras={promptExtras}
+		promptHeaderActions={
+			<>
+				{promptActions}
+				{promptHistoryControl}
+			</>
+		}
 		promptInput={promptEditor}
 		referencePreview={
 			showReferencePreviewStrip ? (
@@ -119,7 +132,6 @@ export const MediaGenerationInputPanel: React.FC<{
 		referenceButtonLabel={referenceButtonLabel}
 		rightControls={
 			<>
-				{promptActions}
 				{promptOptimizeControl}
 				{imageSpecControl}
 				{videoSettingsControl}

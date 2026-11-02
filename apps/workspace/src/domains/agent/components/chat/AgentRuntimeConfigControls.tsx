@@ -105,13 +105,27 @@ export const AgentRuntimeConfigControls: React.FC<AgentRuntimeConfigControlsProp
 						className="h-6 bg-transparent px-2 text-xs"
 						onClick={onOpenSettings}
 					>
-						接入 Codex
+						Agent 设置
 					</Button>
 				</div>
 			</div>
 		);
 	}
-	if (!hasRuntimeConfigOptions) return null;
+	if (!hasRuntimeConfigOptions)
+		return (
+			<div
+				className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground"
+				role="status"
+			>
+				<span>当前 Agent 未提供可选模型配置</span>
+				<Button type="button" variant="ghost" size="sm" onClick={onRetry}>
+					重新检测
+				</Button>
+				<Button type="button" variant="ghost" size="sm" onClick={onOpenSettings}>
+					Agent 设置
+				</Button>
+			</div>
+		);
 
 	return (
 		<div className="agent-runtime-config">

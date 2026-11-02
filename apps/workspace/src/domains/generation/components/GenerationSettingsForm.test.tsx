@@ -18,8 +18,16 @@ const workspaceMock = vi.hoisted(() => ({
 	useGenerationWorkspace: vi.fn(),
 }));
 
+vi.mock("@/domains/generation/hooks/useLocalTextAgents", () => ({
+	useLocalTextAgents: () => ({ agents: [], isLoading: false, error: undefined, refresh: vi.fn() }),
+}));
+
 vi.mock("@/domains/generation/hooks/useGenerationWorkspace", () => ({
 	useGenerationWorkspace: workspaceMock.useGenerationWorkspace,
+}));
+vi.mock("@/domains/projects/api/projects", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@/domains/projects/api/projects")>()),
+	getProjectConfig: async () => ({ projectStyleSupported: true }),
 }));
 
 vi.mock("./GenerationBrandMark", () => ({
@@ -103,7 +111,7 @@ describe("GenerationSettingsForm", () => {
 	it("renders_user_managed_style_prompt_packs_as_dynamic_packs and selects multiple supplements", async () => {
 		render(<Harness />);
 		await screen.findByRole("combobox", { name: "模型名称" });
-		fireEvent.click(screen.getByRole("checkbox", { name: "生成时追加" }));
+		fireEvent.click(screen.getByRole("checkbox", { name: "启用所选提示词" }));
 
 		const trigger = screen.getByRole("button", { name: "补充提示词" });
 		fireEvent.click(trigger);
@@ -129,7 +137,7 @@ describe("GenerationSettingsForm", () => {
 	it("debounces prompt pack group changes when returning from the item panel", async () => {
 		render(<Harness />);
 		await screen.findByRole("combobox", { name: "模型名称" });
-		fireEvent.click(screen.getByRole("checkbox", { name: "生成时追加" }));
+		fireEvent.click(screen.getByRole("checkbox", { name: "启用所选提示词" }));
 		fireEvent.click(screen.getByRole("button", { name: "补充提示词" }));
 		vi.useFakeTimers();
 
@@ -166,32 +174,26 @@ describe("GenerationSettingsForm", () => {
 		expect(screen.getByRole("button", { name: "优化模型" })).toBeDisabled();
 	});
 
-	it("keeps_optional_optimization_instructions in the settings value", async () => {
+	it("keeps append text editable independently of optimization", async () => {
 		render(<Harness />);
 		await screen.findByRole("combobox", { name: "模型名称" });
 
-		// 优化关闭时文本框存在但不可编辑，避免它变成「看不见的隐藏状态」。
-		expect(screen.getByRole("textbox", { name: "优化要求" })).toBeDisabled();
-
-		fireEvent.click(screen.getByRole("checkbox", { name: "优化并生成时使用" }));
-		const field = screen.getByRole("textbox", { name: "优化要求" });
+		const field = screen.getByRole("textbox", { name: "补充内容" });
 		expect(field).not.toBeDisabled();
+		expect(screen.getByRole("button", { name: "优化提示词" })).toBeDisabled();
 		onValueChange.mockClear();
 
 		fireEvent.change(field, { target: { value: "  保持灰蓝色调  " } });
 		await waitFor(() => expect(onValueChange).toHaveBeenCalled());
 		expect(onValueChange.mock.calls.at(-1)?.[0]).toEqual(
 			expect.objectContaining({
-				promptOptimization: expect.objectContaining({ instructions: "保持灰蓝色调" }),
+				promptSupplementText: "  保持灰蓝色调  ",
 			}),
 		);
 
-		fireEvent.change(field, { target: { value: "" } });
-		await waitFor(() =>
-			expect(onValueChange.mock.calls.at(-1)?.[0].promptOptimization).not.toHaveProperty(
-				"instructions",
-			),
-		);
+		fireEvent.click(screen.getByRole("checkbox", { name: "优化并生成时使用" }));
+		expect(field).not.toBeDisabled();
+		expect(field).toHaveValue("  保持灰蓝色调  ");
 	});
 
 	it("shows_references_only_for_capable_image_routes", async () => {

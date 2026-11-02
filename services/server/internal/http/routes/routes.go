@@ -140,6 +140,9 @@ func registerCoreRoutes(apiRoutes *gin.RouterGroup, handlers Handlers) {
 	apiRoutes.GET("/codex-skills/:id", handlers.CodexSkills.HandleGetCodexSkill)
 	apiRoutes.GET("/agent/backends", handlers.AgentBackends.HandleListBackends)
 	apiRoutes.GET("/agent/backends/:id/health", handlers.AgentBackends.HandleBackendHealth)
+	apiRoutes.GET("/agent/backends/:id/path", handlers.AgentBackends.HandleBackendPath)
+	apiRoutes.POST("/agent/backends/:id/browse-directory", handlers.AgentBackends.HandleBrowseBackendDirectory)
+	apiRoutes.PUT("/agent/backends/:id/path", handlers.AgentBackends.HandleSaveBackendPath)
 	apiRoutes.POST("/agent/backends/active", handlers.AgentBackends.HandleSelectBackend)
 	apiRoutes.GET("/media-assets", handlers.MediaAssets.HandleMediaAssets)
 	apiRoutes.GET("/asset-catalog/assets", handlers.MediaAssets.HandleAssetCatalogAssets)
@@ -300,6 +303,7 @@ func registerGenerationRoutes(apiRoutes *gin.RouterGroup, handlers Handlers) {
 	apiRoutes.GET("/generation/prompt-optimizations", handlers.GenerationTasks.HandlePromptOptimizationHistory)
 	apiRoutes.GET("/generation/models", handlers.GenerationTasks.HandleGenerationModels)
 	apiRoutes.GET("/generation/text-executors", handlers.GenerationTasks.HandleTextExecutors)
+	apiRoutes.GET("/generation/text-agents", handlers.GenerationTasks.HandleLocalTextAgents)
 	apiRoutes.POST("/generation/voice-preview", handlers.GenerationTasks.HandleGenerationVoicePreview)
 	apiRoutes.GET(
 		"/generation/voice-previews/:routeId/:voiceId",
@@ -371,6 +375,10 @@ func registerGenerationRoutes(apiRoutes *gin.RouterGroup, handlers Handlers) {
 	apiRoutes.GET("/agent/attention", handlers.AgentAttention.HandleListAgentAttention)
 	apiRoutes.GET("/generation/tasks", handlers.GenerationTasks.HandleGenerationTasks)
 	apiRoutes.GET("/generation/tasks/:taskId", handlers.GenerationTasks.HandleGenerationTask)
+	apiRoutes.POST(
+		"/generation/tasks/:taskId/cancel",
+		handlers.GenerationTasks.HandleCancelGenerationTask,
+	)
 	apiRoutes.POST(
 		"/generation/tasks/:taskId/retry",
 		handlers.GenerationTasks.HandleRetryGenerationTask,
@@ -445,6 +453,7 @@ func registerProjectRoutes(projectRoutes *gin.RouterGroup, handlers Handlers) {
 	projectRoutes.GET("/billing/summary", handlers.Billing.HandleProjectBillingSummary)
 	projectRoutes.GET("/config", handlers.ProjectConfigs.HandleGetProjectConfig)
 	projectRoutes.PATCH("/config", handlers.ProjectConfigs.HandlePatchProjectConfig)
+	projectRoutes.POST("/style-references/restore", handlers.ProjectConfigs.HandleRestoreProjectStyleReferences)
 	projectRoutes.GET("/brief", handlers.ProjectBriefs.HandleGetProjectBrief)
 	projectRoutes.PUT("/brief", handlers.ProjectBriefs.HandlePutProjectBrief)
 	projectRoutes.GET("/assets", handlers.ProjectAssets.HandleProjectAssets)

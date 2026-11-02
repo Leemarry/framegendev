@@ -2,9 +2,11 @@ import { agentGenerationConversationScopeId } from "@/domains/generation/api/gen
 import type { MarkdownSectionIdentity } from "./editor-registry";
 
 export const sectionGenerationIdentityKey = (section: MarkdownSectionIdentity) =>
-	[sectionGenerationKeyPart(section.documentId), sectionGenerationKeyPart(section.blockId)].join(
-		":",
-	);
+	sectionGenerationIdentityKeyOf(section.documentId, section.blockId);
+
+/** 只有 id 也要能拼出同一把 key（任务、活动表都按 id 匹配，不依赖完整 section）。 */
+export const sectionGenerationIdentityKeyOf = (documentId: string, blockId: string) =>
+	[sectionGenerationKeyPart(documentId), sectionGenerationKeyPart(blockId)].join(":");
 
 export const sectionGenerationConversationScopeId = (
 	section: MarkdownSectionIdentity,

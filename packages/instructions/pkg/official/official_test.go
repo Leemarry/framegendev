@@ -22,11 +22,14 @@ func TestInstructionsParsesOfficialTemplates(t *testing.T) {
 		"TEXT_REWRITE",
 		"CAPTION_TRANSLATION",
 		"NLE_EDIT_ASSISTANT",
+		"STORYBOARD_CONTINUITY_FIX",
 		"STORYBOARD_OPTIMIZE",
 		"TEXT_UTILITY",
 		"AGENT_FINAL_MESSAGE",
 		"AGENT_PERSONA",
 		"SESSION_TITLE",
+		"SYSTEM_PROMPT_DOCTOR",
+		"STYLE_REVERSE",
 	}
 	if len(instructions) != len(wantIDs) {
 		t.Fatalf("instructions = %#v, want %v", instructions, wantIDs)
@@ -81,11 +84,14 @@ func TestInstructionsSeparateAssistantPromptsFromAgentInstructions(t *testing.T)
 		"TEXT_REWRITE",
 		"CAPTION_TRANSLATION",
 		"NLE_EDIT_ASSISTANT",
+		"STORYBOARD_CONTINUITY_FIX",
 		"STORYBOARD_OPTIMIZE",
 		"TEXT_UTILITY",
 		"AGENT_FINAL_MESSAGE",
 		"AGENT_PERSONA",
 		"SESSION_TITLE",
+		"SYSTEM_PROMPT_DOCTOR",
+		"STYLE_REVERSE",
 	} {
 		if !assistantIDs[id] {
 			t.Fatalf("assistant instructions = %v, want %q", assistantIDs, id)

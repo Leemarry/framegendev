@@ -32,6 +32,25 @@ func TestTextAudioAndVideoInputsAreNotSilentlyDropped(t *testing.T) {
 	}
 }
 
+func TestExplicitImageAttemptUsesProtocolImageField(t *testing.T) {
+	d := decodeV2(t, `[{"id":"text-model","capabilities":{"input":["text"],"output":["text"]}}]`)
+	provider := &TextProvider{Definition: d, Model: d.Normalize().Models[0]}
+	request := textRequest()
+	request.Messages[0].Parts = append(request.Messages[0].Parts, multimodal.Part{Modality: multimodal.ModalityImage, URI: "data:image/png;base64,YWJj"})
+	if _, _, err := provider.payload(request, false); err == nil {
+		t.Fatal("unverified image should require explicit attempt")
+	}
+	request.Options.Metadata = map[string]any{"try_image_input": true}
+	payload, _, err := provider.payload(request, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, _ := json.Marshal(payload)
+	if !strings.Contains(string(data), `"image_url":{"url":"data:image/png;base64,YWJj"}`) {
+		t.Fatalf("missing image: %s", data)
+	}
+}
+
 func TestAsyncFrameModesMapLegacyURLsIntoDistinctRoles(t *testing.T) {
 	d := decodeV2(t, `[{"id":"clip","name":"Clip","capabilities":{"input":["image","text"],"output":["video"],"operations":["generate","firstFrame","lastFrame"]},"videoModes":["startEndRequired"]}]`)
 	if err := d.Validate(); err != nil {

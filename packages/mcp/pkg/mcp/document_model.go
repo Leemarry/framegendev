@@ -185,13 +185,32 @@ type ProjectCoverConfig struct {
 
 // ProjectConfig is the canonical project.media.json contract.
 type ProjectConfig struct {
-	SchemaVersion int                   `json:"schemaVersion"`
-	ProjectID     string                `json:"projectId"`
-	Name          string                `json:"name"`
-	Description   string                `json:"description"`
-	Overview      ProjectOverviewConfig `json:"overview"`
-	Cover         *ProjectCoverConfig   `json:"cover,omitempty"`
-	CreatedAt     string                `json:"createdAt"`
+	SchemaVersion               int                   `json:"schemaVersion"`
+	ProjectID                   string                `json:"projectId"`
+	Name                        string                `json:"name"`
+	Description                 string                `json:"description"`
+	Overview                    ProjectOverviewConfig `json:"overview"`
+	Cover                       *ProjectCoverConfig   `json:"cover,omitempty"`
+	StyleVersions               []json.RawMessage     `json:"styleVersions,omitempty"`
+	ProjectStyleSupported       bool                  `json:"projectStyleSupported"`
+	ProjectStyleDeleteSupported bool                  `json:"projectStyleDeleteSupported"`
+	CreatedAt                   string                `json:"createdAt"`
+}
+
+// ProjectStyleInput is an explicitly confirmed project style description.
+type ProjectStyleInput struct {
+	Name              string   `json:"name"`
+	Prompt            string   `json:"prompt"`
+	ReferenceAssetIDs []string `json:"referenceAssetIds,omitempty"`
+}
+
+// ProjectStyleAssetReference identifies an image inside the project package.
+type ProjectStyleAssetReference struct {
+	AssetID      string `json:"assetId"`
+	RelativePath string `json:"relativePath"`
+	SHA256       string `json:"sha256"`
+	Filename     string `json:"filename"`
+	MIMEType     string `json:"mimeType"`
 }
 
 // GetProjectConfigInput is the run-scoped get-project-config tool input.
@@ -230,7 +249,9 @@ type ProjectConfigPatchInput struct {
 	Overview *ProjectOverviewConfigPatch `json:"overview,omitempty" jsonschema:"项目 Overview 配置。支持 categoryDefaults。"`
 	// Cover omits to keep the stored cover. An object with every field empty
 	// clears the cover; any non-empty field sets it.
-	Cover *ProjectCoverConfig `json:"cover,omitempty" jsonschema:"项目封面；传空字段对象表示清除封面。"`
+	Cover              *ProjectCoverConfig `json:"cover,omitempty" jsonschema:"项目封面；传空字段对象表示清除封面。"`
+	Style              *ProjectStyleInput  `json:"style,omitempty" jsonschema:"用户确认的项目风格；保存时追加新版本。"`
+	DeleteStyleVersion *string             `json:"deleteStyleVersion,omitempty" jsonschema:"隐藏指定风格版本，保留历史记录。"`
 }
 
 // ProjectConfigToolOutput is returned by project config tools.

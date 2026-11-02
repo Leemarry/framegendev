@@ -16,6 +16,7 @@ export const promptInsertItemsFromPresets = (
 		.sort(comparePromptPresetsForInsertion)
 		.map((preset) => ({
 			id: preset.id,
+			category: preset.category,
 			categoryLabel: promptCategoryLabel(preset.category, categories),
 			name: preset.name,
 			prompt: "prompt" in preset ? preset.prompt : "",

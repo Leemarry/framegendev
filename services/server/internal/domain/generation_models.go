@@ -29,6 +29,8 @@ type GenerationTaskModel struct {
 	ModelID                    string    `gorm:"column:model_id;not null"`
 	Model                      string    `gorm:"column:model;not null"`
 	Prompt                     string    `gorm:"column:prompt;not null"`
+	ProjectStyleJSON           string    `gorm:"column:project_style_json;not null;default:''"`
+	ProjectStyleBasePrompt     *string   `gorm:"column:project_style_base_prompt"`
 	SourceRefsJSON             string    `gorm:"column:source_refs_json;not null;default:'[]'"`
 	ReferenceMediaJSON         string    `gorm:"column:reference_media_json;not null;default:'[]'"`
 	ParamsJSON                 string    `gorm:"column:params_json;not null"`

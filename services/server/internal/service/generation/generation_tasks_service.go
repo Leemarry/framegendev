@@ -963,6 +963,10 @@ func (service *GenerationTaskService) upsertTask(task GenerationTaskRecord, requ
 	if err != nil {
 		return false, err
 	}
+	projectStyleJSON, err := json.Marshal(task.ProjectStyle)
+	if err != nil {
+		return false, fmt.Errorf("encoding project style snapshot: %w", err)
+	}
 
 	startedTransition := false
 	completedTransition := false
@@ -997,6 +1001,19 @@ func (service *GenerationTaskService) upsertTask(task GenerationTaskRecord, requ
 	if statusErr != nil && !repository.IsRecordNotFound(statusErr) {
 		return false, statusErr
 	}
+	/*
+	 * 用户取消是不可覆盖的终态。
+	 *
+	 * 后台执行体（提交、生成、进度回调、轮询）都在协程里跑，取消之后它们可能
+	 * 才醒过来，带着「提交成功 / 进度 3/4 / 失败」写回来。这里一律丢弃：取消
+	 * 是用户的明确决定，晚到的写入没有资格把它改回进行中。手动重试走 Upsert
+	 * （requireExisting=false），不受这条限制。
+	 */
+	if requireExisting &&
+		isCanceledGenerationTaskStatus(previousStatus) &&
+		!isCanceledGenerationTaskStatus(task.Status) {
+		return true, nil
+	}
 
 	if err := service.ensureTaskConversationLocked(task); err != nil {
 		return false, err
@@ -1026,6 +1043,8 @@ func (service *GenerationTaskService) upsertTask(task GenerationTaskRecord, requ
 		ModelID:                    task.ModelID,
 		Model:                      task.Model,
 		Prompt:                     task.Prompt,
+		ProjectStyleJSON:           string(projectStyleJSON),
+		ProjectStyleBasePrompt:     task.ProjectStyleBasePrompt,
 		SourceRefsJSON:             string(sourceRefsJSON),
 		ReferenceMediaJSON:         string(referenceMediaJSON),
 		ParamsJSON:                 string(paramsJSON),
@@ -1525,6 +1544,7 @@ func generationTaskRecordFromModel(model generationTaskModel, paths ...Generatio
 		ModelID:                    model.ModelID,
 		Model:                      model.Model,
 		Prompt:                     model.Prompt,
+		ProjectStyleBasePrompt:     model.ProjectStyleBasePrompt,
 		Status:                     model.Status,
 		Message:                    model.Message,
 		Text:                       model.Text,
@@ -1545,6 +1565,11 @@ func generationTaskRecordFromModel(model generationTaskModel, paths ...Generatio
 
 	if err := decodeGenerationTaskJSON(model.ParamsJSON, &task.Params); err != nil {
 		return GenerationTaskRecord{}, err
+	}
+	if strings.TrimSpace(model.ProjectStyleJSON) != "" {
+		if err := json.Unmarshal([]byte(model.ProjectStyleJSON), &task.ProjectStyle); err != nil {
+			return GenerationTaskRecord{}, fmt.Errorf("decoding project style snapshot: %w", err)
+		}
 	}
 	if err := decodeGenerationTaskJSON(model.SourceRefsJSON, &task.SourceRefs); err != nil {
 		return GenerationTaskRecord{}, err

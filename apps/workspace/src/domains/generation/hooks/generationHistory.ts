@@ -68,6 +68,8 @@ const messageFromTask = (task: GenerationTask): ChatMessage => ({
 	errorType: task.errorType,
 	retryable: task.retryable,
 	updatedAt: task.updatedAt,
+	projectStyle: task.projectStyle,
+	projectStyleBasePrompt: task.projectStyleBasePrompt,
 });
 
 const generationStatusWithError = (status: string, error?: string) => {
@@ -103,6 +105,8 @@ export const entriesFromMessages = (messages: ChatMessage[]): GenerationEntry[] 
 			retryable: message.retryable,
 			resultDetails: message.details,
 			assistantMessage: message,
+			projectStyle: message.projectStyle,
+			projectStyleBasePrompt: message.projectStyleBasePrompt,
 			prompt: pendingRequest?.content ?? "",
 			requestAssets: pendingRequest?.assets,
 			requestDetails: pendingRequest?.details,

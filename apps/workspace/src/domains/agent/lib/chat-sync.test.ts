@@ -3,7 +3,11 @@ import { mutate as mutateSWR } from "swr";
 import { getAgentChatState } from "@/domains/agent/api/agent";
 import { selectAgentMessages, useAgentStore } from "@/domains/agent/stores";
 import { useProjectStore } from "@/domains/projects/stores";
-import { refreshAgentChatTranscript, shouldPreserveLocalTranscript } from "./chat-sync";
+import {
+	pendingLocalUserTurn,
+	refreshAgentChatTranscript,
+	shouldPreserveLocalTranscript,
+} from "./chat-sync";
 
 vi.mock("swr", () => ({
 	mutate: vi.fn(),
@@ -538,5 +542,47 @@ describe("shouldPreserveLocalTranscript", () => {
 				snapshotIsEmpty: true,
 			}),
 		).toBe(true);
+	});
+
+	it("protects an optimistic user turn the snapshot has not projected yet", () => {
+		// First send: the bubble exists locally, the backend has not persisted the
+		// turn yet, and a stale status can already report the run as idle. Hydrating
+		// here would delete the user's own message from the transcript.
+		expect(
+			shouldPreserveLocalTranscript({
+				...base,
+				isRunning: false,
+				localMessageCount: 1,
+				localPendingUserContent: "第一次发送",
+				snapshotUserContents: ["上一轮的问题"],
+			}),
+		).toBe(true);
+	});
+
+	it("takes the snapshot once it carries the just-sent user turn", () => {
+		expect(
+			shouldPreserveLocalTranscript({
+				...base,
+				isRunning: false,
+				localMessageCount: 1,
+				localPendingUserContent: "第一次发送",
+				snapshotUserContents: ["第一次发送"],
+			}),
+		).toBe(false);
+	});
+
+	it("reads the pending user turn only while nothing has been generated after it", () => {
+		expect(
+			pendingLocalUserTurn([
+				{ role: "user", content: "第一个问题" },
+				{ role: "assistant", content: "第一个回答" },
+			]),
+		).toBeNull();
+		expect(
+			pendingLocalUserTurn([
+				{ role: "assistant", content: "第一个回答" },
+				{ role: "user", content: "刚发出的问题" },
+			]),
+		).toBe("刚发出的问题");
 	});
 });

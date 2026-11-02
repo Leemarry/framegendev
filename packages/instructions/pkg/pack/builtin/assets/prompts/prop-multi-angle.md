@@ -2,7 +2,7 @@
 id: prop-multi-angle
 name: 道具多角度板
 type: image
-category: extra
+category: layout
 ---
 按道具出图规范生成一张道具多角度板，只画一件道具：
 

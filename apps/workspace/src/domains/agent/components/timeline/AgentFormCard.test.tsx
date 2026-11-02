@@ -30,6 +30,10 @@ const mocks = vi.hoisted(() => ({
 	useSWR: vi.fn(),
 }));
 
+vi.mock("@/domains/generation/hooks/useLocalTextAgents", () => ({
+	useLocalTextAgents: () => ({ agents: [], isLoading: false, error: undefined, refresh: vi.fn() }),
+}));
+
 vi.mock("@/domains/agent/api/agent", () => mocks);
 vi.mock("@/domains/workspace/api/media", () => ({
 	uploadMediaAsset: (...args: unknown[]) => mocks.uploadMediaAsset(...args),
@@ -144,6 +148,66 @@ describe("AgentFormCard", () => {
 		const resolved = useAgentPersistenceStore.getState().resolvedSelections["selection-1"];
 		expect(resolved?.status).toBe("submitted");
 		expect(resolved?.summary).toContain("16:9 横版");
+	});
+
+	it("supports custom creative answers separately from suggestions and agent decisions", async () => {
+		vi.mocked(decideAgentSelection).mockImplementation(
+			async (_id, request) =>
+				({ id: "creative-1", status: "submitted", decision: { values: request.values } }) as never,
+		);
+		const message = formMessage();
+		message.metadata!.form = {
+			selectionId: "creative-1",
+			projectId: "project-1",
+			title: "创作方向",
+			fields: [
+				{
+					id: "genre",
+					label: "题材",
+					type: "select",
+					allowCustom: true,
+					options: [
+						{ value: "pets", label: "萌宠日常" },
+						{ value: "decide", label: "你来定" },
+					],
+				},
+				{
+					id: "episodes",
+					label: "集数",
+					type: "select",
+					allowCustom: true,
+					options: [{ value: "12", label: "12集" }],
+				},
+				{ id: "legacy", label: "旧题", type: "select", options: [{ value: "a", label: "旧选项" }] },
+			],
+		};
+		seedConversation(message);
+		render(<AgentFormCard message={message} />);
+
+		expect(screen.getAllByRole("button", { name: "自己填写" })).toHaveLength(2);
+		fireEvent.click(screen.getByText("萌宠日常"));
+		fireEvent.click(screen.getByText("你来定"));
+		fireEvent.click(screen.getAllByRole("button", { name: "自己填写" })[0]);
+		expect(screen.getByRole("button", { name: "确认" })).toBeDisabled();
+		fireEvent.change(screen.getByLabelText("题材，自己填写"), {
+			target: { value: "萌宠治愈日常" },
+		});
+		fireEvent.click(screen.getAllByRole("button", { name: "自己填写" })[1]);
+		fireEvent.change(screen.getByLabelText("集数，自己填写"), {
+			target: { value: "12集，每集60秒" },
+		});
+		fireEvent.click(screen.getByRole("button", { name: "确认" }));
+		await waitFor(() =>
+			expect(decideAgentSelection).toHaveBeenCalledWith(
+				"creative-1",
+				{
+					values: { genre: { custom: "萌宠治愈日常" }, episodes: { custom: "12集，每集60秒" } },
+				},
+				"project-1",
+			),
+		);
+		await waitFor(() => expect(screen.getByText(/自己填写：萌宠治愈日常/)).toBeTruthy());
+		expect(screen.getByText(/自己填写：12集，每集60秒/)).toBeTruthy();
 	});
 
 	it("cancels the form and freezes the card", async () => {
@@ -363,6 +427,36 @@ describe("AgentFormCard", () => {
 				"submitted",
 			),
 		);
+	});
+
+	it("restores a submitted custom answer from the server record", () => {
+		mocks.useSWR.mockImplementation((key: unknown) =>
+			Array.isArray(key) && key[0] === "agent-selection-status"
+				? {
+						data: {
+							record: {
+								id: "selection-1",
+								status: "submitted",
+								decision: { values: { genre: { custom: "萌宠治愈" } } },
+							},
+						},
+					}
+				: { data: undefined },
+		);
+		const message = formMessage();
+		message.metadata!.form!.fields = [
+			{
+				id: "genre",
+				label: "题材",
+				type: "select",
+				allowCustom: true,
+				options: [{ value: "decide", label: "你来定" }],
+			},
+		];
+		seedConversation(message);
+		render(<AgentFormCard message={message} />);
+		expect(screen.getByText(/题材 自己填写：萌宠治愈/)).toBeTruthy();
+		expect(screen.queryByRole("button", { name: "自己填写" })).toBeNull();
 	});
 
 	it("renders an already-decided form frozen and non-interactive after a hydrate", () => {

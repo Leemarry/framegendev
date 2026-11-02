@@ -3,7 +3,6 @@ import { lazy, Suspense } from "react";
 import { Navigate, type RouteObject, useLocation, useRoutes } from "react-router-dom";
 import { WorkspaceContentFallback } from "@/domains/workspace/components/WorkspaceContentFallback";
 import { Home } from "@/pages/Home";
-import { useWorkModeStore } from "@/lib/stores/work-mode";
 
 const Projects = lazy(() =>
 	import("@/pages/Projects").then((module) => ({ default: module.Projects })),
@@ -28,6 +27,9 @@ const ProjectSettings = lazy(() =>
 );
 const PromptPackEditor = lazy(() =>
 	import("@/pages/PromptPackEditor").then((module) => ({ default: module.PromptPackEditor })),
+);
+const StyleReverse = lazy(() =>
+	import("@/pages/StyleReverse").then((module) => ({ default: module.StyleReversePage })),
 );
 const StudioHome = lazy(() =>
 	import("@/pages/Studio").then((module) => ({ default: module.StudioHome })),
@@ -75,10 +77,12 @@ const GenerationHistoryAudio = lazy(() =>
 	})),
 );
 
+/**
+ * RootShell 只渲染项目管理页。创作首页有自己独立的 `/toolbox` 路由——
+ * 曾经这里按 workMode 分流，导致「项目管理」和「创作首页」共用同一个
+ * `/`，切到创作模式后点项目管理永远回不去（URL 没变，内容回不去）。
+ */
 function RootShell() {
-	const mode = useWorkModeStore((state) => state.mode);
-
-	if (mode === "studio") return <StudioHome />;
 	return <Projects />;
 }
 
@@ -138,6 +142,7 @@ const routes: RouteObject[] = [
 	{ path: "/embedded-browser/:window", element: <EmbeddedBrowserWindow /> },
 	{ path: "/project-settings", element: <ProjectSettings /> },
 	{ path: "/prompt-pack-editor", element: <PromptPackEditor /> },
+	{ path: "/style-reverse", element: <StyleReverse /> },
 	{ path: "*", element: <div>404 - 页面未找到</div> },
 ];
 

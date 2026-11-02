@@ -3,6 +3,7 @@ package handlers
 import (
 	stdcontext "context"
 	"errors"
+	"net"
 	"net/http"
 	"time"
 
@@ -92,4 +93,79 @@ func (handler AgentBackends) HandleSelectBackend(context *gin.Context) {
 		return
 	}
 	httpresponse.OK(context, handler.store.ListBackends())
+}
+
+// HandleBackendPath godoc
+// @Summary 读取 Agent 程序路径设置
+// @Tags Agent
+// @Produce json
+// @Param id path string true "Backend id"
+// @Success 200 {object} SwaggerEnvelope
+// @Failure 400 {object} SwaggerEnvelope
+// @Router /api/v1/agent/backends/{id}/path [get]
+func (handler AgentBackends) HandleBackendPath(context *gin.Context) {
+	if handler.store == nil {
+		httpresponse.Error(context, http.StatusServiceUnavailable, "agent backend service is unavailable")
+		return
+	}
+	path, err := handler.store.Path(context.Param("id"))
+	if err != nil {
+		httpresponse.ErrorFromStatus(context, http.StatusBadRequest, err)
+		return
+	}
+	httpresponse.OK(context, path)
+}
+
+// HandleSaveBackendPath godoc
+// @Summary 保存 Agent 程序路径（空值启用自动检测）
+// @Tags Agent
+// @Accept json
+// @Produce json
+// @Param id path string true "Backend id"
+// @Param payload body serviceagent.BackendPath true "Program path"
+// @Success 200 {object} SwaggerEnvelope
+// @Failure 400 {object} SwaggerEnvelope
+// @Router /api/v1/agent/backends/{id}/path [put]
+func (handler AgentBackends) HandleSaveBackendPath(context *gin.Context) {
+	if handler.store == nil {
+		httpresponse.Error(context, http.StatusServiceUnavailable, "agent backend service is unavailable")
+		return
+	}
+	path, err := decodeJSON[serviceagent.BackendPath](context)
+	if err == nil {
+		err = handler.store.SavePath(context.Param("id"), path.Path)
+	}
+	if err != nil {
+		httpresponse.ErrorFromStatus(context, http.StatusBadRequest, err)
+		return
+	}
+	saved, err := handler.store.Path(context.Param("id"))
+	if err != nil {
+		httpresponse.ErrorFromStatus(context, http.StatusInternalServerError, err)
+		return
+	}
+	httpresponse.OK(context, saved)
+}
+
+// HandleBrowseBackendDirectory godoc
+// @Summary 在本机选择 Agent 安装目录
+// @Tags Agent
+// @Produce json
+// @Param id path string true "Backend id"
+// @Success 200 {object} SwaggerEnvelope
+// @Failure 403 {object} SwaggerEnvelope
+// @Failure 400 {object} SwaggerEnvelope
+// @Router /api/v1/agent/backends/{id}/browse-directory [post]
+func (handler AgentBackends) HandleBrowseBackendDirectory(c *gin.Context) {
+	host, _, err := net.SplitHostPort(c.Request.RemoteAddr)
+	if err != nil || !net.ParseIP(host).IsLoopback() {
+		httpresponse.Error(c, http.StatusForbidden, "只能从本机打开目录选择窗口")
+		return
+	}
+	path, err := handler.store.BrowseDirectory(c.Request.Context(), c.Param("id"))
+	if err != nil {
+		httpresponse.ErrorFromStatus(c, http.StatusBadRequest, err)
+		return
+	}
+	httpresponse.OK(c, path)
 }

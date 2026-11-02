@@ -365,6 +365,24 @@ func routeProviderFromAuthKeys(authKeys []string) string {
 	return authKeys[0]
 }
 
+// visionTextFamilies 列出确定支持图片输入的文本族。
+//
+// 宁少不多：这里标错的代价是用户选了读不了图的模型、接口直接报错，
+// 而不是安静降级。所以只收确认支持多模态 chat 的族，MiniMax / DeepSeek
+// 文本一律不标，等真的验证过再加。
+var visionTextFamilies = map[string]bool{
+	FamilyGPTText:    true,
+	FamilyGeminiText: true,
+}
+
+// supportsVisionInput 判断一条路由能不能接收图片输入。
+func supportsVisionInput(route ModelRoute) bool {
+	if route.Kind != KindText {
+		return false
+	}
+	return visionTextFamilies[route.FamilyID]
+}
+
 func kindForFamily(familyID string) Kind {
 	switch familyID {
 	case FamilyMiniMaxSpeech:

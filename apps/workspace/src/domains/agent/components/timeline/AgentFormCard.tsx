@@ -108,11 +108,16 @@ const AgentFormCardInner: React.FC<{ payload: AgentFormPayload }> = ({ payload }
 	const activeProjectId = useProjectStore((state) => state.activeProjectId);
 	const effectiveProjectId = payload.projectId || activeProjectId || undefined;
 	const fieldsBusy = Object.values(fieldRuntime).some((runtime) => runtime.busy);
-	const fieldsValid = payload.fields.every(
-		(field) =>
-			field.type !== "generation_settings" ||
-			(fieldRuntime[field.id]?.valid === true && values[field.id] !== undefined),
-	);
+	const fieldsValid = payload.fields.every((field) => {
+		const value = values[field.id];
+		if (field.type === "generation_settings") {
+			return fieldRuntime[field.id]?.valid === true && value !== undefined;
+		}
+		if (field.type === "select" && field.allowCustom && isCustomSelectValue(value)) {
+			return value.custom.trim().length > 0;
+		}
+		return true;
+	});
 
 	const setValue = useCallback(
 		(fieldId: string, value: unknown) => setValues((current) => ({ ...current, [fieldId]: value })),
@@ -247,6 +252,12 @@ interface FormFieldRuntime {
 
 const emptyFormFieldRuntime: FormFieldRuntime = { busy: false, valid: false };
 
+const isCustomSelectValue = (value: unknown): value is { custom: string } =>
+	typeof value === "object" &&
+	value !== null &&
+	"custom" in value &&
+	typeof value.custom === "string";
+
 const FormFieldControl: React.FC<{
 	field: AgentFormField;
 	value: unknown;
@@ -326,28 +337,58 @@ const FormFieldControl: React.FC<{
 					/>
 				) : null}
 				{field.type === "select" ? (
-					<div className="flex flex-wrap gap-1.5">
-						{(field.options ?? []).map((option) => {
-							const selected = value === option.value;
-							return (
+					<>
+						<div className="flex flex-wrap gap-1.5">
+							{(field.options ?? []).map((option) => {
+								const selected = value === option.value;
+								return (
+									<button
+										key={option.value}
+										type="button"
+										title={option.description}
+										disabled={disabled}
+										className={cn(
+											"inline-flex min-h-7 cursor-pointer items-center rounded-sm border px-2.5 py-1 font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50",
+											selected
+												? "border-primary bg-primary/10 text-primary"
+												: "border-border bg-background text-foreground hover:bg-ide-list-hover",
+										)}
+										onClick={() => change(option.value)}
+									>
+										{option.label}
+									</button>
+								);
+							})}
+							{field.allowCustom ? (
 								<button
-									key={option.value}
 									type="button"
-									title={option.description}
 									disabled={disabled}
+									aria-pressed={isCustomSelectValue(value)}
 									className={cn(
 										"inline-flex min-h-7 cursor-pointer items-center rounded-sm border px-2.5 py-1 font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50",
-										selected
+										isCustomSelectValue(value)
 											? "border-primary bg-primary/10 text-primary"
 											: "border-border bg-background text-foreground hover:bg-ide-list-hover",
 									)}
-									onClick={() => change(option.value)}
+									onClick={() => {
+										if (!isCustomSelectValue(value)) change({ custom: "" });
+									}}
 								>
-									{option.label}
+									自己填写
 								</button>
-							);
-						})}
-					</div>
+							) : null}
+						</div>
+						{field.allowCustom && isCustomSelectValue(value) ? (
+							<input
+								type="text"
+								aria-label={`${field.label}，自己填写`}
+								className="mt-1.5 h-7 w-full max-w-72 rounded-sm border border-input bg-background px-2 text-xs text-foreground"
+								value={value.custom}
+								disabled={disabled}
+								onChange={(event) => change({ custom: event.target.value })}
+							/>
+						) : null}
+					</>
 				) : null}
 				{field.type === "toggle" ? (
 					<button
@@ -461,6 +502,7 @@ const formatFormValue = (field: AgentFormField, value: unknown) => {
 	if (field.type === "prompt_optimization") return formatPromptOptimizationValue(value);
 	if (field.type === "toggle") return value === true ? "开" : "关";
 	if (field.type === "select") {
+		if (field.allowCustom && isCustomSelectValue(value)) return `自己填写：${value.custom}`;
 		const option = (field.options ?? []).find((item) => item.value === value);
 		return option?.label ?? String(value);
 	}

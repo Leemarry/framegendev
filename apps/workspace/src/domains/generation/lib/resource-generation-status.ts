@@ -3,7 +3,7 @@ import { generationStatusLabel } from "@/domains/generation/hooks/generationForm
 
 // 资源生成状态：把「某个文档分镜/资源」的若干生成任务，归约成一条可展示的状态。
 // 内核与任意页面的数据形状无关——按 documentId + sectionId 匹配任务即可复用。
-export type ResourceGenerationStatusKind = "pending" | "failed" | "completed";
+export type ResourceGenerationStatusKind = "pending" | "failed" | "completed" | "canceled";
 
 export interface ResourceGenerationStatus {
 	kind: ResourceGenerationStatusKind;
@@ -15,10 +15,13 @@ export interface ResourceGenerationStatus {
 }
 
 const failedGenerationStatuses = new Set(["failed", "error", "cancelled", "canceled"]);
+const canceledGenerationStatuses = new Set(["cancelled", "canceled"]);
 const completedGenerationStatuses = new Set(["completed", "succeeded", "success"]);
 
 export const resourceGenerationStatusKind = (status: string): ResourceGenerationStatusKind => {
 	const normalized = status.toLowerCase().trim();
+	// 先判取消：它是终态，但不是失败，界面不该给用户看红色告警。
+	if (canceledGenerationStatuses.has(normalized)) return "canceled";
 	if (failedGenerationStatuses.has(normalized)) return "failed";
 	if (completedGenerationStatuses.has(normalized)) return "completed";
 	return "pending";
@@ -34,6 +37,7 @@ export const resourceGenerationStatusDisplayLabel = (
 	kind: ResourceGenerationStatusKind,
 	status?: string,
 ) => {
+	if (kind === "canceled") return "已取消";
 	if (kind === "failed") return "生成失败";
 	if (kind === "completed") return "已完成";
 	if (["queued", "waiting"].includes(status?.trim().toLowerCase() ?? "")) return "排队中";
@@ -140,6 +144,7 @@ export const resourceGenerationStatusTitle = (status: ResourceGenerationStatus) 
 };
 
 export const resourceGenerationStatusBadgeClassName = (kind: ResourceGenerationStatusKind) => {
+	if (kind === "canceled") return "border-border bg-muted text-muted-foreground";
 	if (kind === "failed") return "border-error-border bg-error-surface text-error-foreground";
 	if (kind === "completed") {
 		return "border-success-border bg-success-surface text-success-foreground";

@@ -358,6 +358,11 @@ export const handleStreamingAgentEvent = (
 		flushAssistantDeltasForScope(runId, itemIdentity);
 	}
 	if (event.type === "agent.user.message") {
+		// The composer already rendered this turn optimistically. Reconcile the
+		// backend echo instead of ignoring it: a hydrate/reset that dropped the
+		// bubble (empty panel, user turn missing above the answer) is repaired
+		// here, and an existing bubble is only attributed.
+		agentStore.reconcileUserTurn(event.message ?? "", runId, itemIdentity);
 		return;
 	}
 	if (event.type === "agent.session.replay.completed") {

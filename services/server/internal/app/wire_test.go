@@ -166,6 +166,29 @@ func TestNewHandlerDoesNotPrepareLegacyCodexACPEnvironment(t *testing.T) {
 	}
 }
 
+func TestNewHandlerWiresCodeBuddyProcessConfig(t *testing.T) {
+	cli := filepath.Join(t.TempDir(), "codebuddy.js")
+	if err := os.WriteFile(cli, []byte("test"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	runner := &processConfigCapturingRunner{}
+	handler := newIsolatedHandler(t, fstest.MapFS{"index.html": {Data: []byte("workspace")}}, Config{WorkspaceDir: t.TempDir(), AgentID: "codebuddy", CodeBuddyPath: cli, AgentBinDir: t.TempDir(), DisableGenerationWorker: true, DisableWorkspaceWatcher: true, agentRunner: runner, documentOperationRunner: fakeDocumentOperationRunner{}})
+	closeTestHandler(t, handler)
+	if runner.backendSelectionFn == nil {
+		t.Fatal("agent runner did not receive the backend selection provider")
+	}
+	if id, argv, err := runner.backendSelectionFn(); err != nil || id != "codebuddy" || len(argv) != 3 {
+		t.Fatalf("backend selection = %q %#v", id, argv)
+	}
+	config, err := runner.processConfigProvider.PrepareACPProcessConfig(context.Background(), serviceacp.ProcessConfigRequest{AgentID: "codebuddy"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if config.Env["CODEBUDDY_DEFER_TOOL_LOADING"] != "0" || config.Env["CODEBUDDY_FORCE_LITE_WB_BUNDLE"] != "0" || config.NativeInstructionsInjected {
+		t.Fatalf("unexpected CodeBuddy process configuration: %#v", config)
+	}
+}
+
 func TestNewHandlerWiresDSHProcessConfig(t *testing.T) {
 	workspaceDir := filepath.Join(t.TempDir(), "workspace")
 	runner := &processConfigCapturingRunner{}
@@ -221,8 +244,13 @@ func TestDSHProcessEnvOmitsUnsetValues(t *testing.T) {
 type processConfigCapturingRunner struct {
 	fakeAgentRunner
 	processConfigProvider serviceacp.ProcessConfigProvider
+	backendSelectionFn    func() (string, []string, error)
 }
 
 func (runner *processConfigCapturingRunner) SetProcessConfigProvider(provider serviceacp.ProcessConfigProvider) {
 	runner.processConfigProvider = provider
+}
+
+func (runner *processConfigCapturingRunner) SetBackendSelectionProvider(provider func() (string, []string, error)) {
+	runner.backendSelectionFn = provider
 }

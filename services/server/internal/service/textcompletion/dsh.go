@@ -26,14 +26,14 @@ type DSHBackend struct {
 }
 
 // routeResolver picks the provider route and model one turn runs with.
-type routeResolver func(context.Context) (string, string)
+type routeResolver func(context.Context) (string, string, error)
 
 // NewDSHBackend creates a DeepSeek Harness backed text executor.
 func NewDSHBackend(runner dshacp.CommandRunner, cwd string) *DSHBackend {
 	return &DSHBackend{
 		runner: runner,
 		cwd:    strings.TrimSpace(cwd),
-		resolve: func(ctx context.Context) (string, string) {
+		resolve: func(ctx context.Context) (string, string, error) {
 			return dshacp.TextRoute(ctx, runner)
 		},
 	}
@@ -41,6 +41,9 @@ func NewDSHBackend(runner dshacp.CommandRunner, cwd string) *DSHBackend {
 
 // Complete executes one headless harness turn and returns its final text.
 func (backend *DSHBackend) Complete(ctx context.Context, request Request) (Result, error) {
+	if len(request.ReferenceURLs) > 0 {
+		return Result{}, fmt.Errorf("%w: DeepSeek Harness", ErrImageInputUnsupported)
+	}
 	if backend == nil || backend.runner == nil {
 		return Result{}, fmt.Errorf("%w: DeepSeek Harness launcher is not configured", ErrUnavailable)
 	}
@@ -70,10 +73,18 @@ func (backend *DSHBackend) Complete(ctx context.Context, request Request) (Resul
 	// fine, so the turn names the route it can actually authenticate with.
 	route, model := "", ""
 	if backend.resolve != nil {
-		route, model = backend.resolve(ctx)
+		var err error
+		route, model, err = backend.resolve(ctx)
+		if err != nil {
+			return Result{}, err
+		}
 	}
 	if override := strings.TrimSpace(request.Model); override != "" {
-		model = override
+		if selectedProvider, selectedModel, qualified := strings.Cut(override, "/"); qualified {
+			route, model = selectedProvider, selectedModel
+		} else {
+			model = override
+		}
 	}
 
 	_, err := backend.runner.Run(ctx, dshacp.RunRequest{

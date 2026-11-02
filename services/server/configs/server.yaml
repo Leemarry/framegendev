@@ -9,13 +9,14 @@ workspace_dir: "~/mediago-drama-dev/workspace" # Dev workspace, isolated from th
 # mediago_base_url: ""         # MEDIAGO_MODEL_PLATFORM_MEDIAGO_BASE_URL overrides this.
 agent:
   id: codex
-  bin_dir: "C:/Users/Amireux/AppData/Local/MediaGoDramaDev/runtime/agents-20261021" # Local runtime package outside the Low-integrity checkout.
+  bin_dir: "" # Packaged app fills this with its resources/agents directory.
+  codebuddy_path: "" # Optional official CLI entry; otherwise the app package, PATH and user install locations are detected.
 # dsh:                 # DeepSeek Harness backend (agent.id: dsh). Build the adapter with `task dsh:build`.
 #   path: "C:/Users/<you>/AppData/Local/Programs/DeepSeek Harness/resources/runtime/cli/bin/dsh.cmd"
 #   profile: headless  # DSH profile to boot; headless is the non-interactive runner.
 #   home: ""           # Leave empty to use the default ~/.dsh (credentials and sessions live there).
-dsh:                   # Enabled on this machine; pick the backend in 设置 → 模型接入 → Agent 后端.
-  path: "C:/Users/Amireux/AppData/Local/Programs/DeepSeek Harness/resources/runtime/cli/bin/dsh.cmd"
+dsh:                   # Leave path empty to detect PATH and standard desktop installs.
+  path: ""
   profile: headless
   home: ""
 # ffmpeg:

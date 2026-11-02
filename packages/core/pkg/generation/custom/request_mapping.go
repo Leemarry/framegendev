@@ -23,10 +23,13 @@ func mapRequestFields(payload map[string]any, wire Wire, promptKey string) (map[
 	return result, nil
 }
 
-func (p *TextProvider) mediaPart(part multimodal.Part, uri string) (map[string]any, error) {
+func (p *TextProvider) mediaPart(part multimodal.Part, uri string, tryImageInput bool) (map[string]any, error) {
 	allowed := part.Modality == multimodal.ModalityImage && p.Model.Vision
 	if caps := p.Model.Capabilities; caps != nil {
 		allowed = caps.Unknown || len(caps.Input) == 0 || containsString(caps.Input, string(part.Modality))
+	}
+	if tryImageInput && part.Modality == multimodal.ModalityImage {
+		allowed = true
 	}
 	if !allowed {
 		return nil, fmt.Errorf("该模型声明不支持 %s 附件", part.Modality)

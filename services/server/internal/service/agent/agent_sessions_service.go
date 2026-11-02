@@ -469,6 +469,54 @@ func (store *SessionService) CancelRun(sessionID string) (AgentSessionStatus, bo
 	return store.cancelRun(sessionID)
 }
 
+// CancelProjectRuns cancels every in-flight run whose session belongs to
+// projectID and returns the project's session IDs. Deleting a project has to
+// stop its agent work first: a live run keeps appending to the session history
+// that is about to be moved into the trash, which would re-open the file and
+// fail the move on Windows.
+func (store *SessionService) CancelProjectRuns(projectID string) []string {
+	if store == nil {
+		return nil
+	}
+	projectID = domain.CleanProjectID(projectID)
+	if projectID == "" {
+		return nil
+	}
+
+	store.mu.Lock()
+	defer store.mu.Unlock()
+
+	sessionIDs := make([]string, 0, len(store.sessions))
+	for sessionID, session := range store.sessions {
+		if session == nil {
+			continue
+		}
+		if domain.CleanProjectID(session.projectID) != projectID {
+			continue
+		}
+		cancelled := false
+		for _, run := range session.runs {
+			if run == nil || isTerminalRunStatus(run.Status) {
+				continue
+			}
+			if run.Cancel != nil {
+				run.Cancel()
+			}
+			run.Status = "cancelled"
+			run.Message = "项目已删除，运行已取消。"
+			store.persistRunUnlocked(sessionID, run, true)
+			cancelled = true
+		}
+		if cancelled {
+			session.lastStatus = "cancelled"
+			session.lastMessage = "项目已删除，运行已取消。"
+			store.persistSessionUnlocked(sessionID, session)
+		}
+		sessionIDs = append(sessionIDs, sessionID)
+	}
+	return sessionIDs
+}
+
 // FinishRun marks a run as finished and releases completed parents.
 func (store *SessionService) FinishRun(sessionID string, RunID string, Status string, Message string) AgentRunFinishResult {
 	store.mu.Lock()

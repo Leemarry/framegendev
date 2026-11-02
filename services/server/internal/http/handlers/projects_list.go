@@ -155,7 +155,7 @@ func (handler Projects) HandleDeleteProject(context *gin.Context) {
 	project, deleted, err := handler.store.DeleteProject(projectID)
 	if err != nil {
 		if errors.Is(err, service.ErrProjectFilesInUse) {
-			httpresponse.Error(context, http.StatusConflict, "项目文件正被占用，请先关闭该项目的智能体会话后重试")
+			httpresponse.Error(context, http.StatusConflict, "项目文件仍被其他进程占用，请稍后重试")
 			return
 		}
 		httpresponse.Fail(context, http.StatusInternalServerError, "internal error", err)

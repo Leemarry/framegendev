@@ -61,6 +61,7 @@ func newAPIHandler(config Config) *apiHandler {
 	}
 
 	backendService := serviceagent.NewAgentBackendServiceWithBinDir(config.ACPCommand, config.AgentBinDir, config.AgentID)
+	backendService.SetCodeBuddyPath(config.CodeBuddyPath)
 	backendService.SetDSHConfig(config.DSHCommand, config.DSHProfile, config.DSHHome)
 	buildPrompt := func(request agentRunRequest) string {
 		return buildACPPromptWithMaxSectionChars(request, config.PromptMaxSectionChars)
@@ -75,6 +76,11 @@ func newAPIHandler(config Config) *apiHandler {
 			backendService.ActiveCommand,
 			backendService.ActiveArgv,
 		)
+	}
+	if configurableRunner, ok := runner.(interface {
+		SetBackendSelectionProvider(func() (string, []string, error))
+	}); ok {
+		configurableRunner.SetBackendSelectionProvider(backendService.ActiveRuntime)
 	}
 	// 会话回顾数据源：续接对话的 ACP 会话无法复用（换模型/上游会话失效）时，
 	// runner 用它取本会话聊天记录和已确认的选择决定，回放进重建会话的 prompt。
@@ -121,6 +127,7 @@ func newAPIHandler(config Config) *apiHandler {
 
 	settingsRepos, settingsReposErr := repository.OpenSettingsRepositories(settingsDBPath)
 	var settingsMigrationErr error
+	var backendPathsErr error
 	if settingsReposErr == nil && config.SettingsDBPath == "" {
 		settingsMigrationErr = migrateDefaultSettingsDB(
 			settingsRepos.DB,
@@ -130,6 +137,7 @@ func newAPIHandler(config Config) *apiHandler {
 	}
 	workspaceRepos, workspaceReposErr := repository.OpenWorkspaceRepositories(workspaceState.DatabasePath())
 	if settingsReposErr == nil && settingsRepos.AppSettings != nil {
+		backendPathsErr = backendService.ConfigurePathStore(settingsRepos.AppSettings)
 		// The active agent backend is remembered across restarts; a stale id
 		// (backend removed from the build) falls back to the configured default.
 		if saved, ok, err := settingsRepos.AppSettings.GetAppSetting(serviceagent.ActiveBackendSettingKey); err == nil && ok {
@@ -206,11 +214,17 @@ func newAPIHandler(config Config) *apiHandler {
 	}); ok {
 		configurableRunner.SetProcessConfigProvider(serviceacp.ProcessConfigProviderFunc(func(ctx context.Context, request serviceacp.ProcessConfigRequest) (serviceacp.ProcessConfig, error) {
 			nativeInstructions := useNativeACPInstructions(config.PromptDelivery)
+			runtimeConfig := config
+			runtimeConfig.DSHCommand = backendService.DSHCommand()
+			if request.AgentID == "codebuddy" {
+				// Nested deferred MCP calls in CLI 2.179.1 reject an allow-once decision.
+				return serviceacp.ProcessConfig{Env: codeBuddyProcessEnv()}, nil
+			}
 			if request.AgentID == "dsh" {
 				// The DSH adapter has no native instruction channel, so the system
 				// prompt always travels inline with the user prompt.
 				return serviceacp.ProcessConfig{
-					Env:                        dshProcessEnv(config),
+					Env:                        dshProcessEnv(runtimeConfig),
 					NativeInstructionsInjected: false,
 				}, nil
 			}
@@ -294,25 +308,78 @@ func newAPIHandler(config Config) *apiHandler {
 			return settings.InspectCodexRuntime(ctx).State == "ok"
 		},
 	)
-	// DSH is the "own agent" text executor: it is only chosen when neither a
-	// configured text route nor Codex can serve the turn, and its availability
-	// is a launcher check rather than a process spawn, so asking costs nothing.
-	generationService.SetDSHTextBackend(
-		servicetextcompletion.NewDSHBackend(
-			&servicedshacp.CLIRunner{Command: config.DSHCommand, Profile: config.DSHProfile, Home: config.DSHHome},
-			workspaceState.Dir(),
-		),
-		func(context.Context, servicetextcompletion.Request) bool {
-			_, err := servicedshacp.Launcher(config.DSHCommand)
-			return err == nil
-		},
-	)
+	generationService.SetCodexTextCatalog(func(ctx context.Context) ([]servicetextcompletion.ModelChoice, error) {
+		inspector := servicecodex.NewRunner(settings.ResolveCodexRuntime, nil, nil)
+		config, err := inspector.InspectSessionConfig(ctx, "", workspaceState.Dir())
+		if err != nil {
+			return nil, err
+		}
+		choices := []servicetextcompletion.ModelChoice{}
+		if config.Model != nil {
+			for _, option := range config.Model.Options {
+				choices = append(choices, servicetextcompletion.ModelChoice{ID: option.Value, Name: option.Name})
+			}
+		}
+		return choices, nil
+	})
+	// Local menus and execution are registered together; probing never changes
+	// the user's active chat backend and never submits a billable model prompt.
+	for _, descriptor := range backendService.ListBackends().Backends {
+		id := servicetextcompletion.ExecutorType(descriptor.ID)
+		if !servicetextcompletion.IsLocalExecutor(id) || id == servicetextcompletion.ExecutorCodex {
+			continue
+		}
+		localRuntime := &serviceacp.TextRuntime{
+			Command: func() (string, []string, error) { return backendService.Runtime(descriptor.ID) },
+			Env: func() map[string]string {
+				if id == servicetextcompletion.ExecutorCodeBuddy {
+					return codeBuddyProcessEnv()
+				}
+				runtimeConfig := config
+				runtimeConfig.DSHCommand = backendService.DSHCommand()
+				return dshProcessEnv(runtimeConfig)
+			},
+		}
+		var backend servicetextcompletion.Backend = servicetextcompletion.NewACPBackend(id, localRuntime)
+		if id == servicetextcompletion.ExecutorDSH {
+			backend = servicetextcompletion.BackendFunc(func(ctx context.Context, request servicetextcompletion.Request) (servicetextcompletion.Result, error) {
+				// A new runner rereads the user's current Harness profile each turn.
+				runner := &servicedshacp.CLIRunner{CommandProvider: backendService.DSHCommand, Profile: config.DSHProfile, Home: config.DSHHome}
+				return servicetextcompletion.NewDSHBackend(runner, workspaceState.Dir()).Complete(ctx, request)
+			})
+		}
+		generationService.SetLocalTextBackend(id, descriptor.Name, backend,
+			func(ctx context.Context, _ servicetextcompletion.Request) bool {
+				return backendService.Health(ctx, descriptor.ID).State == "ok"
+			},
+			func(ctx context.Context) ([]servicetextcompletion.ModelChoice, error) {
+				runtimeConfig, err := localRuntime.Inspect(ctx)
+				if err != nil {
+					return nil, err
+				}
+				choices := []servicetextcompletion.ModelChoice{}
+				if runtimeConfig.Model != nil {
+					for _, option := range runtimeConfig.Model.Options {
+						name := option.Name
+						if provider, _, grouped := strings.Cut(option.Value, "/"); grouped {
+							name += " · " + provider
+						}
+						choices = append(choices, servicetextcompletion.ModelChoice{ID: option.Value, Name: name})
+					}
+				}
+				return choices, nil
+			},
+		)
+	}
+
 	generationService.SetJimengCLIPaths(config.JimengBinPath, config.JimengBinDir)
 	generationService.SetLibTVCLIConfig(config.LibTVBinPath, config.LibTVBinDir, config.LibTVProjectID)
 	generationService.SetPippitCLIPaths(config.PippitBinPath, config.PippitBinDir)
 	generationService.SetMediagoBaseURL(config.MediagoBaseURL)
 	generationService.SetGenerationNotifications(generationNotifications)
 	generationService.SetDocumentResolver(workspaceState.StateService().Documents)
+	workspaceState.StateService().Documents.SetProjectStyleReferenceValidator(mediaAssets.SnapshotProjectStyleReference)
+	workspaceState.StateService().Documents.SetProjectStyleReferenceRestorer(mediaAssets.RestoreProjectStyleReference)
 	mediaAssets.SetDocumentAssetReferenceSource(workspaceState.StateService().Documents)
 	workspaceState.StateService().Documents.SetGeneratedAssetCounter(generationTasks)
 	promptTemplates := serviceprompttemplates.NewServiceFromRepository(settingsRepos.Instructions, settingsRepos.InstructionVersions, settingsReposErr)
@@ -398,7 +465,7 @@ func newAPIHandler(config Config) *apiHandler {
 		runner = &servicecodex.Router{Native: servicecodex.NewRunner(settings.ResolveCodexRuntime, buildPrompt, buildSessionRecap), Legacy: runner, Active: backendService.ActiveBackendID}
 	}
 	handler := &apiHandler{
-		initErr: errors.Join(
+		initErr: errors.Join(backendPathsErr,
 			workspaceState.InitErr(),
 			settingsReposErr,
 			settingsMigrationErr,
@@ -574,4 +641,13 @@ func codexRelayBridgeBaseURL(agentBridgeURL string) string {
 	parsed.RawQuery = ""
 	parsed.Fragment = ""
 	return strings.TrimRight(parsed.String(), "/")
+}
+
+func codeBuddyProcessEnv() map[string]string {
+	return map[string]string{
+		"CODEBUDDY_FORCE_LITE_WB_BUNDLE":  "0",
+		"CODEBUDDY_FORCE_HEADLESS_BUNDLE": "0",
+		"CODEBUDDY_DOCUMENT_IPC_ADDRESS":  "",
+		"CODEBUDDY_DEFER_TOOL_LOADING":    "0",
+	}
 }

@@ -55,6 +55,7 @@ type Config struct {
 	ACPCommand     string
 	AgentID        string
 	AgentBinDir    string
+	CodeBuddyPath  string
 	DSHCommand     string
 	DSHProfile     string
 	DSHHome        string
@@ -193,6 +194,25 @@ func NewHandlerWithConfig(staticFS fs.FS, config Config) http.Handler {
 	upscaleHandler := httphandlers.NewUpscale(api.upscale)
 	projectAssetHandler := httphandlers.NewProjectAssets(api.projectAssets)
 	backendsHandler := httphandlers.NewAgentBackends(api.backendService)
+	// 删除项目不该依赖用户先关掉聊天面板：先把该项目的 Agent 运行取消、把一直开着的
+	// 会话记录文件关掉，再让目录搬进回收站。Windows 上只要有句柄占着目录就搬不动，
+	// 旧行为会直接 409 让用户去关会话。
+	if api.workspaceState != nil && api.workspaceState.Documents != nil {
+		api.workspaceState.Documents.SetProjectSessionReleaser(func(projectID string) {
+			if api.agentRuntime != nil {
+				api.agentRuntime.ReleaseProject(projectID)
+			}
+			if chat := api.workspaceState.Chat; chat != nil {
+				if err := chat.CloseProjectAgentSessions(projectID); err != nil {
+					slog.Warn(
+						"closing project agent sessions failed",
+						"project_id", domain.DiagnosticProjectID(projectID),
+						"error", err,
+					)
+				}
+			}
+		})
+	}
 	projectHandler := httphandlers.NewProjects(api.workspaceState, randomID)
 	projectConfigHandler := httphandlers.NewProjectConfigs(api.workspaceState)
 	projectBriefHandler := httphandlers.NewProjectBriefs(api.workspaceState, api.publishProjectBriefUpdated)

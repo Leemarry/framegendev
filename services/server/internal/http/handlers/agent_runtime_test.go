@@ -47,7 +47,7 @@ func TestHandleAgentRuntimeConfig(t *testing.T) {
 				return serviceagent.AgentRuntimeConfigResponse{}, &serviceacp.RuntimeProbeError{Stage: "initialize", Err: errors.New(secret)}
 			},
 			wantStatus:        http.StatusServiceUnavailable,
-			wantMessage:       "Codex 协议初始化失败，请检查 Codex 与 ACP 适配器版本是否兼容",
+			wantMessage:       "Agent 协议初始化失败，请检查本地 Agent 与 ACP 适配器版本是否兼容",
 			forbiddenBodyText: secret,
 		},
 		{

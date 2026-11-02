@@ -154,3 +154,30 @@ describe("defaultPromptOptimizeModelOption", () => {
 		expect(defaultPromptOptimizeModelOption(options, true)?.id).toBe("official.flash");
 	});
 });
+
+describe("local Agent catalog", () => {
+	const emptyCatalog: GenerationModelsResponse = {
+		families: [],
+		versions: [],
+		routes: [],
+		models: [],
+		providers: [],
+	};
+	it.each(["dsh", "codebuddy"])("offers only the installed %s Agent", (id) => {
+		const options = promptOptimizeModelOptions(emptyCatalog, [
+			{ id, name: `Detected ${id}`, models: [{ id: "relay/runtime-model", name: "Live model" }] },
+		]);
+		expect(options).toHaveLength(1);
+		expect(options[0].route.id).toBe(`local-agent/${id}/relay/runtime-model`);
+		expect(options[0].route.model).toBe("relay/runtime-model");
+		expect(options[0].providerName).toBe(`Detected ${id}`);
+	});
+	it("has no local entries before installation and discovers the next refresh", () => {
+		expect(promptOptimizeModelOptions(emptyCatalog, [])).toHaveLength(0);
+		expect(
+			promptOptimizeModelOptions(emptyCatalog, [
+				{ id: "codebuddy", name: "WorkBuddy account", models: [{ id: "hy4", name: "Hy4" }] },
+			]),
+		).toHaveLength(1);
+	});
+});

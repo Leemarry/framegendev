@@ -2,7 +2,7 @@
 id: character-multi-view
 name: 角色设定合成板
 type: image
-category: extra
+category: layout
 ---
 按角色出图规范生成一张角色设定合成板，只画角色本体：
 

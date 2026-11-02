@@ -1,9 +1,11 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import { SWRConfig } from "swr";
+import { SWRConfig, useSWRConfig } from "swr";
 import { PhotoProvider } from "react-photo-view";
 import {
 	getSelectedGenerationAssets,
+	deleteSelectedGenerationAsset,
+	selectedGenerationAssetsQueryKey,
 	updateSelectedGenerationAsset,
 	type SelectedGenerationAsset,
 } from "@/domains/generation/api/generation";
@@ -13,12 +15,96 @@ import { DocumentGenerationResult } from "./DocumentGenerationResult";
 vi.mock("@/domains/generation/api/generation", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@/domains/generation/api/generation")>()),
 	getSelectedGenerationAssets: vi.fn(),
+	deleteSelectedGenerationAsset: vi.fn(),
 	updateSelectedGenerationAsset: vi.fn(),
 }));
 
 afterEach(() => {
 	cleanup();
 	vi.resetAllMocks();
+});
+
+it.each(["character", "scene", "prop"] as const)(
+	"clears the %s main image without removing history and permits selecting a version again",
+	async (resourceType) => {
+		let saved: SelectedGenerationAsset | null = { ...original, resourceType };
+		vi.mocked(getSelectedGenerationAssets).mockImplementation(async () => ({
+			assets: saved ? [saved] : [],
+		}));
+		vi.mocked(deleteSelectedGenerationAsset).mockImplementation(async () => {
+			saved = null;
+			return { deleted: true };
+		});
+		vi.mocked(updateSelectedGenerationAsset).mockImplementation(async () => {
+			saved = {
+				...original,
+				resourceType,
+				id: "selected-two",
+				taskId: "two",
+				assetIndex: 2,
+				url: "/two.png",
+			};
+			return { asset: saved };
+		});
+		render(
+			<SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+				<Result resourceType={resourceType} />
+			</SWRConfig>,
+		);
+		await screen.findByText("主图");
+		fireEvent.click(screen.getByRole("button", { name: "取消主图" }));
+		await waitFor(() =>
+			expect(deleteSelectedGenerationAsset).toHaveBeenCalledWith("p", "selected-one"),
+		);
+		expect(await screen.findByText("暂无主图")).toBeVisible();
+		expect(screen.queryByAltText("钱袋")).toBeNull();
+		expect(screen.getByRole("button", { name: "查看版本 1" })).toBeVisible();
+		expect(screen.getByRole("button", { name: "查看版本 2" })).toBeVisible();
+		expect(screen.getByRole("button", { name: "查看版本 1" })).toHaveAttribute(
+			"aria-pressed",
+			"false",
+		);
+		expect(screen.getByRole("button", { name: "查看版本 2" })).toHaveAttribute(
+			"aria-pressed",
+			"false",
+		);
+		expect(screen.getByRole("button", { name: "设为主图" })).toBeDisabled();
+		fireEvent.click(screen.getByRole("button", { name: "查看版本 2" }));
+		expect(screen.queryByAltText("钱袋")).toBeNull();
+		fireEvent.click(screen.getByRole("button", { name: "设为主图" }));
+		expect(await screen.findByAltText("钱袋")).toHaveAttribute("src", "/two.png");
+	},
+);
+
+it("shows the empty state when the shared selection is cleared from another view", async () => {
+	let saved: SelectedGenerationAsset | null = original;
+	vi.mocked(getSelectedGenerationAssets).mockImplementation(async () => ({
+		assets: saved ? [saved] : [],
+	}));
+	const ExternalClear = () => {
+		const { mutate } = useSWRConfig();
+		return (
+			<button
+				onClick={() => {
+					saved = null;
+					void mutate(selectedGenerationAssetsQueryKey("p"));
+				}}
+			>
+				模拟弹窗取消
+			</button>
+		);
+	};
+	render(
+		<SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+			<Result />
+			<ExternalClear />
+		</SWRConfig>,
+	);
+	await screen.findByText("主图");
+	fireEvent.click(screen.getByRole("button", { name: "模拟弹窗取消" }));
+	expect(await screen.findByText("暂无主图")).toBeVisible();
+	expect(screen.queryByAltText("钱袋")).toBeNull();
+	expect(screen.getByRole("button", { name: "查看版本 1" })).toBeVisible();
 });
 
 const original: SelectedGenerationAsset = {
@@ -32,7 +118,7 @@ const original: SelectedGenerationAsset = {
 	url: "/one.png",
 };
 
-const Result = () => {
+const Result = ({ resourceType = "prop" }: { resourceType?: "character" | "scene" | "prop" }) => {
 	const { assets, isLoading } = useSelectedGenerationAssets("p");
 	if (isLoading) return null;
 	return (
@@ -46,8 +132,8 @@ const Result = () => {
 					documentId: "book",
 					documentTitle: "道具册",
 					title: "钱袋",
-					type: "prop",
-					sourceCategory: "prop",
+					type: resourceType,
+					sourceCategory: resourceType,
 					canGenerate: true,
 					generatedImageCount: 2,
 					headingLevel: 2,

@@ -79,9 +79,12 @@ func ValidateGenerationPromptOptimizationRequest(request *GenerationPromptOptimi
 	if request.TargetKind != "video" && request.ReferenceID == "" && request.ReferencePrompt == "" {
 		return fmt.Errorf("缺少提示词优化参考内容")
 	}
-	switch request.Executor {
-	case "", string(textcompletion.ExecutorAuto), string(textcompletion.ExecutorRoute), string(textcompletion.ExecutorCodex), string(textcompletion.ExecutorDSH):
-	default:
+	executor, routeID, model, err := textcompletion.ResolveRouteSelection(textcompletion.ExecutorType(request.Executor), request.RouteID, request.Model)
+	if err != nil {
+		return err
+	}
+	request.Executor, request.RouteID, request.Model = string(executor), routeID, model
+	if !textcompletion.ValidExecutor(executor) {
 		return fmt.Errorf("unknown text executor %q", request.Executor)
 	}
 	switch request.TargetKind {
@@ -91,7 +94,7 @@ func ValidateGenerationPromptOptimizationRequest(request *GenerationPromptOptimi
 	}
 	// Agent-backed executors bring their own model, so no generation route is
 	// required — and asking for one would reject a valid agent-only setup.
-	if request.Executor == string(textcompletion.ExecutorCodex) || request.Executor == string(textcompletion.ExecutorDSH) {
+	if textcompletion.IsLocalExecutor(textcompletion.ExecutorType(request.Executor)) {
 		return nil
 	}
 	if request.RouteID == "" {
@@ -120,6 +123,9 @@ func (workflow *GenerationService) CreatePromptOptimizedGenerationMessage(
 	payload.ProjectID = GenerationProjectIDForRequest(payload.ProjectID, "")
 	if payload.ProjectID == "" && payload.NotificationTarget != nil {
 		payload.ProjectID = GenerationProjectIDForRequest(payload.NotificationTarget.ProjectID, "")
+	}
+	if err := workflow.freezeProjectStyle(&payload); err != nil {
+		return GenerationOptimizeAndGenerateResponse{}, http.StatusBadRequest, err
 	}
 	payload.Prompt = strings.TrimSpace(payload.Prompt)
 	payload.RouteID = strings.TrimSpace(payload.RouteID)
@@ -154,8 +160,9 @@ func (workflow *GenerationService) CreatePromptOptimizedGenerationMessage(
 	if payload.AssetTitle == "" {
 		payload.AssetTitle = generationAssetTitleFromNotificationTarget(payload.NotificationTarget)
 	}
-	payload.Prompt = ApplyGenerationPromptSupplements(payload.Prompt, payload.PromptSupplements)
-	payload.PromptSupplements = nil
+	// 补充提示词是「追加」而不是「改写材料」：版式、服装、无文字这类硬约束
+	// 一旦被润色就等于没约束，所以它们不并进「用户的输入」，而是留给
+	// CreateGenerationMessage 在优化结果之后原样追加（与批量入口一致）。
 	if !sameLegacyFrameReference(payload) {
 		payload.ReferenceURLs = uniqueCompactStrings(payload.ReferenceURLs)
 		payload.ReferenceAssetIDs = uniqueCompactStrings(payload.ReferenceAssetIDs)
@@ -179,6 +186,14 @@ func (workflow *GenerationService) CreatePromptOptimizedGenerationMessage(
 		return GenerationOptimizeAndGenerateResponse{}, http.StatusBadRequest, fmt.Errorf("优化并生成需要图片、视频或音频生成路由")
 	}
 	payload.Kind = string(route.Kind)
+	if payload.ProjectStyle != nil && route.Kind != coregeneration.KindImage {
+		return GenerationOptimizeAndGenerateResponse{}, http.StatusBadRequest, fmt.Errorf("项目风格仅适用于图片生成")
+	}
+	styleReferenceCheck := payload
+	styleReferenceCheck.ReferenceAssetIDs = append([]string(nil), payload.ReferenceAssetIDs...)
+	if err := workflow.addProjectStyleReferences(&styleReferenceCheck, route); err != nil {
+		return GenerationOptimizeAndGenerateResponse{}, http.StatusBadRequest, err
+	}
 	payload.RouteID = route.ID
 	payload.FamilyID = route.FamilyID
 	payload.VersionID = route.VersionID
@@ -195,8 +210,7 @@ func (workflow *GenerationService) CreatePromptOptimizedGenerationMessage(
 	if err := workflow.requireGenerationRouteConfigured(route); err != nil {
 		return GenerationOptimizeAndGenerateResponse{}, http.StatusServiceUnavailable, err
 	}
-	if payload.PromptOptimization.Executor != string(textcompletion.ExecutorCodex) &&
-		payload.PromptOptimization.Executor != string(textcompletion.ExecutorDSH) {
+	if !textcompletion.IsLocalExecutor(textcompletion.ExecutorType(payload.PromptOptimization.Executor)) {
 		if _, err := workflow.resolveConfiguredTextRoute(payload.PromptOptimization.RouteID); err != nil {
 			return GenerationOptimizeAndGenerateResponse{}, http.StatusServiceUnavailable, err
 		}
@@ -370,6 +384,9 @@ func promptOptimizationConversationTitle(projectID string) string {
 // entry is the style baseline, the optional instructions carry per-run extra
 // requirements, the optional previous context is read-only continuity input,
 // and “用户的输入” is the prompt that actually gets rewritten.
+//
+// 补充提示词（版式、服装、否定约束这类不能被润色掉的内容）不在这里：它们在
+// 优化完成后由 CreateGenerationMessage 原样追加，优化器看不到、也改不动。
 func promptOptimizationUserPrompt(request *GenerationPromptOptimizationRequest, currentPrompt string, previousContext string) string {
 	current := strings.TrimSpace(currentPrompt)
 	referencePrompt := ""

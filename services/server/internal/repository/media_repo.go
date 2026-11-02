@@ -154,6 +154,16 @@ func (repo *MediaAssetRepository) ListMediaAssetsInScope(projectID string) ([]do
 	return models, nil
 }
 
+// ListMediaAssetsByProjectPath includes trashed records so a reference restore
+// cannot silently resurrect a file the user deliberately moved to the trash.
+func (repo *MediaAssetRepository) ListMediaAssetsByProjectPath(projectID, relativePath string) ([]domain.AssetModel, error) {
+	var models []domain.AssetModel
+	if err := repo.db.Where("project_id = ? AND rel_path = ?", strings.TrimSpace(projectID), strings.TrimSpace(relativePath)).Find(&models).Error; err != nil {
+		return nil, fmt.Errorf("listing media assets by project path: %w", err)
+	}
+	return models, nil
+}
+
 // GetMediaAsset returns a media asset by ID.
 func (repo *MediaAssetRepository) GetMediaAsset(id string) (domain.AssetModel, error) {
 	var model domain.AssetModel

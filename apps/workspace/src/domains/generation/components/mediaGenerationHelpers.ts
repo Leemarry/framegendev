@@ -235,6 +235,7 @@ export const historySelectionText = (selection: EntrySelectionState) => {
 };
 
 const failedGenerationStatuses = new Set(["failed", "error", "cancelled", "canceled"]);
+const canceledGenerationStatuses = new Set(["cancelled", "canceled"]);
 const pendingGenerationStatuses = new Set([
 	"loading",
 	"submitting",
@@ -247,6 +248,15 @@ const pendingGenerationStatuses = new Set([
 
 export const isFailedGenerationStatus = (status?: string) =>
 	failedGenerationStatuses.has(String(status ?? "").toLowerCase());
+
+/**
+ * 用户自己叫停的任务。
+ *
+ * 它和失败一样会结束「生成中」，但界面上不能画成红色失败——那是把用户的
+ * 决定说成事故。凡是「失败样式 + 失败文案」的地方都要先排除它。
+ */
+export const isCanceledGenerationStatus = (status?: string) =>
+	canceledGenerationStatuses.has(String(status ?? "").toLowerCase());
 
 export const isPendingGenerationStatus = (status?: string) =>
 	pendingGenerationStatuses.has(String(status ?? "").toLowerCase());

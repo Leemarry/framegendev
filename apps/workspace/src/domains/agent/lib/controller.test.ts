@@ -555,6 +555,49 @@ describe("agent controller", () => {
 		expect(Object.keys(useAgentStore.getState().conversations)).toEqual(["run-real"]);
 	});
 
+	it("restores the user turn from the backend echo when the transcript lost it", () => {
+		useProjectStore.setState({ activeProjectId: "project-1" });
+		// A hydrate during the first send can leave the run's conversation without
+		// the optimistic user bubble. The streamed echo has to rebuild it.
+		useAgentStore.getState().hydrateAgentChatState([], [], {
+			sessionId: "session-1",
+			rootRunId: "run-1",
+			running: true,
+			conversations: {
+				"run-1": {
+					runId: "run-1",
+					status: "running",
+					messages: [],
+					streamingMessageId: null,
+					children: [],
+					createdAt: "2026-11-02T00:00:00.000Z",
+					updatedAt: "2026-11-02T00:00:00.000Z",
+				},
+			},
+		});
+		const context = eventContext();
+		const echo = (id: string) =>
+			({
+				id,
+				sessionId: "session-1",
+				type: "agent.user.message",
+				runId: "run-1",
+				message: "第一次发送",
+				createdAt: new Date().toISOString(),
+			}) satisfies AgentRuntimeEvent;
+
+		handleStreamingAgentEvent(echo("event-user-1"), context);
+		expect(selectAgentMessages(useAgentStore.getState())).toEqual([
+			expect.objectContaining({ role: "user", content: "第一次发送" }),
+		]);
+
+		// Replays and repeated echoes must never duplicate the bubble.
+		handleStreamingAgentEvent(echo("event-user-2"), context);
+		expect(
+			selectAgentMessages(useAgentStore.getState()).filter((message) => message.role === "user"),
+		).toHaveLength(1);
+	});
+
 	it("keeps mentioned reference titles in the runtime prompt", async () => {
 		useProjectStore.setState({ activeProjectId: "project-1" });
 		useDocumentsStore.setState({

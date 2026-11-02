@@ -164,6 +164,7 @@ type FormField struct {
 	Kind        string            `json:"kind,omitempty"`
 	Description string            `json:"description,omitempty"`
 	Options     []FormFieldOption `json:"options,omitempty"`
+	AllowCustom bool              `json:"allowCustom,omitempty"`
 	Default     any               `json:"default,omitempty"`
 	Min         *float64          `json:"min,omitempty"`
 	Max         *float64          `json:"max,omitempty"`

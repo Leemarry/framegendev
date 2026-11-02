@@ -155,6 +155,53 @@ func (store *Service) ClearAgentChat(projectID string) (agentChatStateResponse, 
 	return store.clearAgentChat(projectID)
 }
 
+// CloseProjectAgentSessions flushes and closes the cached session-history
+// writers of one project while keeping its transcripts on disk.
+//
+// The event log keeps one buffered JSONL writer per session open for the whole
+// process lifetime. On Windows an open handle anywhere inside a directory makes
+// that directory impossible to rename, so moving a project into the trash fails
+// with "files are in use" even after the conversation ended. Deleting a project
+// therefore releases the writers first and lets the next run re-open them.
+func (store *Service) CloseProjectAgentSessions(projectID string) error {
+	if store == nil {
+		return nil
+	}
+	if store.initErr != nil {
+		return store.initErr
+	}
+	projectID = domain.CleanProjectID(projectID)
+	if projectID == "" {
+		return fmt.Errorf("projectId is required")
+	}
+
+	store.mu.Lock()
+	defer store.mu.Unlock()
+
+	sessionsDir, err := store.agentSessionHistoryDirFor(projectID)
+	if err != nil {
+		return err
+	}
+	prefix := sessionsDir + string(filepath.Separator)
+	if err := store.closeAgentEventWritersWithPrefixLocked(prefix); err != nil {
+		return err
+	}
+	// The files stay where they are, so only the read-side caches have to go:
+	// a restored project must re-read the log instead of trusting offsets from
+	// the closed writer.
+	for path := range store.eventReadCursors {
+		if strings.HasPrefix(path, prefix) {
+			delete(store.eventReadCursors, path)
+		}
+	}
+	for path := range store.chatProjectionCache {
+		if strings.HasPrefix(path, prefix) {
+			delete(store.chatProjectionCache, path)
+		}
+	}
+	return nil
+}
+
 func (store *Service) loadAgentChatUnlocked(projectID string, sessionID string) (agentChatStateResponse, error) {
 	projectID = domain.CleanProjectID(projectID)
 	sessionID = strings.TrimSpace(sessionID)

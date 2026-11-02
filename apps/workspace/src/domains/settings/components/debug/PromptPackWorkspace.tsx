@@ -43,6 +43,7 @@ import {
 	removeDraftCategory,
 	removeDraftEntry,
 	serializePromptPackDraft,
+	type PromptPackDraftContents,
 	updateDraftEntry,
 	upsertDraftCategory,
 	validatePromptPackDraft,
@@ -103,6 +104,7 @@ interface PromptPackWorkspaceProps {
 	isEditing: boolean;
 	isCreatingPack: boolean;
 	isLoading?: boolean;
+	onActiveEntryChange?: (entry?: PromptPackEntry) => void;
 	onCancelCreatePack: () => void;
 	onChanged: () => Promise<void>;
 	onCreatePack: (input: { description: string; name: string }) => Promise<void>;
@@ -119,6 +121,7 @@ interface PromptPackWorkspaceProps {
 
 export interface PromptPackWorkspaceHandle {
 	beginEdit: () => boolean;
+	deleteEntry: (entryID: string) => Promise<boolean>;
 	discard: () => void;
 	flush: () => Promise<boolean>;
 	openEntry: (entryID: string) => void;
@@ -137,6 +140,7 @@ export const PromptPackWorkspace = forwardRef<PromptPackWorkspaceHandle, PromptP
 			onCancelCreatePack,
 			onChanged,
 			onCreatePack,
+			onActiveEntryChange,
 			onCopyPack,
 			onEditPackMetadata,
 			onPackEnabledChange,
@@ -230,8 +234,12 @@ export const PromptPackWorkspace = forwardRef<PromptPackWorkspaceHandle, PromptP
 			if (nextEntry) openEntry(nextEntry.id);
 		}, [contents, entries, navigatorKind, openEntry, view.type]);
 
-		const saveAll = async () => {
-			if (!isEditing || !selectedPack) return true;
+		useEffect(() => {
+			onActiveEntryChange?.(selectedEntry);
+		}, [onActiveEntryChange, selectedEntry?.id]);
+
+		const saveDraft = async () => {
+			if (!selectedPack) return true;
 			const latestDraft = usePromptPackDraftStore.getState().draftsByPackId[selectedPack.id];
 			if (!latestDraft) return true;
 			const issue = validatePromptPackDraft(latestDraft.working);
@@ -267,6 +275,11 @@ export const PromptPackWorkspace = forwardRef<PromptPackWorkspaceHandle, PromptP
 			}
 		};
 
+		const saveAll = async () => {
+			if (!isEditing) return true;
+			return saveDraft();
+		};
+
 		const discard = () => {
 			if (selectedPackID) removePersistedDraft(selectedPackID);
 			setDraftErrors({});
@@ -283,12 +296,6 @@ export const PromptPackWorkspace = forwardRef<PromptPackWorkspaceHandle, PromptP
 			if (!persistedDraft) startDraft(contents);
 			return true;
 		};
-
-		useImperativeHandle(
-			ref,
-			() => ({ beginEdit, discard, flush: saveAll, openEntry, save: saveAll }),
-			[beginEdit, openEntry, saveAll],
-		);
 
 		const blockWhileEditing = () => {
 			if (!isEditing) return false;
@@ -328,9 +335,9 @@ export const PromptPackWorkspace = forwardRef<PromptPackWorkspaceHandle, PromptP
 			}
 		};
 
-		const removeEntry = async (entry: PromptPackEntry) => {
-			if (!selectedPack || !persistedDraft || !isEditing) return false;
-			const next = removeDraftEntry(persistedDraft.working, entry.id);
+		const removeEntryFromDraft = (entry: PromptPackEntry, working: PromptPackDraftContents) => {
+			if (!selectedPack) return false;
+			const next = removeDraftEntry(working, entry.id);
 			updateWorking(selectedPack.id, next);
 			if (view.type === "entry" && view.entryID === entry.id) {
 				const nextEntry =
@@ -341,16 +348,31 @@ export const PromptPackWorkspace = forwardRef<PromptPackWorkspaceHandle, PromptP
 			return true;
 		};
 
-		const confirmRemoveEntry = (entry: PromptPackEntry) => {
+		const removeEntry = async (entry: PromptPackEntry) => {
+			if (!selectedPack || !persistedDraft || !isEditing) return false;
+			return removeEntryFromDraft(entry, persistedDraft.working);
+		};
+
+		const deleteEntry = async (entryID: string) => {
+			if (!selectedPack || !contents) return false;
+			if (!usePromptPackDraftStore.getState().draftsByPackId[selectedPack.id]) {
+				startDraft(contents);
+			}
+			const draft = usePromptPackDraftStore.getState().draftsByPackId[selectedPack.id];
+			const entry = draft?.working.entries.find((candidate) => candidate.id === entryID);
+			if (!draft || !entry) return false;
+			return removeEntryFromDraft(entry, draft.working);
+		};
+
+		useImperativeHandle(
+			ref,
+			() => ({ beginEdit, deleteEntry, discard, flush: saveAll, openEntry, save: saveDraft }),
+			[beginEdit, deleteEntry, openEntry, saveAll, saveDraft],
+		);
+
+		const removeEntryImmediately = (entry: PromptPackEntry) => {
 			if (!isEditing) return;
-			void confirmDialog({
-				title: "删除技能包内容？",
-				description: `将从“${selectedPack?.name ?? "当前技能包"}”永久删除“${entryDisplayName(entry)}”。`,
-				confirmLabel: "删除",
-				confirmIcon: <Trash2 className="size-4" />,
-				variant: "destructive",
-				onConfirm: () => removeEntry(entry),
-			});
+			void removeEntry(entry);
 		};
 
 		const resetEntry = async (entry: PromptPackEntry) => {
@@ -472,7 +494,7 @@ export const PromptPackWorkspace = forwardRef<PromptPackWorkspaceHandle, PromptP
 							onCreatePrompt={(categoryID) => void createEntry("prompt", categoryID)}
 							onCreateSkill={() => void createEntry("skill")}
 							onDeleteCategory={deleteCategory}
-							onRemoveEntry={confirmRemoveEntry}
+							onRemoveEntry={removeEntryImmediately}
 							onResetEntry={confirmResetEntry}
 							onMovePrompt={movePromptToCategory}
 							onReorderCategories={reorderCategories}
@@ -1058,7 +1080,7 @@ const EntryRows: React.FC<{
 							type="button"
 							size="icon"
 							variant="ghost"
-							className="size-6 shrink-0 text-muted-foreground opacity-0 hover:text-destructive group-hover:opacity-100 focus-visible:opacity-100"
+							className="size-6 shrink-0 text-muted-foreground hover:text-destructive focus-visible:text-destructive"
 							aria-label={`删除 ${entryDisplayName(entry)}`}
 							disabled={deletingEntryID === entry.id}
 							onClick={() => onRemove(entry)}

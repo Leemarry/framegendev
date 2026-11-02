@@ -59,6 +59,7 @@ func TestCodexBackendCompletesEphemeralTextTurn(t *testing.T) {
 	result, err := backend.Complete(context.Background(), Request{
 		Prompt:            "rewrite this",
 		SystemInstruction: "return only the result",
+		ReferenceURLs:     []string{"data:image/png;base64,YWJj"},
 	})
 	if err != nil {
 		t.Fatalf("Complete() error = %v", err)
@@ -70,6 +71,10 @@ func TestCodexBackendCompletesEphemeralTextTurn(t *testing.T) {
 		t.Fatalf("calls = %#v", client.calls)
 	}
 	threadParams := client.params[0]
+	input := client.params[1]["input"].([]map[string]any)
+	if len(input) != 2 || input[1]["type"] != "image" || input[1]["url"] != "data:image/png;base64,YWJj" {
+		t.Fatalf("turn image input = %#v", input)
+	}
 	if threadParams["ephemeral"] != true || threadParams["sandbox"] != "read-only" || threadParams["approvalPolicy"] != "never" {
 		t.Fatalf("thread params = %#v", threadParams)
 	}

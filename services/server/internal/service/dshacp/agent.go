@@ -21,6 +21,7 @@ type Agent struct {
 
 	catalogOnce sync.Once
 	catalog     Catalog
+	catalogErr  error
 	selection   Selection
 	// available reports whether a route's credential resolves. It is shared
 	// with the self-check so the picker and the run cannot disagree about
@@ -86,6 +87,10 @@ func (agent *Agent) NewSession(ctx context.Context, params acp.NewSessionRequest
 	cwd := strings.TrimSpace(params.Cwd)
 	if cwd == "" {
 		return acp.NewSessionResponse{}, fmt.Errorf("session cwd is required")
+	}
+	agent.loadCatalog(ctx)
+	if agent.catalogErr != nil {
+		return acp.NewSessionResponse{}, agent.catalogErr
 	}
 	sessionID := acp.SessionId("dsh-" + randomID())
 	agent.mu.Lock()
@@ -431,24 +436,24 @@ func (agent *Agent) loadSelection(ctx context.Context) Selection {
 func (agent *Agent) loadCatalog(ctx context.Context) Catalog {
 	agent.catalogOnce.Do(func() {
 		agent.available = credentialAvailable(agent.runner)
-		agent.catalog, agent.selection = resolveCatalog(ctx, agent.runner, agent.available)
+		agent.catalog, agent.selection, agent.catalogErr = resolveCatalog(ctx, agent.runner, agent.available)
 	})
 	return agent.catalog
 }
 
 // resolveCatalog reads the profile dump and picks the route to run.
-func resolveCatalog(ctx context.Context, runner CommandRunner, available ProviderAvailability) (Catalog, Selection) {
+func resolveCatalog(ctx context.Context, runner CommandRunner, available ProviderAvailability) (Catalog, Selection, error) {
 	catalogSource, ok := runner.(ProfileCatalog)
 	if !ok {
-		return Catalog{}, Selection{}
+		return Catalog{}, Selection{}, nil
 	}
 	dump, err := catalogSource.DumpConfig(ctx)
 	if err != nil {
-		return Catalog{}, Selection{}
+		return Catalog{}, Selection{}, fmt.Errorf("读取 DeepSeek 模型配置失败: %w", err)
 	}
 	catalog := ParseCatalog(dump)
 	selection, _ := SelectProvider(catalog, available)
-	return catalog, selection
+	return catalog, selection, nil
 }
 
 // credentialAvailable reports whether one apiKeyEnv can actually be resolved by

@@ -4,11 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
 
 	"github.com/mediago-dev/mediago-drama/services/server/internal/domain"
+	"github.com/mediago-dev/mediago-drama/services/server/internal/http/dto"
 	"github.com/mediago-dev/mediago-drama/services/server/internal/platform/timestamp"
 	"github.com/mediago-dev/mediago-drama/services/server/internal/repository"
 )
@@ -108,8 +110,21 @@ func (workflow *GenerationService) CreateGenerationBatch(
 	responses := make([]GenerationBatchItemResponse, 0, len(items))
 	accepted := 0
 	failed := 0
+	// Resolve each project/selection once at acceptance, before asynchronous work.
+	styleSnapshots := map[string]*dto.GenerationProjectStyleSelection{}
 	for index, item := range items {
 		request := generationBatchItemRequest(payload, item, batchID, index)
+		if request.ProjectStyle != nil && request.ProjectStyle.Mode != "resolved" {
+			styleKey := fmt.Sprintf("%s\x00%s\x00%s\x00%t", request.ProjectID, request.ProjectStyle.Mode, request.ProjectStyle.Version, request.ProjectStyle.UseReference)
+			if snapshot, ok := styleSnapshots[styleKey]; ok {
+				request.ProjectStyle = snapshot
+			} else {
+				if err := workflow.freezeProjectStyle(&request); err != nil {
+					return GenerationBatchResponse{}, http.StatusBadRequest, err
+				}
+				styleSnapshots[styleKey] = request.ProjectStyle
+			}
+		}
 		model := domain.GenerationBatchItemModel{
 			BatchID:    batchID,
 			ItemID:     item.ID,
@@ -258,6 +273,34 @@ func (workflow *GenerationService) CancelGenerationBatch(batchID string) (Genera
 	if isSettledGenerationBatchStatus(batch.Status) {
 		return GenerationBatchTasksResponse{}, false, nil
 	}
+	/*
+	 * 已经提交出去的子项也要真的停下来。
+	 *
+	 * 历史上这里只掐 queued/optimizing，理由是「已提交的交给各自的生成任务」，
+	 * 但单条任务当时根本没有取消接口，等于点了整批取消，已经出图的那些还在跑。
+	 * 现在有 CancelGenerationTask 了，这里逐条调用，让「取消整批」名副其实。
+	 */
+	submitted, err := workflow.generationBatches.ListGenerationBatchItemsByStatuses(batchID, []string{
+		generationBatchItemSubmitted,
+	})
+	if err != nil {
+		return GenerationBatchTasksResponse{}, false, err
+	}
+	for _, item := range submitted {
+		taskID := strings.TrimSpace(item.GenerationTaskID)
+		if taskID == "" {
+			continue
+		}
+		if _, _, cancelErr := workflow.CancelGenerationTask(taskID); cancelErr != nil {
+			slog.Warn(
+				"generation batch item task cancel failed",
+				"batch_id", batchID,
+				"item_id", item.ItemID,
+				"task_id", taskID,
+				"error", cancelErr,
+			)
+		}
+	}
 	cancelable, err := workflow.generationBatches.ListGenerationBatchItemsByStatuses(batchID, []string{
 		generationBatchItemQueued,
 		generationBatchItemOptimizing,
@@ -306,6 +349,7 @@ func (workflow *GenerationService) generationBatchTasksResponse(
 		response.Total = len(items)
 	}
 	settled := 0
+	canceled := 0
 	for _, item := range items {
 		record := GenerationBatchItemRecord{
 			ID:                 item.ItemID,
@@ -340,6 +384,9 @@ func (workflow *GenerationService) generationBatchTasksResponse(
 		case isFailedGenerationBatchItemStatus(record.Status):
 			response.Failed++
 			settled++
+			if record.Status == generationBatchItemCanceled {
+				canceled++
+			}
 		case isCompletedGenerationBatchItemStatus(record.Status):
 			response.Completed++
 			settled++
@@ -356,6 +403,9 @@ func (workflow *GenerationService) generationBatchTasksResponse(
 	switch {
 	case len(items) > 0 && settled == len(items):
 		switch {
+		case response.Completed == 0 && canceled == len(items):
+			// 整批都是用户自己停掉的：这不是失败，标 failed 会误导。
+			response.Status = generationBatchStatusCanceled
 		case response.Completed == 0:
 			response.Status = generationBatchStatusFailed
 		case response.Failed > 0:
@@ -374,6 +424,10 @@ func (workflow *GenerationService) generationBatchTasksResponse(
 }
 
 func generationBatchItemStatusFromTask(item domain.GenerationBatchItemModel, task GenerationTaskRecord) string {
+	// 用户取消优先于失败：它不是「出错了」，而是「别出了」，界面上的说法不一样。
+	if isCanceledGenerationTaskStatus(task.Status) {
+		return generationBatchItemCanceled
+	}
 	if isFailedGenerationBatchStatus(task.Status) {
 		return generationBatchItemFailed
 	}

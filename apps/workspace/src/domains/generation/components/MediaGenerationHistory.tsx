@@ -25,12 +25,15 @@ import {
 	type GenerationImagePreviewItem,
 } from "@/domains/generation/components/GenerationImagePreviewSlider";
 import { GenerationVideoThumbnail } from "@/domains/generation/components/GenerationVideoThumbnail";
+import type { ResourceGenerationStatus } from "@/domains/generation/lib/resource-generation-status";
+import { GenerationCancelTaskButton } from "@/domains/generation/components/GenerationCancelTaskButton";
 import { generatedAssetSaveKey } from "@/domains/generation/components/generatedResultActions";
 import {
 	entryGeneratedAssets,
 	entryPromptText,
 	entrySelectionState,
 	historySelectionText,
+	isCanceledGenerationStatus,
 	isFailedGenerationStatus,
 	isPendingGenerationStatus,
 } from "@/domains/generation/components/mediaGenerationHelpers";
@@ -58,6 +61,7 @@ import {
 	type GenerationEntry,
 } from "@/domains/generation/hooks/useGenerationWorkspace.helpers";
 import { safeGenerationHistoryErrorText } from "@/domains/generation/hooks/generationErrorDisplay";
+import { taskIdFromGenerationEntryId } from "@/domains/generation/hooks/generationWorkspaceState";
 import { dialogContentMotion } from "@/shared/components/ui/dialog-motion";
 import { generationKindCopyOf } from "@/domains/generation/lib/generation-kind-copy";
 import { cn } from "@/shared/lib/utils";
@@ -81,6 +85,11 @@ export const HistoryGenerationList: React.FC<{
 	onToggleAsset?: (asset: GenerationAsset, selected: boolean) => void;
 	onUseAssetAsReference?: (asset: GenerationAsset) => void;
 	onUsePrompt?: (entry: GenerationEntry) => void;
+	/**
+	 * 还没有历史条目的「生成中」（排队/优化/提交中，或外面刚发起的批量）。
+	 * 有它就不能说「暂无生成历史」——那会让用户以为外面那条任务不存在。
+	 */
+	pendingActivity?: ResourceGenerationStatus;
 	savedAssetKeys?: string[];
 	selectedAssetKeys: string[];
 	savingAssetKeys?: string[];
@@ -104,12 +113,15 @@ export const HistoryGenerationList: React.FC<{
 	onToggleAsset,
 	onUseAssetAsReference,
 	onUsePrompt,
+	pendingActivity,
 	savedAssetKeys = [],
 	selectedAssetKeys,
 	savingAssetKeys = [],
 	variant = "compact",
 }) => {
 	if (entries.length === 0 && !(variant === "list" && onOpenMaterialLibrary)) {
+		if (pendingActivity)
+			return <HistoryPendingActivityBlock activity={pendingActivity} kind={kind} />;
 		return (
 			<div className="flex min-h-0 flex-1 items-center justify-center p-4 text-center text-xs text-muted-foreground">
 				暂无生成历史。
@@ -125,6 +137,7 @@ export const HistoryGenerationList: React.FC<{
 				deletingEntryIds={deletingEntryIds}
 				entries={entries}
 				kind={kind}
+				pendingActivity={pendingActivity}
 				onDeleteAsset={onDeleteAsset}
 				onDeleteEntry={onDeleteEntry}
 				onDeletePlaceholder={onDeletePlaceholder}
@@ -202,6 +215,7 @@ const HistoryImageGrid: React.FC<{
 	onToggleAsset?: (asset: GenerationAsset, selected: boolean) => void;
 	onUseAssetAsReference?: (asset: GenerationAsset) => void;
 	onUsePrompt?: (entry: GenerationEntry) => void;
+	pendingActivity?: ResourceGenerationStatus;
 	savedAssetKeys: string[];
 	selectedAssetKeys: string[];
 	savingAssetKeys: string[];
@@ -220,6 +234,7 @@ const HistoryImageGrid: React.FC<{
 	onToggleAsset,
 	onUseAssetAsReference,
 	onUsePrompt,
+	pendingActivity,
 	savedAssetKeys,
 	selectedAssetKeys,
 	savingAssetKeys,
@@ -233,6 +248,8 @@ const HistoryImageGrid: React.FC<{
 	};
 
 	if (records.length === 0 && !onOpenMaterialLibrary) {
+		if (pendingActivity)
+			return <HistoryPendingActivityBlock activity={pendingActivity} kind={kind} />;
 		return (
 			<div className="flex min-h-0 flex-1 items-center justify-center p-4 text-center text-xs text-muted-foreground">
 				{kind === "image"
@@ -251,6 +268,9 @@ const HistoryImageGrid: React.FC<{
 				style={historyImageGridContainerStyle}
 			>
 				<div className="grid justify-start gap-3" style={historyImageGridStyle}>
+					{pendingActivity ? (
+						<HistoryPendingActivityCard activity={pendingActivity} kind={kind} />
+					) : null}
 					{records.map((record) => (
 						<HistoryImageCard
 							key={record.key}
@@ -297,10 +317,52 @@ const HistoryImageGrid: React.FC<{
 	);
 };
 
+/**
+ * 「生成中」占位：任务已在跑（或刚提交、还没出历史条目）时，这里必须说话，
+ * 否则用户会以为外面那条生成根本不存在。
+ */
+const HistoryPendingActivityBlock: React.FC<{
+	activity: ResourceGenerationStatus;
+	kind: GenerationKind;
+}> = ({ activity, kind }) => (
+	<div
+		role="status"
+		aria-label={`${historyAssetUnit(kind)}${activity.label}`}
+		className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 p-4 text-center"
+	>
+		<Loader2 className="size-5 animate-spin text-primary" />
+		<span className="text-xs font-semibold text-info-foreground">{activity.label}</span>
+		{activity.message ? (
+			<span className="max-w-64 text-2xs leading-4 text-muted-foreground">{activity.message}</span>
+		) : null}
+		<GenerationCancelTaskButton size="sm" taskId={activity.taskId} />
+	</div>
+);
+
+const HistoryPendingActivityCard: React.FC<{
+	activity: ResourceGenerationStatus;
+	kind: GenerationKind;
+}> = ({ activity, kind }) => (
+	<div
+		role="status"
+		aria-label={`${historyAssetUnit(kind)}${activity.label}`}
+		className={cn(
+			"flex flex-col items-center justify-center gap-2 rounded-md border border-dashed border-border bg-muted/30 px-3 text-center text-xs text-muted-foreground",
+			historyAssetCardAspectClassName(kind),
+		)}
+	>
+		<Loader2 className="size-5 animate-spin text-primary" />
+		<span className="font-semibold text-info-foreground">{activity.label}</span>
+		{activity.message ? (
+			<span className="line-clamp-2 text-2xs leading-4">{activity.message}</span>
+		) : null}
+		<GenerationCancelTaskButton label="取消" size="xs" taskId={activity.taskId} />
+	</div>
+);
+
 const historyImageGridContainerStyle = {
 	containerType: "inline-size",
 } satisfies React.CSSProperties;
-
 const historyImageGridStyle = {
 	gridTemplateColumns: "repeat(auto-fit, minmax(min(9rem, 100%), 10rem))",
 } satisfies React.CSSProperties;
@@ -874,7 +936,8 @@ const imageRecordsFromEntries = (
 			},
 		);
 		const loading = isPendingGenerationStatus(entry.status);
-		const failed = isFailedGenerationStatus(entry.status);
+		const failed =
+			isFailedGenerationStatus(entry.status) && !isCanceledGenerationStatus(entry.status);
 		const placeholderKind = failed ? "failed" : loading ? "pending" : null;
 		if (!placeholderKind) return imageRecords;
 
@@ -972,7 +1035,9 @@ const HistoryGenerationItem: React.FC<{
 }) => {
 	const generatedAssets = entryGeneratedAssets(entry, kind);
 	const loading = isPendingGenerationStatus(entry.status);
-	const failed = isFailedGenerationStatus(entry.status);
+	// 用户取消不是失败：卡片保持中性，只把状态说成「已取消」。
+	const failed =
+		isFailedGenerationStatus(entry.status) && !isCanceledGenerationStatus(entry.status);
 	const errorMessage = failed ? entryErrorText(entry) : "";
 	const selection = entrySelectionState(generatedAssets, selectedAssetKeys);
 	const sourceBadge = generationSourceBadge(defaultSourceLabel);
@@ -1018,6 +1083,7 @@ const HistoryGenerationItem: React.FC<{
 					loading={loading}
 					pendingAssetCount={pendingAssetCount}
 					selectedAssetKeys={selectedAssetKeys}
+					taskId={loading ? taskIdFromGenerationEntryId(entry.id) : undefined}
 					onToggleAsset={onToggleAsset}
 				/>
 				{onCopyPrompt ? (
@@ -1156,11 +1222,18 @@ const HistoryAssetStrip: React.FC<{
 	loading: boolean;
 	onToggleAsset?: (asset: GenerationAsset, selected: boolean) => void;
 	pendingAssetCount: number;
+	/** 本轮生成对应的服务端任务：生成中的占位图靠它提供「取消生成」。 */
+	taskId?: string | null;
 	selectedAssetKeys: string[];
-}> = ({ assets, kind, loading, onToggleAsset, pendingAssetCount, selectedAssetKeys }) => {
+}> = ({ assets, kind, loading, onToggleAsset, pendingAssetCount, taskId, selectedAssetKeys }) => {
 	const pendingPlaceholderCount = loading ? Math.max(0, pendingAssetCount - assets.length) : 0;
+	/*
+	 * 已经出了一部分图、任务还在跑时，占位块数量为 0，取消按钮就得单独给一块。
+	 * 否则「生成中」看得见、停不下来——正是用户抱怨的那种卡住。
+	 */
+	const showTrailingProgressTile = loading && pendingPlaceholderCount === 0;
 
-	if (assets.length === 0 && pendingPlaceholderCount === 0) {
+	if (assets.length === 0 && pendingPlaceholderCount === 0 && !loading) {
 		return (
 			<div className="mt-3 flex h-24 items-center justify-center rounded-sm border border-dashed border-border bg-muted/50 text-xs text-muted-foreground">
 				{kind === "image" ? "暂无图片" : kind === "audio" ? "暂无音频" : "暂无视频"}
@@ -1192,8 +1265,17 @@ const HistoryAssetStrip: React.FC<{
 					key={`pending:${assets.length + index}`}
 					index={assets.length + index}
 					kind={kind}
+					taskId={taskId}
 				/>
 			))}
+			{showTrailingProgressTile ? (
+				<HistoryPendingAssetThumb
+					index={assets.length}
+					kind={kind}
+					label="继续生成中"
+					taskId={taskId}
+				/>
+			) : null}
 		</div>
 	);
 };
@@ -1201,14 +1283,17 @@ const HistoryAssetStrip: React.FC<{
 const HistoryPendingAssetThumb: React.FC<{
 	index: number;
 	kind: GenerationKind;
-}> = ({ index, kind }) => (
+	label?: string;
+	taskId?: string | null;
+}> = ({ index, kind, label, taskId }) => (
 	<div
 		role="img"
-		aria-label={`第 ${index + 1} ${historyAssetUnit(kind)}生成中`}
-		className="flex h-24 w-32 shrink-0 flex-col items-center justify-center gap-2 rounded-sm border border-dashed border-border bg-muted/50 text-2xs text-muted-foreground"
+		aria-label={`第 ${index + 1} ${historyAssetUnit(kind)}${label ?? "生成中"}`}
+		className="flex h-24 w-32 shrink-0 flex-col items-center justify-center gap-1.5 rounded-sm border border-dashed border-border bg-muted/50 text-2xs text-muted-foreground"
 	>
 		<Loader2 className="size-4 animate-spin" />
-		<span>生成中</span>
+		<span>{label ?? "生成中"}</span>
+		<GenerationCancelTaskButton size="xs" taskId={taskId} label="取消" />
 	</div>
 );
 

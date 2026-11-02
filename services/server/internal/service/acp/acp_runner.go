@@ -37,6 +37,7 @@ type acpSessionConfigurator interface {
 type acpAgentRunner struct {
 	commandFn              func() string
 	argvFn                 func() []string
+	backendSelectionFn     func() (string, []string, error)
 	workspaceDir           string
 	documentMCPConfigPath  string
 	buildPrompt            func(AgentRunRequest) string
@@ -190,11 +191,21 @@ func (runner *acpAgentRunner) SetProcessConfigProvider(provider ProcessConfigPro
 	runner.processConfigProvider = provider
 }
 
+// SetBackendSelectionProvider supplies an atomic backend identity and argv snapshot.
+func (runner *acpAgentRunner) SetBackendSelectionProvider(provider func() (string, []string, error)) {
+	if runner != nil {
+		runner.backendSelectionFn = provider
+	}
+}
+
 // InspectSessionConfig probes ACP runtime config for a project.
 func (runner *acpAgentRunner) InspectSessionConfig(ctx context.Context, projectID string, projectDir string) (config agentRuntimeConfigResponse, inspectErr error) {
 	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
-	command, args := runner.activeCommandArgv()
+	command, args, agentID, err := runner.activeCommandArgv()
+	if err != nil {
+		return agentRuntimeConfigResponse{}, &RuntimeProbeError{Stage: "resolve", Err: err}
+	}
 	workspaceDir := runner.absoluteWorkspaceDir()
 	request := agentRunRequest{
 		ProjectID:    projectID,
@@ -225,7 +236,7 @@ func (runner *acpAgentRunner) InspectSessionConfig(ctx context.Context, projectI
 		}
 	}()
 
-	processConfig, err := runner.prepareProcessConfig(ctx, command, args, request)
+	processConfig, err := runner.prepareProcessConfig(ctx, agentID, request)
 	if err != nil {
 		return agentRuntimeConfigResponse{}, err
 	}
@@ -312,6 +323,7 @@ func (runner *acpAgentRunner) InspectSessionConfig(ctx context.Context, projectI
 		AllowedProviders: processConfig.AllowedModelProviders,
 		DiscoveredValues: processConfig.DiscoveredModelValues,
 	})
+	config.BackendID = agentID
 	acpLog().Debug(
 		"acp config probe completed",
 		append(logArgs,
@@ -324,14 +336,29 @@ func (runner *acpAgentRunner) InspectSessionConfig(ctx context.Context, projectI
 	return config, nil
 }
 
-func (runner *acpAgentRunner) activeCommandArgv() (string, []string) {
+func (runner *acpAgentRunner) activeCommandArgv() (string, []string, string, error) {
+	if runner != nil && runner.backendSelectionFn != nil {
+		id, argv, err := runner.backendSelectionFn()
+		if err != nil {
+			return "", nil, id, err
+		}
+		if len(argv) > 0 && strings.TrimSpace(argv[0]) != "" {
+			command := strings.TrimSpace(argv[0])
+			args := append([]string(nil), argv[1:]...)
+			id = strings.TrimSpace(id)
+			if id == "" || id == "custom" {
+				id = acpAgentIDForCommand(command, args)
+			}
+			return command, args, id, nil
+		}
+	}
 	if runner != nil && runner.argvFn != nil {
 		argv := runner.argvFn()
 		if len(argv) > 0 && strings.TrimSpace(argv[0]) != "" {
 			command := strings.TrimSpace(argv[0])
 			args := make([]string, 0, len(argv)-1)
 			args = append(args, argv[1:]...)
-			return command, args
+			return command, args, acpAgentIDForCommand(command, args), nil
 		}
 	}
 
@@ -344,17 +371,16 @@ func (runner *acpAgentRunner) activeCommandArgv() (string, []string) {
 			return "codex-acp"
 		}
 	}
-	return SplitCommand(commandFn())
+	command, args := SplitCommand(commandFn())
+	return command, args, acpAgentIDForCommand(command, args), nil
 }
 
 func (runner *acpAgentRunner) prepareProcessConfig(
 	ctx context.Context,
-	command string,
-	args []string,
+	agentID string,
 	request agentRunRequest,
 	fixedInstructionsOverride ...string,
 ) (ProcessConfig, error) {
-	agentID := acpAgentIDForCommand(command, args)
 	if runner == nil || runner.processConfigProvider == nil || agentID == "" {
 		return ProcessConfig{}, nil
 	}
@@ -499,6 +525,15 @@ func isDshACPCommand(command string, args []string) bool {
 	return bin == "dsh-acp" || bin == "dsh-acp.exe" || bin == "dsh-acp.cmd" || bin == "dsh-acp.bat"
 }
 
+func isCodeBuddyACPCommand(command string, args []string) bool {
+	command = strings.TrimSpace(command)
+	bin := strings.ToLower(filepath.Base(command))
+	if (bin == "node" || bin == "node.exe") && len(args) >= 2 {
+		return filepath.Base(args[0]) == "codebuddy" && args[1] == "--acp"
+	}
+	return (bin == "codebuddy" || bin == "codebuddy.exe") && len(args) > 0 && args[0] == "--acp"
+}
+
 func acpAgentIDForCommand(command string, args []string) string {
 	switch {
 	case isOpenCodeACPCommand(command, args):
@@ -507,6 +542,8 @@ func acpAgentIDForCommand(command string, args []string) string {
 		return "codex"
 	case isDshACPCommand(command, args):
 		return "dsh"
+	case isCodeBuddyACPCommand(command, args):
+		return "codebuddy"
 	default:
 		return ""
 	}
@@ -521,6 +558,14 @@ func acpBackendIdentity(command string, args []string) string {
 		parts = append(parts, strings.TrimSpace(arg))
 	}
 	return "custom:" + strings.Join(parts, "\x00")
+}
+
+func acpSelectedBackendIdentity(agentID, command string, args []string) string {
+	identity := acpBackendIdentity(command, args)
+	if agentID == "" || agentID == identity {
+		return identity
+	}
+	return "backend:" + agentID + "\x00" + identity
 }
 
 func applyACPSessionSelections(ctx context.Context, conn acpSessionConfigurator, sessionID acp.SessionId, request agentRunRequest, logArgs []any) error {

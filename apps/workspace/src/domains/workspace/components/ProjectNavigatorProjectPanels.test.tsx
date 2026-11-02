@@ -198,12 +198,15 @@ describe("ProjectSidebarPanel", () => {
 
 		const onOpenSettings = vi.fn();
 		const onOpenProjects = vi.fn();
-		renderProjectsSidebar({ onOpenSettings, onOpenProjects });
+		const onOpenToolbox = vi.fn();
+		renderProjectsSidebar({ onOpenSettings, onOpenProjects, onOpenToolbox });
 		expect(screen.getByRole("link", { name: "打开全局素材库" })).toHaveAttribute(
 			"href",
 			"/library?scope=all",
 		);
 		expect(screen.getByRole("button", { name: "打开生成历史" })).toHaveTextContent("生成历史");
+		fireEvent.click(screen.getByRole("button", { name: "创作" }));
+		expect(onOpenToolbox).toHaveBeenCalledOnce();
 		fireEvent.click(screen.getByRole("button", { name: "项目管理" }));
 		expect(onOpenProjects).toHaveBeenCalledOnce();
 		fireEvent.pointerDown(screen.getByRole("button", { name: "用户菜单：未登录" }), {

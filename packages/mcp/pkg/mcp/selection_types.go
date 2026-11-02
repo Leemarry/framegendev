@@ -75,6 +75,7 @@ type FormFieldInput struct {
 	Kind        string                 `json:"kind,omitempty" jsonschema:"generation_settings 必须为 image 或 video；generation_params 仅用于历史 video generation_plan 兼容。"`
 	Description string                 `json:"description,omitempty"`
 	Options     []FormFieldOptionInput `json:"options,omitempty" jsonschema:"select 类型的可选值。"`
+	AllowCustom bool                   `json:"allowCustom,omitempty" jsonschema:"仅 select 使用：允许用户自己填写；提交值为 {custom: 用户填写的非空原文}，与选项字符串区分。"`
 	Default     any                    `json:"default,omitempty" jsonschema:"可选默认值。通用字段可按上下文预填；generation_settings 仅在用户本轮明确指定模型、route 参数或参考资产等设置时提供完整 default，否则必须省略，以继承与批量生成表单相同的本地状态和偏好。"`
 	Min         *float64               `json:"min,omitempty"`
 	Max         *float64               `json:"max,omitempty"`

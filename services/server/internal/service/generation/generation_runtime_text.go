@@ -8,6 +8,8 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"sync/atomic"
+	"time"
 
 	coregeneration "github.com/mediago-dev/mediago-drama/packages/core/pkg/generation"
 	"github.com/mediago-dev/mediago-drama/services/server/internal/service/textcompletion"
@@ -36,11 +38,15 @@ func (workflow *GenerationService) StreamGenerationText(
 	payload.TextExecutor = strings.ToLower(strings.TrimSpace(payload.TextExecutor))
 	payload.ModelID = strings.TrimSpace(payload.ModelID)
 	payload.Model = strings.TrimSpace(payload.Model)
-	switch textcompletion.ExecutorType(payload.TextExecutor) {
-	case "", textcompletion.ExecutorAuto, textcompletion.ExecutorRoute, textcompletion.ExecutorCodex, textcompletion.ExecutorDSH:
-	default:
-		return http.StatusBadRequest, fmt.Errorf("unknown text executor %q", payload.TextExecutor)
+	executor, routeID, model, selectionErr := textcompletion.ResolveRouteSelection(textcompletion.ExecutorType(payload.TextExecutor), payload.RouteID, payload.Model)
+	if selectionErr != nil {
+		return http.StatusBadRequest, selectionErr
 	}
+	payload.TextExecutor, payload.RouteID, payload.Model = string(executor), routeID, model
+	if !textcompletion.ValidExecutor(executor) {
+		return http.StatusBadRequest, fmt.Errorf("unknown text executor %q", executor)
+	}
+
 	if status, err := workflow.prepareTextPromptOptimization(ctx, &payload); err != nil {
 		return status, err
 	}
@@ -174,6 +180,19 @@ func (workflow *GenerationService) StreamGenerationText(
 	}
 	defer stream.Close()
 
+	/*
+	 * 上游不吭声时主动收口。
+	 * counter 记录当前这轮等待用的是哪一段阈值，用于超时后给用户一句能看懂的原因。
+	 */
+	var stallTimedOut atomic.Bool
+	var stallWindow atomic.Int64
+	stallTimer := time.AfterFunc(textStreamFirstTokenTimeout, func() {
+		stallWindow.Store(int64(textStreamFirstTokenTimeout))
+		stallTimedOut.Store(true)
+		cancel()
+	})
+	defer stallTimer.Stop()
+
 	var builder strings.Builder
 	usage := GenerationUsage{}
 	for {
@@ -182,6 +201,14 @@ func (workflow *GenerationService) StreamGenerationText(
 			break
 		}
 		if err != nil {
+			if stallTimedOut.Load() {
+				seconds := int(time.Duration(stallWindow.Load()) / time.Second)
+				if seconds == int(textStreamFirstTokenTimeout/time.Second) {
+					err = fmt.Errorf("上游模型 %d 秒没有返回任何内容，已中断。常见原因：额度不足、密钥失效或上游排队。", seconds)
+				} else {
+					err = fmt.Errorf("上游模型停顿超过 %d 秒，已中断。可以让模型重新生成，或换一个更快的模型。", seconds)
+				}
+			}
 			partialText := builder.String()
 			message := workflow.persistTextStreamFailure(task, partialText, err, usage)
 			workflow.appendStudioAssistantTranscript(conversation, message)
@@ -193,6 +220,9 @@ func (workflow *GenerationService) StreamGenerationText(
 				Error:          err.Error(),
 			})
 		}
+		// 有内容回来就按「断流」阈值重新计时：慢模型不算卡死。
+		stallWindow.Store(int64(textStreamIdleTimeout))
+		stallTimer.Reset(textStreamIdleTimeout)
 		if event.Usage != nil {
 			usage = GenerationUsage{
 				InputTokens:     event.Usage.InputTokens,
@@ -245,7 +275,7 @@ func (workflow *GenerationService) StreamGenerationText(
 
 func (workflow *GenerationService) shouldUseExecutorText(payload GenerationMessageRequest) bool {
 	switch textcompletion.ExecutorType(payload.TextExecutor) {
-	case textcompletion.ExecutorCodex, textcompletion.ExecutorDSH:
+	case textcompletion.ExecutorCodex, textcompletion.ExecutorDSH, textcompletion.ExecutorCodeBuddy:
 		return true
 	case textcompletion.ExecutorRoute:
 		return false
@@ -270,7 +300,7 @@ func (workflow *GenerationService) streamGenerationTextWithExecutor(
 	if executor == "" {
 		executor = textcompletion.ExecutorAuto
 	}
-	if executor != textcompletion.ExecutorAuto && executor != textcompletion.ExecutorCodex && executor != textcompletion.ExecutorDSH {
+	if executor != textcompletion.ExecutorAuto && !textcompletion.IsLocalExecutor(executor) {
 		return http.StatusBadRequest, fmt.Errorf("unknown text executor %q", payload.TextExecutor)
 	}
 
@@ -300,20 +330,20 @@ func (workflow *GenerationService) streamGenerationTextWithExecutor(
 		ID:      taskID,
 		Role:    "assistant",
 		Status:  "running",
-		Message: "Codex 文本生成中...",
+		Message: "Agent 文本生成中...",
 		Assets:  []GenerationAsset{},
 		Usage:   GenerationUsage{},
 	}
 	requestModel := strings.TrimSpace(payload.Model)
-	displayModel := firstNonEmpty(requestModel, "codex")
+	displayModel := firstNonEmpty(requestModel, string(executor))
 	payload.Model = displayModel
 	route := coregeneration.ModelRoute{
-		ID:        "codex/text",
-		FamilyID:  "codex-text",
-		VersionID: "codex-text",
-		Label:     "Codex",
+		ID:        string(executor) + "/text",
+		FamilyID:  string(executor) + "-text",
+		VersionID: string(executor) + "-text",
+		Label:     string(executor),
 		Kind:      coregeneration.KindText,
-		Provider:  "codex",
+		Provider:  string(executor),
 		Model:     displayModel,
 		Status:    coregeneration.RouteStatusAvailable,
 	}

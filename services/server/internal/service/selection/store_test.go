@@ -1785,6 +1785,81 @@ func TestSelectionGenericFormStillAcceptsGenericFields(t *testing.T) {
 	}
 }
 
+func TestSelectCustomValues(t *testing.T) {
+	field := FormField{ID: "genre", Type: FieldTypeSelect, AllowCustom: true, Options: []FormFieldOption{{Value: "pet", Label: "萌宠"}, {Value: "decide", Label: "你来定"}}}
+	tests := []struct {
+		name  string
+		value any
+		valid bool
+	}{
+		{"suggestion", "pet", true},
+		{"agent decides", "decide", true},
+		{"custom", map[string]any{"custom": "萌宠日常"}, true},
+		{"empty custom", map[string]any{"custom": "  "}, false},
+		{"wrong custom type", map[string]any{"custom": 3}, false},
+		{"extra key", map[string]any{"custom": "萌宠", "other": true}, false},
+		{"unknown option", "other", false},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			_, err := validateFormValue(field, test.value)
+			if (err == nil) != test.valid {
+				t.Fatalf("validateFormValue(%#v) error = %v", test.value, err)
+			}
+		})
+	}
+	field.AllowCustom = false
+	if _, err := validateFormValue(field, map[string]any{"custom": "萌宠"}); err == nil {
+		t.Fatal("legacy select accepted custom value")
+	}
+	if _, err := normalizeFields([]FormField{{ID: "note", Type: FieldTypeText, AllowCustom: true}}); err == nil {
+		t.Fatal("non-select field accepted allowCustom")
+	}
+}
+
+func TestEmptyFormSubmission(t *testing.T) {
+	field := FormField{ID: "genre", Type: FieldTypeSelect, AllowCustom: true, Options: []FormFieldOption{{Value: "decide", Label: "你来定"}}}
+	status, decision, err := resolveDecision(Record{Fields: []FormField{field}}, DecisionRequest{Values: map[string]any{}})
+	if err != nil || status != StatusSubmitted || len(decision.Values) != 0 {
+		t.Fatalf("empty form = %q, %#v, %v", status, decision, err)
+	}
+	field.Required = true
+	if _, _, err := resolveDecision(Record{Fields: []FormField{field}}, DecisionRequest{Values: map[string]any{}}); err == nil {
+		t.Fatal("empty form bypassed required field")
+	}
+	if _, _, err := resolveDecision(Record{Fields: []FormField{field}}, DecisionRequest{}); err == nil {
+		t.Fatal("missing decision was accepted")
+	}
+}
+
+func TestCustomSelectPersistsAndAllowsUnselectedFields(t *testing.T) {
+	store, _, projectID := newTestStore(t)
+	created, err := store.Create(projectID, CreateRequest{Kind: "form", Title: "创作方向", Fields: []FormField{
+		{ID: "genre", Type: FieldTypeSelect, AllowCustom: true, Options: []FormFieldOption{{Value: "decide", Label: "你来定"}}},
+		{ID: "episodes", Type: FieldTypeSelect, AllowCustom: true, Options: []FormFieldOption{{Value: "decide", Label: "你来定"}}},
+		{ID: "style", Type: FieldTypeSelect, AllowCustom: true, Options: []FormFieldOption{{Value: "decide", Label: "你来定"}}},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = store.Decide(projectID, created.ID, DecisionRequest{Values: map[string]any{
+		"genre": map[string]any{"custom": "萌宠日常"}, "episodes": map[string]any{"custom": "12集，每集60秒"},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	record, ok, err := store.Get(projectID, created.ID)
+	if err != nil || !ok {
+		t.Fatalf("Get() = %v, %v", ok, err)
+	}
+	if !record.Fields[0].AllowCustom || record.Decision.Values["genre"].(map[string]any)["custom"] != "萌宠日常" || record.Decision.Values["episodes"].(map[string]any)["custom"] != "12集，每集60秒" {
+		t.Fatalf("custom values not preserved: %#v", record)
+	}
+	if _, ok := record.Decision.Values["style"]; ok {
+		t.Fatal("unselected field unexpectedly filled")
+	}
+}
+
 func TestSelectionGenerationParamsFieldRejectsMissingRoute(t *testing.T) {
 	store, _, projectID := newTestStore(t)
 	created, err := store.Create(projectID, CreateRequest{

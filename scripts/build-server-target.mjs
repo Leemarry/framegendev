@@ -16,6 +16,7 @@ if (!target) {
 
 const outDir = join("bin", platform);
 mkdirSync(outDir, { recursive: true });
+mkdirSync(join(outDir, "dsh-acp"), { recursive: true });
 
 const promptPackPolicy = (process.env.MEDIAGO_PROMPT_PACK_POLICY ?? "marketplace")
 	.trim()
@@ -49,6 +50,13 @@ run("go", [
 	"-o",
 	join(outDir, `mediago-generation-mcp${target.exe}`),
 	"./services/server/cmd/mediago-generation-mcp",
+]);
+
+run("go", [
+	"build",
+	"-o",
+	join(outDir, "dsh-acp", `dsh-acp${target.exe}`),
+	"./services/server/cmd/dsh-acp",
 ]);
 
 function run(command, args) {

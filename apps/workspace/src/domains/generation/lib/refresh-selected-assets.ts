@@ -41,6 +41,22 @@ export const refreshSelectedGenerationAssetDependents = (
 	void mutate(workspaceStoryboardVideoResourcesKey(id));
 };
 
+/** Remove a confirmed deletion from the shared selection before revalidation. */
+export const removeSelectedGenerationAssetFromCache = async (
+	projectId: string,
+	selectedAssetId: string,
+	mutate: typeof globalMutate = globalMutate,
+) => {
+	await mutate(
+		selectedGenerationAssetsQueryKey(projectId),
+		(current: SelectedGenerationAssetsResponse | undefined) =>
+			current
+				? { ...current, assets: current.assets.filter((asset) => asset.id !== selectedAssetId) }
+				: current,
+		{ revalidate: false },
+	);
+};
+
 const replaceSelectedResourceAsset = (
 	assets: SelectedGenerationAsset[],
 	selectedAsset: SelectedGenerationAsset,

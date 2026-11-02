@@ -281,6 +281,7 @@ func selectionFieldsFromMCP(input []mediamcp.FormFieldInput) []serviceselection.
 			Kind:        field.Kind,
 			Description: field.Description,
 			Options:     options,
+			AllowCustom: field.AllowCustom,
 			Default:     field.Default,
 			Min:         field.Min,
 			Max:         field.Max,

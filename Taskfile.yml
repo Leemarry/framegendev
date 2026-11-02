@@ -52,6 +52,7 @@ tasks:
       - task: workspace:build
       - task: sync:workspace-dist
       - task: build:server
+      - task: build:dsh-agent
       - task: stage-electron
         vars:
           AGENT: "{{.AGENT}}"
@@ -87,6 +88,7 @@ tasks:
       - task: workspace:build
       - task: sync:workspace-dist
       - task: build:server
+      - task: build:dsh-agent
       - task: stage-electron
         vars:
           AGENT: "{{.AGENT}}"
@@ -278,6 +280,12 @@ tasks:
       - 'go build {{if .SERVER_BUILD_TAGS}}-tags "{{.SERVER_BUILD_TAGS}}"{{end}} -o "{{.DEV_SERVER_BIN}}" ./services/server/cmd/mediago-server'
       - go build -o "{{.DEV_DOCUMENT_MCP_BIN}}" ./services/server/cmd/mediago-document-mcp
       - go build -o "bin/mediago-generation-mcp{{.GOEXE}}" ./services/server/cmd/mediago-generation-mcp
+
+  build:dsh-agent:
+    desc: Build the portable DeepSeek Harness ACP adapter included in desktop packages
+    cmds:
+      - mkdir -p bin/dsh-acp
+      - go build -o "bin/dsh-acp/dsh-acp{{.GOEXE}}" ./services/server/cmd/dsh-acp
 
   build:server:target:
     desc: Cross-build the server-side binaries for one target platform

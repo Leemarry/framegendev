@@ -94,6 +94,8 @@ export const PromptPackEditor: React.FC = () => {
 	const [saveAsError, setSaveAsError] = useState("");
 	const [isEditing, setIsEditing] = useState(false);
 	const [savingPack, setSavingPack] = useState(false);
+	const [activeEntryID, setActiveEntryID] = useState("");
+	const [deletingEntry, setDeletingEntry] = useState(false);
 	const workspaceRef = useRef<PromptPackWorkspaceHandle>(null);
 	const persistedDraft = usePromptPackDraftStore((state) =>
 		selectedPackID ? state.draftsByPackId[selectedPackID] : undefined,
@@ -105,6 +107,7 @@ export const PromptPackEditor: React.FC = () => {
 
 	useEffect(() => {
 		setIsEditing(false);
+		setActiveEntryID("");
 	}, [selectedPackID]);
 
 	useEffect(() => {
@@ -156,6 +159,24 @@ export const PromptPackEditor: React.FC = () => {
 			setSavingPack(false);
 		}
 	}, []);
+
+	const deleteCurrentEntry = async () => {
+		if (!selectedPack || selectedPack.source !== "local" || !activeEntryID || deletingEntry) return;
+		setDeletingEntry(true);
+		try {
+			const deleted = await workspaceRef.current?.deleteEntry(activeEntryID);
+			if (!deleted) return;
+			const saved = await workspaceRef.current?.save();
+			if (saved === false) {
+				setIsEditing(true);
+				return;
+			}
+			setIsEditing(false);
+			toast.success("条目已删除");
+		} finally {
+			setDeletingEntry(false);
+		}
+	};
 
 	useEffect(() => {
 		const handleSaveShortcut = (event: KeyboardEvent) => {
@@ -422,6 +443,23 @@ export const PromptPackEditor: React.FC = () => {
 		}
 	};
 
+	const deleteActiveEntryButton =
+		selectedPack?.source === "local" && activeEntryID ? (
+			<Button
+				type="button"
+				variant="destructive"
+				disabled={deletingEntry || savingPack}
+				onClick={() => void deleteCurrentEntry()}
+			>
+				{deletingEntry ? (
+					<Loader2 className="size-4 animate-spin" />
+				) : (
+					<Trash2 className="size-4" />
+				)}
+				<span>{deletingEntry ? "删除中" : "删除"}</span>
+			</Button>
+		) : null;
+
 	return (
 		<section className="h-screen min-h-0 overflow-hidden bg-ide-editor text-ide-editor-foreground">
 			<PromptPackWorkspace
@@ -447,6 +485,7 @@ export const PromptPackEditor: React.FC = () => {
 							<div className="flex items-center gap-2" data-desktop-no-drag>
 								{isEditing ? (
 									<>
+										{deleteActiveEntryButton}
 										<Button
 											type="button"
 											variant="outline"
@@ -508,6 +547,7 @@ export const PromptPackEditor: React.FC = () => {
 												<span>导出</span>
 											</Button>
 										) : null}
+										{deleteActiveEntryButton}
 									</>
 								)}
 							</div>
@@ -518,6 +558,7 @@ export const PromptPackEditor: React.FC = () => {
 				isEditing={isEditing}
 				isLoading={packsLoading}
 				onCancelCreatePack={cancelCreatingPack}
+				onActiveEntryChange={(entry) => setActiveEntryID(entry?.id ?? "")}
 				onChanged={refreshPromptData}
 				onCreatePack={createPack}
 				onCopyPack={openCopyPack}

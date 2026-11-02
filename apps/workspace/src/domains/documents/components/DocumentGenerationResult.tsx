@@ -5,6 +5,7 @@ import { PhotoView } from "react-photo-view";
 import type { WorkspaceDocumentResource } from "@/domains/workspace/api/workspace";
 import {
 	updateSelectedGenerationAsset,
+	deleteSelectedGenerationAsset,
 	type SectionReferenceImage,
 	type SelectedGenerationAsset,
 } from "@/domains/generation/api/generation";
@@ -12,7 +13,11 @@ import { extractMarkdownBodyImages } from "@/domains/documents/lib/markdown-imag
 import { DocumentSectionReferenceManager } from "./DocumentSectionReferenceManager";
 import type { DocumentGenerationVersion } from "@/domains/generation/lib/document-generation-history";
 import type { ResourceGenerationStatus } from "@/domains/generation/lib/resource-generation-status";
-import { refreshSelectedGenerationAssetDependents } from "@/domains/generation/lib/refresh-selected-assets";
+import { GenerationCancelTaskButton } from "@/domains/generation/components/GenerationCancelTaskButton";
+import {
+	refreshSelectedGenerationAssetDependents,
+	removeSelectedGenerationAssetFromCache,
+} from "@/domains/generation/lib/refresh-selected-assets";
 import { generationAssetSource } from "@/domains/generation/hooks/useGenerationWorkspace.helpers";
 import { Button } from "@/shared/components/ui/button";
 import { cn } from "@/shared/lib/utils";
@@ -85,12 +90,10 @@ export const DocumentGenerationResult = ({
 		versions.find(
 			(version) =>
 				version.key === (previewChoice?.selectedId === selectedId ? previewChoice.key : null),
-		) ??
-		selectedVersion ??
-		versions.at(-1);
+		) ?? selectedVersion;
 	const index = preview ? versions.indexOf(preview) : -1;
 	const current = Boolean(preview && selectedVersion?.key === preview.key);
-	const src = preview?.src || (selected ? generationAssetSource(selected) : "");
+	const src = selected ? preview?.src || generationAssetSource(selected) : "";
 	const audio = resourceSelectedAudio(resource, selectedAssets);
 	const bodyReferenceCount = extractMarkdownBodyImages(resource.markdown).length;
 	const select = async () => {
@@ -119,6 +122,25 @@ export const DocumentGenerationResult = ({
 					? String(reason.message)
 					: "选用失败，请重试",
 			);
+		} finally {
+			setSaving(false);
+		}
+	};
+	const clearSelection = async () => {
+		if (!selected || saving) return;
+		setSaving(true);
+		setError("");
+		try {
+			const result = await deleteSelectedGenerationAsset(projectId, selected.id);
+			if (!result.deleted) throw new Error("主图已变化，请刷新后重试");
+			try {
+				await removeSelectedGenerationAssetFromCache(projectId, selected.id, mutate);
+			} catch {
+				setError("主图已取消，但界面刷新失败，请刷新页面核对");
+			}
+			refreshSelectedGenerationAssetDependents(projectId, undefined, mutate);
+		} catch (reason) {
+			setError(reason instanceof Error ? reason.message : "取消主图失败，请重试");
 		} finally {
 			setSaving(false);
 		}
@@ -155,7 +177,7 @@ export const DocumentGenerationResult = ({
 					) : (
 						<div className="flex flex-col items-center gap-2 text-muted-foreground">
 							<ImageIcon className="size-9" />
-							<span className="text-xs">等待生成图片</span>
+							<span className="text-xs">{versions.length ? "暂无主图" : "等待生成图片"}</span>
 						</div>
 					)}
 					{onReplaceSectionReferences ? (
@@ -189,6 +211,8 @@ export const DocumentGenerationResult = ({
 										? "正在生成"
 										: "正在生成新版本"}
 							</span>
+							{/* 批量出图卡住时，能停下来的只有这一条——不牵连同批其他章节。 */}
+							<GenerationCancelTaskButton size="xs" taskId={status.taskId} label="取消" />
 						</div>
 					)}
 				</div>
@@ -201,7 +225,11 @@ export const DocumentGenerationResult = ({
 					{resource.title}
 				</h3>
 				<span className="shrink-0 text-muted-foreground">
-					{versions.length ? `版本 ${index + 1} / ${versions.length}` : (status?.label ?? "未开始")}
+					{versions.length
+						? index >= 0
+							? `版本 ${index + 1} / ${versions.length}`
+							: `${versions.length} 个版本`
+						: (status?.label ?? "未开始")}
 				</span>
 			</div>
 			{versions.length > 0 && (
@@ -256,8 +284,19 @@ export const DocumentGenerationResult = ({
 				<div className="document-result-actions">
 					<Button size="sm" variant="outline" disabled={disabled} onClick={onGenerate}>
 						<RefreshCw className="size-3.5" />
-						{src ? "重新生成" : "生成图片"}
+						{versions.length || selected ? "重新生成" : "生成图片"}
 					</Button>
+					{selected && (current || !preview) && (
+						<Button
+							size="sm"
+							variant="outline"
+							disabled={saving}
+							onClick={() => void clearSelection()}
+						>
+							<Star className="size-3.5" />
+							{saving ? "正在保存…" : "取消主图"}
+						</Button>
+					)}
 					{!current && (
 						<Button
 							size="sm"

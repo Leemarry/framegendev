@@ -3,14 +3,15 @@ package codex
 import (
 	"context"
 	"fmt"
+	"time"
+
 	"github.com/mediago-dev/mediago-drama/services/server/internal/platform/codexapp"
 	"github.com/mediago-dev/mediago-drama/services/server/internal/service/agent"
-	"time"
 )
 
 // InspectSessionConfig reads native runtime configuration without creating a thread or turn.
 func (r *Runner) InspectSessionConfig(ctx context.Context, _ string, cwd string) (agent.AgentRuntimeConfigResponse, error) {
-	result := agent.AgentRuntimeConfigResponse{}
+	result := agent.AgentRuntimeConfigResponse{BackendID: "codex"}
 	probe, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	runtime, err := r.resolve(probe)
@@ -32,7 +33,7 @@ func (r *Runner) InspectSessionConfig(ctx context.Context, _ string, cwd string)
 	if err = c.Call(probe, "config/read", map[string]any{"includeLayers": false, "cwd": cwd}, &config); err != nil {
 		return result, codexapp.Failure("configuration", err)
 	}
-	modelOptions := []agent.AgentRuntimeSelectOption{{Value: "local-default", Name: "跟随本机默认（" + config.Config.Model + "）"}}
+	modelOptions := []agent.AgentRuntimeSelectOption{{Value: "local-default", Name: "跟随本机（" + config.Config.Model + "）"}}
 	seen := map[string]bool{}
 	if config.Config.Model != "" {
 		modelOptions = append(modelOptions, agent.AgentRuntimeSelectOption{Value: config.Config.Model, Name: config.Config.Model})
@@ -56,7 +57,7 @@ func (r *Runner) InspectSessionConfig(ctx context.Context, _ string, cwd string)
 			return result, fmt.Errorf("读取 Codex 模型失败: %w", err)
 		}
 	}
-	efforts := []agent.AgentRuntimeSelectOption{{Value: "local-default", Name: "跟随本机默认"}}
+	efforts := []agent.AgentRuntimeSelectOption{{Value: "local-default", Name: "跟随本机"}}
 	for _, model := range list.Data {
 		value := model.Model
 		if value == "" {
@@ -81,8 +82,8 @@ func (r *Runner) InspectSessionConfig(ctx context.Context, _ string, cwd string)
 	}
 	result.Model = selectConfig("model", modelOptions)
 	result.Reasoning = selectConfig("reasoning_effort", efforts)
-	result.Permission = selectConfig("permission", []agent.AgentRuntimeSelectOption{{Value: "local-default", Name: "跟随本机默认"}, {Value: "request", Name: "请求批准"}, {Value: "autoReview", Name: "帮我批准 autoReview"}, {Value: "full-access", Name: "完全访问"}})
-	result.Speed = selectConfig("service_tier", []agent.AgentRuntimeSelectOption{{Value: "local-default", Name: "跟随本机默认"}, {Value: "default", Name: "标准"}, {Value: "fast", Name: "快速"}, {Value: "flex", Name: "弹性"}, {Value: "priority", Name: "优先"}})
+	result.Permission = selectConfig("permission", []agent.AgentRuntimeSelectOption{{Value: "local-default", Name: "跟随本机"}, {Value: "request", Name: "请求批准"}, {Value: "autoReview", Name: "帮我批准 autoReview"}, {Value: "full-access", Name: "完全访问"}})
+	result.Speed = selectConfig("service_tier", []agent.AgentRuntimeSelectOption{{Value: "local-default", Name: "跟随本机"}, {Value: "default", Name: "标准"}, {Value: "fast", Name: "快速"}, {Value: "flex", Name: "弹性"}, {Value: "priority", Name: "优先"}})
 	return result, nil
 }
 func selectConfig(id string, options []agent.AgentRuntimeSelectOption) *agent.AgentRuntimeSelectConfig {

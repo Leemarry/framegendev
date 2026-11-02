@@ -34,6 +34,13 @@ type AgentRunnerCloser interface {
 	Close() error
 }
 
+// AgentSessionCloser releases long-lived per-session runtime resources, such as
+// resident ACP processes whose working directory is a project that is about to
+// be moved or deleted.
+type AgentSessionCloser interface {
+	CloseSessions(sessionIDs []string) error
+}
+
 // AgentPermissionResolver resolves in-flight ACP tool permission requests.
 type AgentPermissionResolver interface {
 	ResolvePermission(sessionID string, requestID string, optionID string, cancelled bool) error
@@ -162,6 +169,28 @@ func (runtime *AgentRuntime) Close() {
 		})
 	}
 	runtime.lifecycleGroup.Wait()
+}
+
+// ReleaseProject cancels every in-flight run of a project and closes the
+// long-lived runtime resources bound to its sessions. Deleting or archiving a
+// project calls this first: a live run or a resident ACP process keeps files
+// (and the working directory) open, and Windows refuses to move a directory
+// that is still held.
+func (runtime *AgentRuntime) ReleaseProject(projectID string) {
+	if runtime == nil || runtime.sessions == nil {
+		return
+	}
+	sessionIDs := runtime.sessions.CancelProjectRuns(projectID)
+	if len(sessionIDs) == 0 {
+		return
+	}
+	closer, ok := runtime.runner.(AgentSessionCloser)
+	if !ok {
+		return
+	}
+	if err := closer.CloseSessions(sessionIDs); err != nil {
+		slog.Warn("closing project agent sessions failed", "project_id", projectID, "error", err)
+	}
 }
 
 func (runtime *AgentRuntime) beginLifecycleWork() bool {

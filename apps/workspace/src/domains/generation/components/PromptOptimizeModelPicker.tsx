@@ -2,7 +2,7 @@ import { Check, ChevronDown } from "lucide-react";
 import type React from "react";
 import { useMemo, useState } from "react";
 import { useSWRConfig } from "swr";
-import { generationModelsKey } from "@/domains/generation/api/generation";
+import { generationModelsKey, localTextAgentsKey } from "@/domains/generation/api/generation";
 import {
 	GenerationBrandMark,
 	generationFamilyBrand,
@@ -13,6 +13,7 @@ import {
 	providerTypeOf,
 } from "@/domains/generation/hooks/useGenerationWorkspace.helpers";
 import type { PromptOptimizeModelOption } from "@/domains/generation/hooks/usePromptOptimize";
+import { useLocalTextAgents } from "@/domains/generation/hooks/useLocalTextAgents";
 import {
 	lastUsedCodexModelId,
 	rememberLastUsedModelRouteId,
@@ -40,6 +41,7 @@ export const PromptOptimizeModelPicker: React.FC<{
 	onSelectCodex?: () => void;
 	onSelectRoute: (routeId: string) => void;
 	options: readonly PromptOptimizeModelOption[];
+	rememberSelection?: boolean;
 	selectedOption: PromptOptimizeModelOption | null;
 }> = ({
 	className,
@@ -48,10 +50,16 @@ export const PromptOptimizeModelPicker: React.FC<{
 	onSelectCodex,
 	onSelectRoute,
 	options,
+	rememberSelection = true,
 	selectedOption,
 }) => {
 	const [open, setOpen] = useState(false);
 	const { mutate } = useSWRConfig();
+	const {
+		isLoading: agentsLoading,
+		error: agentsError,
+		refresh: refreshAgents,
+	} = useLocalTextAgents();
 
 	// 按供应商分组，保持目录里的原始顺序：上次用过的排在前面。
 	const groups = useMemo(() => {
@@ -99,7 +107,10 @@ export const PromptOptimizeModelPicker: React.FC<{
 			onOpenChange={(next) => {
 				setOpen(next);
 				// 打开就对齐一次：DSH 里刚改过的中转，不用重进设置也能选到。
-				if (next) void mutate(generationModelsKey);
+				if (next) {
+					void mutate(generationModelsKey);
+					void mutate(localTextAgentsKey);
+				}
 			}}
 		>
 			<PopoverTrigger asChild>
@@ -133,10 +144,24 @@ export const PromptOptimizeModelPicker: React.FC<{
 				side="top"
 				align="start"
 				aria-label="优化模型供应商和模型"
-				className="grid max-h-[22rem] w-[min(32rem,calc(100vw_-_2rem))] grid-cols-[minmax(10rem,1fr)_minmax(11rem,1.1fr)] overflow-hidden rounded-[var(--radius-scale-sm)] border-border bg-popover p-0 text-popover-foreground shadow-xl"
+				className="grid h-[min(22rem,calc(100vh_-_2rem))] w-[min(32rem,calc(100vw_-_2rem))] grid-cols-[minmax(10rem,1fr)_minmax(11rem,1.1fr)] overflow-hidden rounded-[var(--radius-scale-sm)] border-border bg-popover p-0 text-popover-foreground shadow-xl"
 			>
 				<section className="flex min-h-0 min-w-0 flex-col border-r border-border p-1.5">
 					<p className="mb-1 px-1 text-2xs font-semibold text-muted-foreground">提供商</p>
+					{agentsLoading ? (
+						<p role="status" className="px-1 py-1 text-2xs text-muted-foreground">
+							检测本机 Agent…
+						</p>
+					) : null}
+					{agentsError ? (
+						<button
+							type="button"
+							className="px-1 py-1 text-left text-2xs text-destructive"
+							onClick={() => void refreshAgents()}
+						>
+							本机 Agent 检测失败，点击重试
+						</button>
+					) : null}
 					<div className="min-h-0 flex-1 overflow-y-auto pr-1">
 						{codexAvailable ? (
 							<button
@@ -148,7 +173,8 @@ export const PromptOptimizeModelPicker: React.FC<{
 										: "hover:bg-card",
 								)}
 								onClick={() => {
-									rememberLastUsedModelRouteId("prompt-optimize", lastUsedCodexModelId);
+									if (rememberSelection)
+										rememberLastUsedModelRouteId("prompt-optimize", lastUsedCodexModelId);
 									onSelectCodex?.();
 									setOpen(false);
 								}}
@@ -221,7 +247,8 @@ export const PromptOptimizeModelPicker: React.FC<{
 											: "hover:bg-card",
 									)}
 									onClick={() => {
-										rememberLastUsedModelRouteId("prompt-optimize", option.id);
+										if (rememberSelection)
+											rememberLastUsedModelRouteId("prompt-optimize", option.id);
 										onSelectRoute(option.id);
 										setOpen(false);
 									}}

@@ -108,6 +108,10 @@ describe("StudioHome", () => {
 		for (const label of ["视频生成", "图片生成", "文本生成", "音频生成"]) {
 			expect(screen.getByText(label)).toBeTruthy();
 		}
+		// 风格反推是工具，不是生成类型：它只跳独立页，不该走新建会话。
+		expect(screen.getByRole("link", { name: /风格反推/u }).getAttribute("href")).toBe(
+			"/style-reverse",
+		);
 
 		fireEvent.click(screen.getByRole("button", { name: /图片生成/ }));
 

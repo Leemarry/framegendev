@@ -1,4 +1,5 @@
 import type { GenerationAsset, GenerationKind } from "@/domains/generation/api/generation";
+import type { GenerationProjectStyleSelection } from "@/api/types/generation";
 
 export interface ChatMessage {
 	id: string;
@@ -16,6 +17,8 @@ export interface ChatMessage {
 	errorType?: string;
 	retryable?: boolean;
 	updatedAt?: string;
+	projectStyle?: GenerationProjectStyleSelection;
+	projectStyleBasePrompt?: string;
 }
 
 export interface ChatMessageDetail {
@@ -42,4 +45,6 @@ export interface GenerationEntry {
 	errorType?: string;
 	retryable?: boolean;
 	updatedAt?: string;
+	projectStyle?: GenerationProjectStyleSelection;
+	projectStyleBasePrompt?: string;
 }

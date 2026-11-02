@@ -305,16 +305,14 @@ func TestEnsureProjectLayoutNormalizesExistingProjectManifest(t *testing.T) {
 	if err := json.Unmarshal(data, &rawManifest); err != nil {
 		t.Fatalf("decoding raw project manifest: %v", err)
 	}
-	if _, ok := rawManifest["directories"]; ok {
-		t.Fatalf("manifest should not include directories: %s", string(data))
+	if _, ok := rawManifest["directories"]; !ok {
+		t.Fatalf("manifest lost directories: %s", string(data))
 	}
-	if _, ok := rawManifest["updatedAt"]; ok {
-		t.Fatalf("manifest should not include updatedAt: %s", string(data))
+	if _, ok := rawManifest["updatedAt"]; !ok {
+		t.Fatalf("manifest lost updatedAt: %s", string(data))
 	}
-	if overview, ok := rawManifest["overview"].(map[string]any); ok {
-		if _, hasStyle := overview["style"]; hasStyle {
-			t.Fatalf("manifest should not include overview style: %s", string(data))
-		}
+	if overview, ok := rawManifest["overview"].(map[string]any); !ok || overview["style"] != "冷调写实" {
+		t.Fatalf("manifest lost overview style: %s", string(data))
 	}
 
 	var manifest ProjectManifestFile

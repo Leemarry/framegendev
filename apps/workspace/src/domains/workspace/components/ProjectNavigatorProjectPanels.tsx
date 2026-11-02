@@ -7,16 +7,18 @@ import {
 	FolderTree,
 	LayoutDashboard,
 	LayoutList,
+	Info,
 	Loader2,
 	MessageCircleQuestion,
 	Pencil,
 	RotateCcw,
 	Search,
 	SlidersHorizontal,
+	Sparkles,
 	Trash2,
 } from "lucide-react";
 import type React from "react";
-import { useCallback, useRef } from "react";
+import { useCallback, useRef, useState } from "react";
 import useSWR from "swr";
 import {
 	agentSessionsKey,
@@ -28,11 +30,11 @@ import {
 	type AgentSessionSummary,
 } from "@/domains/agent/api/agent";
 import type { WorkspaceProject } from "@/domains/projects/api/projects";
-import { primaryModifier } from "@/lib/platform";
+import { ProjectInformationDialog } from "@/domains/projects/components/ProjectInformationDialog";
 import type { DocumentCategory } from "@/domains/documents/stores";
 import type { GenerationSuccessNotification } from "@/domains/generation/stores/generation-notifications";
 import { Button } from "@/shared/components/ui/button";
-import { SidebarNavButton } from "./SidebarNavButton";
+import { SidebarNavButton, SidebarSearchButton } from "./SidebarNavButton";
 import { WorkspaceUserMenu } from "./WorkspaceUserMenu";
 import {
 	ContextMenu,
@@ -167,6 +169,7 @@ export const ProjectsSidebarPanel: React.FC<{
 	onOpenSettings: () => void;
 	onOpenSkills: () => void;
 	onOpenProjects?: () => void;
+	onOpenToolbox?: () => void;
 	onRetry?: () => void;
 	projectAction?: { kind: "archive" | "trash" | "rename"; projectId: string } | null;
 	projects: WorkspaceProject[];
@@ -184,22 +187,14 @@ export const ProjectsSidebarPanel: React.FC<{
 	onOpenSettings,
 	onOpenSkills,
 	onOpenProjects,
+	onOpenToolbox,
 	onRetry,
 	projectAction = null,
 	projects,
 }) => (
 	<div className="flex h-full min-h-0 flex-col">
 		<div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pr-1">
-			<button
-				type="button"
-				onClick={() => onOpenSearch("global")}
-				className="flex h-8 w-full shrink-0 cursor-pointer items-center gap-2 rounded-sm bg-surface-interactive px-2 text-left text-sm text-ide-sidebar-foreground transition-colors hover:bg-surface-interactive-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-				aria-keyshortcuts="Meta+K Control+K"
-			>
-				<Search className="size-4 shrink-0 text-muted-foreground" />
-				<span className="min-w-0 flex-1 truncate">全局搜索</span>
-				<span className="text-2xs text-muted-foreground">{primaryModifier}K</span>
-			</button>
+			<SidebarSearchButton onClick={() => onOpenSearch("global")} />
 			<section>
 				<p className="mb-1 flex h-7 items-center px-2 text-xs font-medium text-muted-foreground">
 					最近项目
@@ -247,6 +242,18 @@ export const ProjectsSidebarPanel: React.FC<{
 					label="Drami"
 					onClick={onOpenGlobalAgent}
 				/>
+				{onOpenToolbox ? (
+					<SidebarNavButton
+						active={
+							locationPathname === "/toolbox" ||
+							locationPathname.startsWith("/toolbox/") ||
+							locationPathname === "/style-reverse"
+						}
+						icon={<Sparkles />}
+						label="创作"
+						onClick={onOpenToolbox}
+					/>
+				) : null}
 				<SidebarNavButton
 					active={locationPathname === "/"}
 					icon={<LayoutList />}
@@ -563,27 +570,44 @@ const SidebarFooterActions: React.FC<{
 	onOpenGlobalSettings,
 	onOpenSkills,
 	settingsActive,
-}) => (
-	<>
-		<nav aria-label="项目页面" className="shrink-0 space-y-0.5 pt-2">
-			<AssetLibraryButton variant="navigation" label="项目素材库" />
-			<GlobalToolboxButton variant="navigation" label="项目生成历史" projectId={projectId} />
-			<div className="mt-1 pt-1">
-				<SidebarNavButton
-					active={settingsActive}
-					icon={<SlidersHorizontal />}
-					label="项目设置"
-					onClick={onOpenSettings}
+}) => {
+	const [informationOpen, setInformationOpen] = useState(false);
+	return (
+		<>
+			<nav aria-label="项目页面" className="shrink-0 space-y-0.5 pt-2">
+				{projectId ? (
+					<SidebarNavButton
+						icon={<Info />}
+						label="项目全局信息"
+						onClick={() => setInformationOpen(true)}
+					/>
+				) : null}
+				<AssetLibraryButton variant="navigation" label="项目素材库" />
+				<GlobalToolboxButton variant="navigation" label="项目生成历史" projectId={projectId} />
+				<div className="mt-1 pt-1">
+					<SidebarNavButton
+						active={settingsActive}
+						icon={<SlidersHorizontal />}
+						label="项目设置"
+						onClick={onOpenSettings}
+					/>
+				</div>
+			</nav>
+			<SidebarUserFooter
+				onOpenGenerationNotification={onOpenGenerationNotification}
+				onOpenSettings={onOpenGlobalSettings}
+				onOpenSkills={onOpenSkills}
+			/>
+			{projectId ? (
+				<ProjectInformationDialog
+					projectId={projectId}
+					open={informationOpen}
+					onOpenChange={setInformationOpen}
 				/>
-			</div>
-		</nav>
-		<SidebarUserFooter
-			onOpenGenerationNotification={onOpenGenerationNotification}
-			onOpenSettings={onOpenGlobalSettings}
-			onOpenSkills={onOpenSkills}
-		/>
-	</>
-);
+			) : null}
+		</>
+	);
+};
 
 const sidebarToolbarIconButtonClassName =
 	"flex size-7 shrink-0 items-center justify-center rounded-sm bg-ide-toolbar text-muted-foreground transition-colors hover:bg-ide-list-hover hover:text-foreground disabled:pointer-events-none disabled:opacity-50";

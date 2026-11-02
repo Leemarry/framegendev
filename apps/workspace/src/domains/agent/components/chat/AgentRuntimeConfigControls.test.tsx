@@ -95,7 +95,7 @@ describe("AgentRuntimeConfigControls", () => {
 		expect(screen.queryByLabelText("模型")).toBeNull();
 
 		fireEvent.click(screen.getByRole("button", { name: "重试" }));
-		fireEvent.click(screen.getByRole("button", { name: "接入 Codex" }));
+		fireEvent.click(screen.getByRole("button", { name: "Agent 设置" }));
 
 		expect(onRetry).toHaveBeenCalledTimes(1);
 		expect(onOpenSettings).toHaveBeenCalledTimes(1);

@@ -45,7 +45,7 @@ test('scene skill prepares separately addressable views and preserves reference 
 });
 test('entity delivery and reference-purpose rules are shared across skill entry points',()=>{
  const contract=read('references/format-contract.md');
- for(const phrase of ['@ 是当前内容实际需要使用的参考或强依赖','剧本场次与分镜段可 @','同类不同实体','身份锚点 / 空间锚点 / 识别锚点','### 出图提示词','用户明确不需要提示词'])assert.ok(contract.includes(phrase),phrase);
+ for(const phrase of ['@ 是当前内容实际需要使用的参考或强依赖','剧本场次与分镜段可 @','同类不同实体','身份锚点 / 空间锚点 / 识别锚点','### 出图提示词','完整三册文本包含每个 H2 的出图提示词'])assert.ok(contract.includes(phrase),phrase);
  for(const name of ['drama-character-writer','drama-scene-writer','drama-prop-writer','drama-character-prompt','drama-scene-prompt','drama-prop-prompt','drama-entity-extract','drama-screenplay-writer','drama-storyboard-shot']){
   assert.ok(read('skills/'+name+'/SKILL.md').includes('../../references/format-contract.md'),name);
  }
@@ -65,12 +65,15 @@ test('series foundations are present in all relevant writing entry points',()=>{
 test('three interaction modes own the key-item card and paid-action reminders',()=>{
   const modes=read('references/interaction-modes.md');
   for(const mode of ['全自动','半自动','引导式'])assert.ok(modes.includes(mode),mode);
-  // 半自动只由斜杠触发；关键项是四到六个选项 + 一个输入框。
+  // 半自动只由斜杠触发；开放式问题不限定题材或答案。
   assert.match(modes,/半自动只由斜杠触发/);
-  assert.match(modes,/四到六个选择项 \+ 一个输入框/);
+  for(const phrase of ['allowCustom: true','用户原文','你来定','不预选推荐项','萌宠系列','先修正建议再展示','保留原方向、采用新方向还是有意融合'])assert.ok(modes.includes(phrase),phrase);
+  for(const phrase of ['7 至 9 道选择题 + 一个补充输入框','3 至 5 个具体','主角与人物关系','故事设定与钩子','故事驱动与基调','等用户提交后再立项','自然语言新建立项也要先出开场卡片'])assert.ok(modes.includes(phrase),phrase);
+  assert.ok(!modes.includes('都市复仇 / 都市逆袭'));
   // 出图范围与分镜视频是卡片存在的理由，必须由用户先选。
   for(const phrase of ['三册出图','只出角色侧','不出图','是否做分镜视频'])assert.ok(modes.includes(phrase),phrase);
-  assert.match(modes,/用户没选「三册出图」就等于不出图/);
+  assert.match(modes,/选「只出角色侧」只允许角色出图/);
+  assert.match(modes,/未选择出图范围时不得默认出图/);
   // 收费动作前提醒，但提醒不能替代确认。
   assert.match(modes,/提醒不是确认表单/);
   // 被 @ 的图必须先出：有依赖的项不得与前置同批提交。

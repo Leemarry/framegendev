@@ -85,6 +85,81 @@ describe("ImageGenerationDialog", () => {
 		await waitFor(() => expect(capturedGeneratorProps?.promptDraft).toBe("编辑后的角色"));
 	});
 
+	it("marks the target as 生成中 while the same section is generating outside", async () => {
+		const resources = [
+			{
+				id: "res-xiaque",
+				blockId: section.blockId,
+				sectionId: section.blockId,
+				documentId: section.documentId,
+				title: "小缺",
+				markdown: section.markdown,
+				prompt: section.prompt,
+				headingLevel: 2,
+				headingOccurrence: 1,
+			},
+		];
+		vi.spyOn(workspaceApi, "getWorkspaceDocumentResources").mockResolvedValue({
+			resources,
+		} as Awaited<ReturnType<typeof workspaceApi.getWorkspaceDocumentResources>>);
+		const generationApi = await import("@/domains/generation/api/generation");
+		vi.spyOn(generationApi, "getGenerationTasks").mockResolvedValue({
+			tasks: [
+				{
+					id: "task-outside",
+					kind: "image",
+					routeId: "route",
+					familyId: "family",
+					versionId: "version",
+					provider: "provider",
+					modelId: "model-id",
+					model: "model",
+					prompt: "小缺的角色设定图",
+					referenceUrls: [],
+					referenceAssetIds: [],
+					params: {},
+					status: "running",
+					message: "",
+					assets: [],
+					usage: {
+						inputTokens: 0,
+						outputTokens: 0,
+						totalTokens: 0,
+						reasoningTokens: 0,
+						cachedTokens: 0,
+					},
+					createdAt: "2026-01-01T00:00:00.000Z",
+					updatedAt: "2026-01-01T00:00:00.000Z",
+					retryCount: 0,
+					documentId: section.documentId,
+					sectionId: section.blockId,
+				},
+			],
+		} as Awaited<ReturnType<typeof generationApi.getGenerationTasks>>);
+
+		render(
+			<SWRConfig value={{ provider: () => new Map() }}>
+				<ImageGenerationDialog
+					open
+					projectId="project"
+					section={section}
+					onGenerationComplete={vi.fn()}
+					onGenerationError={vi.fn()}
+					onGenerationStart={vi.fn()}
+					onOpenChange={vi.fn()}
+				/>
+			</SWRConfig>,
+		);
+
+		await screen.findByRole("button", { name: "切换到素材：小缺" });
+		await waitFor(() => {
+			expect(screen.getByText("生成中")).toBeTruthy();
+		});
+		expect(
+			screen.getByRole("button", { name: "切换到素材：小缺" }).getAttribute("data-generation"),
+		).toBe("generating");
+	});
+
 	it("opens the material library picker from the title bar", async () => {
 		render(
 			<ImageGenerationDialog

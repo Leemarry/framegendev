@@ -38,14 +38,17 @@
 | `CAPTION_TRANSLATION` | 字幕翻译 | `pkg/official/assets/instructions/CAPTION_TRANSLATION.md` | 前端 `episode/lib/caption-translation.ts` |
 | `NLE_EDIT_ASSISTANT` | 剪辑方案筛选 | `pkg/official/assets/instructions/NLE_EDIT_ASSISTANT.md` | 前端 `episode/lib/nle-edit-plan-assistant.ts` |
 | `STORYBOARD_OPTIMIZE` | 分镜优化附加约束 | `pkg/official/assets/instructions/STORYBOARD_OPTIMIZE.md` | Go `generation_runtime_prompt_optimize.go` 的 `promptOptimizationParamsForMedia` |
+| `STORYBOARD_CONTINUITY_FIX` | 分镜连续性修缮助手 | `pkg/official/assets/instructions/STORYBOARD_CONTINUITY_FIX.md` | 预留：后续分镜连续性修缮任务调用；当前无独立前端按钮 |
 | `TEXT_UTILITY` | 文本执行器工具约束 | `pkg/official/assets/instructions/TEXT_UTILITY.md` | Go `textcompletion` 的 Codex 与 DSH 后端 |
 | `AGENT_FINAL_MESSAGE` | 智能体收尾提示 | `pkg/official/assets/instructions/AGENT_FINAL_MESSAGE.md` | Go `acp/acp_runner_run.go` 的 `buildACPFinalMessagePrompt` |
 | `AGENT_PERSONA` | 智能体身份短句 | `pkg/official/assets/instructions/AGENT_PERSONA.md` | Go `agent/guidelines.go` 的 `DefaultAgentPersona()`，供文档 MCP 的 `RolePersona` |
 | `SESSION_TITLE` | 历史会话标题提示 | `pkg/official/assets/instructions/SESSION_TITLE.md` | Go `agent/agent_session_titles.go` 的 `AgentSessionTitlePrompt` |
+| `SYSTEM_PROMPT_DOCTOR` | 系统提示词修缮助手 | `pkg/official/assets/instructions/SYSTEM_PROMPT_DOCTOR.md` | 预留：后续系统提示词修缮任务调用；当前无独立前端按钮 |
+| `STYLE_REVERSE` | 风格反推助手（多图提取共同画风） | `pkg/official/assets/instructions/STYLE_REVERSE.md` | 前端 `domains/style-reverse/components/StyleReverseWorkspace.tsx`；入口是创作首页「工具」区的「风格反推」卡片，页面 `/style-reverse` |
 
-资源根目录是 `packages/instructions/pkg/official/assets/instructions/`，`id` 由 frontmatter 的 `slug` 决定，文件名只是习惯保持一致。共 14 条指令资产，其中 3 条 `category: agent`（`AGENTS`/`TOOLS`/`DOCUMENT_RULES`），11 条 `category: assistant` 出现在本 tab。
+资源根目录是 `packages/instructions/pkg/official/assets/instructions/`，`id` 由 frontmatter 的 `slug` 决定，文件名只是习惯保持一致。共 17 条指令资产，其中 3 条 `category: agent`（`AGENTS`/`TOOLS`/`DOCUMENT_RULES`），14 条 `category: assistant` 出现在本 tab。
 
-- 这 11 条助理提示词都标 `category: assistant`、`editable: true`、`injectable: false`：可在「系统助手提示词」tab 编辑，但**不会**混进智能体的固定指令。
+- 这 14 条助理提示词都标 `category: assistant`、`editable: true`、`injectable: false`：可在「系统助手提示词」tab 编辑，但**不会**混进智能体的固定指令。
 - 3 条 `category: agent` 的指令走同一个面板的另一个 tab「智能体指令」（见下文「智能体指令迁移」），其中 `DOCUMENT_RULES` 标 `editable: false`，只在列表里可见不可改。
 - 分镜场景的优化提示词由 `PROMPT_OPTIMIZE` 与 `STORYBOARD_OPTIMIZE` 两段拼成：Go 侧去掉「Markdown、」再追加 `STORYBOARD_OPTIMIZE` 的内容，因此改哪一段都只影响对应部分。
 - `TEXT_UTILITY` 同时服务 Codex 与 DeepSeek Harness 两个文本执行器；因为提示词优化、字幕翻译、文本改写都经这一层，改它要留意影响面。
@@ -59,7 +62,7 @@
 - 问题：面板里只有名字和内容，用户不知道这条提示词到底作用在哪个页面、点哪个按钮才会用到它。
 - 做法：右侧详情在内容上方加一张 `SystemPromptUsageCard`，写清三件事——**入口**（哪一页）、**触发**（点哪个按钮 / 在哪个框里输入）、**改完**（能看出什么差别，放弹窗里）。后台自动生效的条目额外标「后台自动生效」徽章，避免用户白找入口。
 - 想要画面时点「看示意图」→ 弹窗里给一张纯 CSS 画的界面示意图：灰色骨架代表那个页面，高亮描边 + 会呼吸的圆点标出这条提示词出现的位置，下方一行标注说明。**不跳转路由、不加载截图资源**，换主题也不会糊；`animate-ping` 带 `motion-reduce` 兜底。
-- 文案与版式集中在 `settings/lib/system-prompt-usage.ts`：`summary` / `scene` / `trigger` / `effect` / `layout`（`composer`·`dialog`·`editor`·`chat`·`timeline`）/ `callout` / `automatic`。14 条官方提示词全部登记，未登记的 ID 回落到一段保守文案（`systemPromptUsageFor`），不会渲染空白。
+- 文案与版式集中在 `settings/lib/system-prompt-usage.ts`：`summary` / `scene` / `trigger` / `effect` / `layout`（`composer`·`dialog`·`editor`·`chat`·`timeline`）/ `callout` / `automatic`。15 条官方提示词全部登记，未登记的 ID 回落到一段保守文案（`systemPromptUsageFor`），不会渲染空白。
 - 单一事实源：`system-prompt-usage.test.ts` 用 `registeredSystemPromptUsageIds` 与官方资产清单逐条对齐，新增提示词忘了写说明会直接测试失败。
 
 ## 视频独立的优化提示词（2026-10-31）
@@ -131,3 +134,23 @@
 - `STORYBOARD_OPTIMIZE` 恢复为「保留段标题、镜头编号、时长、台词与字段结构」的附加约束，当前不参与视频请求；设置页 usage 已改成「当前视频优化未追加」，避免用户以为改它会生效。
 - 失败任务 `generation-fc710c528e875d62` 的 `params_json` 证明旧链路用的是 `PROMPT_OPTIMIZE` 出图助手（含「数量与版面 / 身体视图不画头」），输出被压成连续自然语言，独立 `时长：4秒` 行消失才 400。改用 `VIDEO_PROMPT_OPTIMIZE` 后，结构规则由助手自己执行，不需要改规则或回填。
 - 前端仍只发 `targetKind: "video"`，由服务端取模板；面板的「关联上一段剧情」开关、`documentContext` 和已保存结果读取保持不变。
+
+## 2026-11-01 新增：分镜连续性修缮助手 `STORYBOARD_CONTINUITY_FIX`
+
+用户要求在「系统助手提示词」里再加一条默认内置助手，专门修缮分镜稿的逻辑错位：左右手、人物站位、空间归属、道具持手与流转、跨镜状态断点、道具悬空、人数与过肩矛盾。与 `STORYBOARD_OPTIMIZE`（优化时保结构的附加约束）分工不同：本条是**修缮**，输入已经是成稿分镜，只修前后对不上的矛盾。
+
+- **边界（用户明确要求，最高优先级）**：格式一律冻结——段标题、镜头编号、时长整数、画幅、机位/轴线/画内/画外字段行、台词原话、@ 引用、换行缩进与分隔线全部原样保留；不润色文风、不扩写画面、不新增人物/道具/场景/事件、不调整镜头顺序与剧情。
+- **只允许改**：相邻镜头之间对不上的状态文字（持手、方位、空间位置、道具归属与落点），在原字段内做最小改动；需要靠新增动作、调换顺序或改变事件结果才能接上的，列入 `conflict` 报告，不擅自改剧情。
+- **注册方式**：按本文「后续候选」的既定套路落地——新增 `pkg/official/assets/instructions/STORYBOARD_CONTINUITY_FIX.md`（`category: assistant`、`editable: true`、`injectable: false`、`order: 16`，与 `STORYBOARD_OPTIMIZE` 同组按 ID 排序）；同步更新 `packages/instructions/pkg/official/official_test.go` 的 ID 顺序清单与 assistant 清单、`services/server/internal/service/prompttemplates/versions_test.go` 的排序清单、`settings/lib/system-prompt-usage.ts` 的入口说明与 `system-prompt-usage.test.ts` 的官方清单。
+- **运行时状态**：当前没有独立前端按钮或后端修缮入口调用它；与 `STORYBOARD_OPTIMIZE` 一样先在面板内作为可编辑默认模板存在，后续分镜连续性修缮任务接入时，由调用方经 `prompttemplates.ResolveContent("STORYBOARD_CONTINUITY_FIX", fallback)`（前端 `useSystemPromptText`）取正文。usage 文案已如实标注「当前无独立按钮」，不谎称已接入某条生成链路。
+
+## 2026-11-01 新增：系统提示词修缮助手 `SYSTEM_PROMPT_DOCTOR`
+
+用户要求在「系统助手提示词」里再加一条默认内置助手，专门修缮**系统提示词草稿本身**：用户写了一段提示词，但写得粗、有歧义、结构乱、漏要素或指令互相打架时，由它修缮成结构清晰、指令明确、可直接注入模型的版本。与 `STORYBOARD_CONTINUITY_FIX`（修分镜稿）平行，但修的对象从"分镜稿"换成"系统提示词正文"——是"修提示词的提示词"。
+
+- **边界（用户明确要求，最高优先级）**：原意冻结——用户写过的每一条指令、角色设定、禁用要求、输出格式约定、写死的数字/字段名/JSON 结构/路径/模型名/色温/秒数/字数上限全部原样保留；不删、不合并、不弱化、不"顺手简化"。否定约束仍然是"禁止做 X"，不得改写成"要做 Y"或"保持简洁""避免冗余"类模糊说法；用户想强调的硬性语气（必须/一律/不得/严禁/逐字保留）保留，不软化成"建议/尽量/最好"。
+- **只修五类问题**：歧义句（改成单义，补出省略的主语、条件、范围、例外）、结构混乱（按身份定位→任务目标→输入怎么读→输出长什么样→硬约束清单→例外与失败兜底重排，只动顺序不动内容）、缺要素（在该处插 `【待补：缺什么】` 占位，不替用户填业务默认值）、指令打架（原文两条都保留，列进「待确认冲突」请用户定夺，不擅自选边）、口语化含糊（"那个东西""差不多""看着办""搞得好看一点"改成可执行、可观测的指令句）。
+- **不许做**：不新增用户没写过的规则/角色/正面要求/例子/彩蛋；不替用户补业务细节（题材、人物、风格、镜头数、时长、输出语言、文件命名一律留 `【待补】`，不默认填"合理值"）；不改写用户写死的具体内容；不润色成文学化或产品文案腔（系统提示词是给模型读的工作指令，要短句、要动宾结构、要可判定对错）；不加"您好""以下是修缮结果"这类寒暄。
+- **注册方式**：按本文「后续候选」的既定套路落地——新增 `pkg/official/assets/instructions/SYSTEM_PROMPT_DOCTOR.md`（`category: assistant`、`editable: true`、`injectable: false`、`order: 21`，接在 `SESSION_TITLE=20` 之后排末尾）；同步更新 `packages/instructions/pkg/official/official_test.go` 的 ID 顺序清单与 assistant 清单、`services/server/internal/service/prompttemplates/versions_test.go` 的排序清单、`settings/lib/system-prompt-usage.ts` 的入口说明与 `system-prompt-usage.test.ts` 的官方清单。
+- **运行时状态**：当前没有独立前端按钮或后端修缮入口调用它；与 `STORYBOARD_CONTINUITY_FIX`、`STORYBOARD_OPTIMIZE` 一样先在面板内作为可编辑默认模板存在，后续系统提示词修缮任务接入时，由调用方经 `prompttemplates.ResolveContent("SYSTEM_PROMPT_DOCTOR", fallback)`（前端 `useSystemPromptText`）取正文。usage 文案已如实标注「当前无独立按钮」，不谎称已接入某条生成链路。
+

@@ -73,7 +73,13 @@ func TestNativeLiveProjectMCPAndDurableHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 	raw, _ := json.Marshal(chat)
-	if !strings.Contains(string(raw), "NATIVE_PROJECT_DOCUMENT_596") || !strings.Contains(string(raw), "get_project_config") {
+	calledProjectConfig := false
+	for _, message := range chat.Messages {
+		if message.Kind == "tool" && strings.Contains(message.Title, "get_project_config") {
+			calledProjectConfig = true
+		}
+	}
+	if !strings.Contains(string(raw), "NATIVE_PROJECT_DOCUMENT_596") || !calledProjectConfig {
 		t.Fatalf("missing real MCP/document evidence in persisted chat (%d bytes)", len(raw))
 	}
 	t.Log("real project MCP and document read persisted in application history")

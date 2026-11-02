@@ -182,6 +182,7 @@ func run(args []string) error {
 		ACPCommand:                 config.ACPCommand,
 		AgentID:                    config.Agent.ID,
 		AgentBinDir:                config.Agent.BinDir,
+		CodeBuddyPath:              config.Agent.CodeBuddyPath,
 		DSHCommand:                 config.DSH.Path,
 		DSHProfile:                 config.DSH.Profile,
 		DSHHome:                    config.DSH.Home,
@@ -302,6 +303,9 @@ func applyEnvOverrides(config *serverconfig.ServerConfig) error {
 	}
 	if value := strings.TrimSpace(os.Getenv("MEDIAGO_AGENT_BIN_DIR")); value != "" {
 		config.Agent.BinDir = value
+	}
+	if value := strings.TrimSpace(os.Getenv("MEDIAGO_CODEBUDDY_PATH")); value != "" {
+		config.Agent.CodeBuddyPath = value
 	}
 	if value := strings.TrimSpace(os.Getenv("MEDIAGO_MODEL_PLATFORM")); value != "" {
 		ids, err := servicesettings.ParseModelPlatformIDs(value)

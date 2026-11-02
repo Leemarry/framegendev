@@ -25,6 +25,36 @@ beforeEach(() => {
 });
 
 describe("sendGenerationBatch", () => {
+	it("does not silently submit a selected style to an older server", async () => {
+		vi.mocked(httpClient.get).mockResolvedValue({
+			code: 0,
+			message: "ok",
+			success: true,
+			data: { projectId: "project-a", projectStyleSupported: false },
+		});
+		const request = {
+			projectId: "project-a",
+			items: [
+				{
+					id: "one",
+					request: {
+						kind: "image" as const,
+						routeId: "image",
+						modelId: "image",
+						model: "image",
+						prompt: "subject",
+						referenceUrls: [],
+						referenceAssetIds: [],
+						params: {},
+						projectStyle: { mode: "current" as const },
+					},
+				},
+			],
+		};
+		await expect(sendGenerationBatch(request)).rejects.toThrow("当前后端不支持项目风格");
+		expect(httpClient.post).not.toHaveBeenCalled();
+	});
+
 	it("posts one ordered batch request without rewriting child requests", async () => {
 		vi.mocked(httpClient.post).mockResolvedValue({
 			code: 0,

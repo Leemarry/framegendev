@@ -11,9 +11,14 @@
       "order": 0
     },
     {
+      "id": "layout",
+      "label": "版式",
+      "order": 1
+    },
+    {
       "id": "extra",
       "label": "其他",
-      "order": 1
+      "order": 2
     }
   ]
 }

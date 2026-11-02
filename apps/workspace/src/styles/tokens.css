@@ -253,7 +253,9 @@
 			"SF Mono", "Monaco", "Inconsolata", "Roboto Mono", "Source Code Pro", monospace;
 
 		--font-size-3xs: 0.5625rem;
-		--font-size-2xs: 0.625rem;
+		/* 2xs 原先 10px，比正文小两档，生成面板里的小字看着「没对齐」；
+		   抬到 11px，和 caption 一档，侧栏与内容区的辅助文字视觉上统一。 */
+		--font-size-2xs: 0.6875rem;
 		--font-size-caption: 0.6875rem;
 		--font-size-xs: 0.75rem;
 		--font-size-sm: 0.875rem;

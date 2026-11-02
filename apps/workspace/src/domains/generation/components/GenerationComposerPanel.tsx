@@ -10,6 +10,7 @@ import {
 import type React from "react";
 import { Button } from "@/shared/components/ui/button";
 import { cn } from "@/shared/lib/utils";
+import { ReferenceImageHelp } from "./ReferenceImageHelp";
 
 export type GenerationComposerSubmitTone = "image" | "text" | "video" | "audio";
 
@@ -28,6 +29,8 @@ export interface GenerationComposerPanelProps {
 	onCopyPrompt?: () => void;
 	onOpenReferenceDialog?: () => void;
 	promptExtras?: React.ReactNode;
+	/** 提示词标题行右侧的动作（放大、历史等）：与「提示词」同一行，横向排列。 */
+	promptHeaderActions?: React.ReactNode;
 	promptInput: React.ReactNode;
 	referenceButtonLabel?: string;
 	referencePreview?: React.ReactNode;
@@ -51,6 +54,7 @@ export const GenerationComposerPanel: React.FC<GenerationComposerPanelProps> = (
 	onCopyPrompt,
 	onOpenReferenceDialog,
 	promptExtras,
+	promptHeaderActions,
 	promptInput,
 	referenceButtonLabel = "参考图",
 	referencePreview,
@@ -82,7 +86,32 @@ export const GenerationComposerPanel: React.FC<GenerationComposerPanelProps> = (
 					</div>
 				) : null}
 				{referencePreview}
-				<div className="px-1 text-xs font-semibold text-muted-foreground">提示词</div>
+				{/*
+				 * 复制 / 放大 / 历史 都放在标题行右侧：它们是「针对这段提示词」的操作，
+				 * 挤进底部工具栏会和模型、尺寸、生成数量抢位置，窄一点就换行。
+				 */}
+				<div className="flex min-w-0 items-center justify-between gap-2 px-1">
+					<div className="shrink-0 text-xs font-semibold text-muted-foreground">提示词</div>
+					<div className="flex min-w-0 items-center gap-[var(--generation-composer-toolbar-gap)]">
+						{onCopyPrompt ? (
+							<Button
+								type="button"
+								variant="outline"
+								size="sm"
+								aria-label="复制 Prompt"
+								title="复制 Prompt"
+								disabled={!canCopyPrompt}
+								className={generationComposerToolbarButtonClassName(
+									"w-[var(--generation-control-height)] px-0",
+								)}
+								onClick={onCopyPrompt}
+							>
+								<Clipboard className="size-4" />
+							</Button>
+						) : null}
+						{promptHeaderActions}
+					</div>
+				</div>
 				{fillHeight ? (
 					<div className="min-h-0 flex-1 overflow-hidden">{promptInput}</div>
 				) : (
@@ -117,25 +146,10 @@ export const GenerationComposerPanel: React.FC<GenerationComposerPanelProps> = (
 								<span>{referenceButtonLabel}</span>
 							</Button>
 						) : null}
+						{onOpenReferenceDialog && submitTone === "image" ? <ReferenceImageHelp /> : null}
 						{leftControls}
 					</div>
 					<div className="flex min-w-0 flex-wrap items-center gap-[var(--generation-composer-toolbar-gap)] lg:justify-end">
-						{onCopyPrompt ? (
-							<Button
-								type="button"
-								variant="outline"
-								size="sm"
-								aria-label="复制 Prompt"
-								title="复制 Prompt"
-								disabled={!canCopyPrompt}
-								className={generationComposerToolbarButtonClassName(
-									"w-[var(--generation-control-height)] px-0",
-								)}
-								onClick={onCopyPrompt}
-							>
-								<Clipboard className="size-4" />
-							</Button>
-						) : null}
 						{rightControls}
 						<Button
 							type="submit"

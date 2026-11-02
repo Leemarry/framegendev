@@ -321,7 +321,7 @@ func generationMCPExecutable() (string, error) {
 func DocumentMCPDisabledActivityMessage(resolution DocumentMCPServerResolution) string {
 	switch resolution.DisabledReason {
 	case "missing_project_id":
-		return MediaGoDramaMCPServerName + " MCP 工具未挂载：缺少 projectId，Agent 只能使用 Codex 内置工具。"
+		return MediaGoDramaMCPServerName + " MCP 工具未挂载：缺少 projectId，当前会话无法访问项目工具。"
 	case "invalid_project_id":
 		return fmt.Sprintf(
 			"%s MCP 工具未挂载：projectId 不合法（%s），只允许 1-64 位字母、数字、下划线或连字符。",
@@ -329,9 +329,9 @@ func DocumentMCPDisabledActivityMessage(resolution DocumentMCPServerResolution) 
 			DiagnosticProjectID(resolution.ProjectID),
 		)
 	case "executable_unavailable":
-		return MediaGoDramaMCPServerName + " MCP 工具未挂载：无法定位 document MCP 可执行文件，Agent 只能使用 Codex 内置工具。"
+		return MediaGoDramaMCPServerName + " MCP 工具未挂载：无法定位 document MCP 可执行文件，当前会话无法访问项目工具。"
 	default:
-		return MediaGoDramaMCPServerName + " MCP 工具未挂载：Agent 只能使用 Codex 内置工具。"
+		return MediaGoDramaMCPServerName + " MCP 工具未挂载，当前会话无法访问项目工具。"
 	}
 }
 

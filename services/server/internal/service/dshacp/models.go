@@ -52,9 +52,9 @@ func (runner *CLIRunner) DumpConfig(ctx context.Context) (string, error) {
 }
 
 func (runner *CLIRunner) dumpConfigOnce(ctx context.Context) (string, error) {
-	command := strings.TrimSpace(runner.Command)
-	if command == "" {
-		return "", fmt.Errorf("dsh command is empty")
+	command, commandErr := Launcher(runner.configuredCommand())
+	if commandErr != nil {
+		return "", commandErr
 	}
 	profile := strings.TrimSpace(runner.Profile)
 	if profile == "" {

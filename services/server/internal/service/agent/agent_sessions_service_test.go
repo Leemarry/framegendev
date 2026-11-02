@@ -254,6 +254,40 @@ func TestSessionServicePersistsAndClearsACPInstructionState(t *testing.T) {
 	}
 }
 
+func TestCancelProjectRunsCancelsOnlyThatProjectsSessions(t *testing.T) {
+	store := NewSessionService(nil)
+	store.create("session-a", "project-1")
+	store.create("session-b", "project-2")
+	cancelledA := false
+	cancelledB := false
+	if _, ok := store.StartRun("session-a", "project-1", "run-a", func() {
+		cancelledA = true
+	}, AgentRunStartOptions{}); !ok {
+		t.Fatal("starting run for project-1 failed")
+	}
+	if _, ok := store.StartRun("session-b", "project-2", "run-b", func() {
+		cancelledB = true
+	}, AgentRunStartOptions{}); !ok {
+		t.Fatal("starting run for project-2 failed")
+	}
+
+	sessionIDs := store.CancelProjectRuns("project-1")
+
+	if !cancelledA {
+		t.Fatal("deleting a project must cancel its active run")
+	}
+	if cancelledB {
+		t.Fatal("deleting a project must not cancel another project's run")
+	}
+	if len(sessionIDs) != 1 || sessionIDs[0] != "session-a" {
+		t.Fatalf("sessionIDs = %#v, want [session-a]", sessionIDs)
+	}
+	status := store.Status("session-a")
+	if status.Running || status.LastStatus != "cancelled" {
+		t.Fatalf("status = %+v, want a cancelled run", status)
+	}
+}
+
 func newTestAgentSessionRepository(t *testing.T) *repository.AgentSessionRepository {
 	t.Helper()
 	db, err := repository.OpenWorkspaceDB(filepath.Join(t.TempDir(), "workspace.db"))

@@ -11,6 +11,7 @@ import {
 	createConversation,
 	createId,
 	deriveIsRunning,
+	findLastIndex,
 	findLastMessageIndexByIdentity,
 	finishConversation,
 	hasAgentItemIdentity,
@@ -62,6 +63,7 @@ type LifecycleActions = Pick<
 	| "setRuntimeMode"
 	| "setSessionId"
 	| "startRun"
+	| "reconcileUserTurn"
 	| "syncPermissionRequests"
 >;
 
@@ -161,22 +163,24 @@ export const createAgentLifecycleActions = ({
 
 			const pending = state.conversations[pendingRootRunId];
 			const existing = state.conversations[trimmed];
+			const current = rootConversation(state.conversations, state.rootRunId);
 			const now = new Date().toISOString();
-			const source = pending ?? existing ?? createConversation(trimmed, { name: "主智能体" });
-			const rootConversation: AgentConversationState = {
+			const source =
+				pending ?? existing ?? current ?? createConversation(trimmed, { name: "主智能体" });
+			const boundConversation: AgentConversationState = {
 				...source,
 				runId: trimmed,
 				status: nonTerminalConversationStatus((pending ?? existing)?.status ?? "running"),
 				messages: pending ? bindLatestTurnIdentity(source.messages, trimmed) : source.messages,
 				updatedAt: now,
 			};
-			const conversations = { ...state.conversations, [trimmed]: rootConversation };
+			const conversations = { ...state.conversations, [trimmed]: boundConversation };
 			delete conversations[pendingRootRunId];
 
 			return {
 				rootRunId: trimmed,
 				conversations,
-				streamingMessageId: rootConversation.streamingMessageId,
+				streamingMessageId: boundConversation.streamingMessageId,
 				isRunning: deriveIsRunning(conversations),
 			};
 		});
@@ -421,7 +425,14 @@ export const createAgentLifecycleActions = ({
 	seedComposer: (composerSeed) => {
 		set({ composerSeed });
 	},
-	setSessionId: (sessionId) => set({ sessionId }),
+	setSessionId: (sessionId) =>
+		set((state) => ({
+			sessionId,
+			// Event sequences are scoped to one session: keeping a cursor from the
+			// previous session would classify every event of a new run as a
+			// duplicate and leave the timeline empty until the run ends.
+			lastEventId: state.sessionId === sessionId ? state.lastEventId : null,
+		})),
 	addUserMessage: (content, metadata) => {
 		set((state) => {
 			const id = createId("user");
@@ -449,6 +460,69 @@ export const createAgentLifecycleActions = ({
 				permissionRequests: [],
 				runtimeAlerts: [],
 			};
+		});
+	},
+	reconcileUserTurn: (content, runId, identity) => {
+		const trimmed = content.trim();
+		if (!trimmed) return;
+		set((state) => {
+			const targetRunId = resolveTargetRunId(state, runId);
+			const itemIdentity = normalizeAgentItemIdentity(identity, { turnId: targetRunId });
+			const conversation =
+				state.conversations[targetRunId] ??
+				createConversation(targetRunId, {
+					name: "主智能体",
+					status: state.isRunning ? "running" : "completed",
+				});
+			// The optimistic bubble is the canonical copy: same text means the echo
+			// is already on screen, so only the missing identity is filled in.
+			const existingIndex = findLastIndex(
+				conversation.messages,
+				(message) => message.role === "user" && message.content.trim() === trimmed,
+			);
+			if (existingIndex >= 0) {
+				const existing = conversation.messages[existingIndex];
+				if (existing.turnId || !itemIdentity.turnId) return state;
+				const messages = [...conversation.messages];
+				messages[existingIndex] = withAgentItemIdentity(existing, itemIdentity, {
+					itemId: existing.itemId ?? existing.id,
+				});
+				return statePatchWithConversations(state, {
+					...state.conversations,
+					[targetRunId]: { ...conversation, messages, updatedAt: new Date().toISOString() },
+				});
+			}
+
+			const id = agentMessageId(itemIdentity, createId("user"));
+			const message = withAgentItemIdentity(
+				{
+					id,
+					role: "user" as const,
+					content: trimmed,
+					kind: "message" as const,
+					createdAt: new Date().toISOString(),
+					status: "complete" as const,
+				},
+				itemIdentity,
+				{ itemId: id },
+			);
+			// A late echo must still read above its own answer: insert in front of
+			// the turn's first message instead of appending after streamed content.
+			const turnStartIndex = itemIdentity.turnId
+				? conversation.messages.findIndex((existing) => existing.turnId === itemIdentity.turnId)
+				: -1;
+			const messages =
+				turnStartIndex >= 0
+					? [
+							...conversation.messages.slice(0, turnStartIndex),
+							message,
+							...conversation.messages.slice(turnStartIndex),
+						]
+					: [...conversation.messages, message];
+			return statePatchWithConversations(state, {
+				...state.conversations,
+				[targetRunId]: { ...conversation, messages, updatedAt: new Date().toISOString() },
+			});
 		});
 	},
 	beginPendingRun: () => {

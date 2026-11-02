@@ -33,6 +33,7 @@ import {
 import { useProjectStore } from "@/domains/projects/stores";
 import { confirmDialog } from "@/shared/components/callable/ConfirmDialog";
 import {
+	isStudioContentScreen,
 	resolveSidebarScreen,
 	sidebarStackScreen,
 	studioTabFromPath,
@@ -73,6 +74,7 @@ import {
 } from "./ProjectNavigatorProjectPanels";
 import type { StudioTab } from "./ProjectNavigatorTypes";
 import { ProjectDocumentSearchDialog } from "./ProjectDocumentSearchDialog";
+import { StudioContentSearchDialog } from "./StudioContentSearchDialog";
 import { subscribeDesktopMenuCommands } from "@/shared/desktop/actions";
 import { SidebarScreenStack } from "./SidebarScreenStack";
 
@@ -111,6 +113,8 @@ export const ProjectNavigator: React.FC<ProjectNavigatorProps> = ({ activeProjec
 	} | null>(null);
 	const [isSearchOpen, setIsSearchOpen] = useState(false);
 	const [searchScope, setSearchScope] = useState<"global" | "project">("global");
+	// 「全局搜索」在两个域里搜的东西不同：项目侧栏搜文档，创作侧栏搜生成内容。
+	const [searchDomain, setSearchDomain] = useState<"documents" | "studio">("documents");
 	const [displayProjectId, setDisplayProjectId] = useState(activeProjectId);
 
 	const projects = useMemo(
@@ -129,6 +133,7 @@ export const ProjectNavigator: React.FC<ProjectNavigatorProps> = ({ activeProjec
 		workMode,
 	});
 	const stackScreen = sidebarStackScreen(activeScreen);
+	const studioContentScreen = isStudioContentScreen(activeScreen);
 	const isProjectSettingsMode = isProjectSettingsRoute(location.pathname, location.search);
 	const routeWorkMode = workModeForScreen(activeScreen);
 	const studioSearchParams = useMemo(() => new URLSearchParams(location.search), [location.search]);
@@ -145,7 +150,14 @@ export const ProjectNavigator: React.FC<ProjectNavigatorProps> = ({ activeProjec
 	const settingsScreenLevel = sidebarScreenLevel("settings");
 
 	const openSearch = useCallback((scope: "global" | "project") => {
+		setSearchDomain("documents");
 		setSearchScope(scope);
+		setIsSearchOpen(true);
+	}, []);
+
+	/** 创作侧栏的搜索：搜生成会话与生成记录，不搜项目文档。 */
+	const openStudioSearch = useCallback(() => {
+		setSearchDomain("studio");
 		setIsSearchOpen(true);
 	}, []);
 
@@ -592,13 +604,14 @@ export const ProjectNavigator: React.FC<ProjectNavigatorProps> = ({ activeProjec
 				openAgentCreateDialog();
 			} else if (key === "k") {
 				event.preventDefault();
-				openSearch(isProjectMode ? "project" : "global");
+				if (studioContentScreen) openStudioSearch();
+				else openSearch(isProjectMode ? "project" : "global");
 			}
 		};
 
 		window.addEventListener("keydown", createOnShortcut);
 		return () => window.removeEventListener("keydown", createOnShortcut);
-	}, [isProjectMode, openAgentCreateDialog, openSearch]);
+	}, [isProjectMode, openAgentCreateDialog, openSearch, openStudioSearch, studioContentScreen]);
 
 	useEffect(() => {
 		if (isProjectSettingsMode) setActiveSettingsTab(resolveProjectSettingsTab(location.search));
@@ -634,7 +647,14 @@ export const ProjectNavigator: React.FC<ProjectNavigatorProps> = ({ activeProjec
 										onOpenSearch={openSearch}
 										onOpenSettings={openGlobalSettings}
 										onOpenSkills={openGlobalSkills}
-										onOpenProjects={() => navigate("/")}
+										onOpenProjects={() => {
+											setWorkMode("agent");
+											navigate("/");
+										}}
+										onOpenToolbox={() => {
+											setWorkMode("studio");
+											navigate("/toolbox");
+										}}
 										onRetry={() => void mutate()}
 									/>
 								),
@@ -677,6 +697,7 @@ export const ProjectNavigator: React.FC<ProjectNavigatorProps> = ({ activeProjec
 									<StudioSessionsScreen
 										activeConversationId={activeStudioConversationId}
 										activeTab={activeStudioTab}
+										onOpenSearch={openStudioSearch}
 										onOpenSettings={() =>
 											isProjectMode && activeProjectId
 												? openProjectSettings()
@@ -747,13 +768,21 @@ export const ProjectNavigator: React.FC<ProjectNavigatorProps> = ({ activeProjec
 					/>
 				</div>
 			</div>
-			<ProjectDocumentSearchDialog
-				open={isSearchOpen}
-				onOpenChange={setIsSearchOpen}
-				projects={searchProjects}
-				onOpenDocument={openDocument}
-				scopeLabel={searchScope === "project" ? "当前项目" : "所有项目"}
-			/>
+			{searchDomain === "studio" ? (
+				<StudioContentSearchDialog
+					open={isSearchOpen}
+					onOpenChange={setIsSearchOpen}
+					onOpenConversation={selectStudioConversation}
+				/>
+			) : (
+				<ProjectDocumentSearchDialog
+					open={isSearchOpen}
+					onOpenChange={setIsSearchOpen}
+					projects={searchProjects}
+					onOpenDocument={openDocument}
+					scopeLabel={searchScope === "project" ? "当前项目" : "所有项目"}
+				/>
+			)}
 		</>
 	);
 };

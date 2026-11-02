@@ -103,3 +103,49 @@ func TestServiceDoesNotRetryFailedRouteThroughCodex(t *testing.T) {
 		t.Fatalf("Complete() error = %v, calls = route:%d codex:%d", err, route.calls, codex.calls)
 	}
 }
+
+func TestLocalAgentsFollowInstallationAndConfiguration(t *testing.T) {
+	for _, installed := range []ExecutorType{"", ExecutorDSH, ExecutorCodeBuddy} {
+		t.Run(string(installed), func(t *testing.T) {
+			current := installed
+			service := NewService(nil, nil, nil, nil)
+			for _, id := range []ExecutorType{ExecutorDSH, ExecutorCodeBuddy} {
+				service.Register(id, string(id), &recordingBackend{}, func(context.Context, Request) bool { return current == id }, func(context.Context) ([]ModelChoice, error) {
+					return []ModelChoice{{ID: "model-from-runtime", Name: "Runtime model"}}, nil
+				})
+			}
+			agents := service.LocalAgents(context.Background())
+			if current == "" {
+				if len(agents) != 0 {
+					t.Fatalf("unexpected agents: %#v", agents)
+				}
+			} else if len(agents) != 1 || agents[0].ID != current || agents[0].Models[0].ID != "model-from-runtime" {
+				t.Fatalf("agents = %#v", agents)
+			}
+			current = ExecutorCodeBuddy
+			agents = service.LocalAgents(context.Background())
+			if len(agents) != 1 || agents[0].ID != ExecutorCodeBuddy {
+				t.Fatalf("recheck ignored install change: %#v", agents)
+			}
+		})
+	}
+}
+func TestLocalAgentsHideFailedProtocolProbe(t *testing.T) {
+	service := NewService(nil, nil, nil, nil)
+	service.Register(ExecutorCodeBuddy, "CodeBuddy", &recordingBackend{}, nil, func(context.Context) ([]ModelChoice, error) { return nil, errors.New("login required") })
+	if agents := service.LocalAgents(context.Background()); len(agents) != 0 {
+		t.Fatalf("unconfigured agent offered: %#v", agents)
+	}
+}
+func TestLocalRouteSelectionPreservesProviderModel(t *testing.T) {
+	executor, route, model, err := ResolveRouteSelection(ExecutorRoute, "local-agent/dsh/relay/model-v4", "")
+	if err != nil || executor != ExecutorDSH || route != "" || model != "relay/model-v4" {
+		t.Fatalf("selection = %q %q %q %v", executor, route, model, err)
+	}
+	if _, _, _, err := ResolveRouteSelection(ExecutorCodex, "local-agent/codebuddy/model", ""); err == nil {
+		t.Fatal("conflicting selection accepted")
+	}
+	if _, _, _, err := ResolveRouteSelection(ExecutorRoute, "local-agent/missing/model", ""); err == nil {
+		t.Fatal("unknown agent accepted")
+	}
+}

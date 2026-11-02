@@ -4,7 +4,7 @@ import type {
 	GenerationPreference,
 	GenerationRoute,
 } from "@/domains/generation/api/generation";
-import type { TextExecutorType } from "@/api/types/generation";
+import type { GenerationProjectStyleSelection, TextExecutorType } from "@/api/types/generation";
 import type { PromptInsertItem } from "@/domains/generation/components/PromptSlashCommand";
 import { resolveGenerationRouteParamControls } from "@/domains/generation/components/generationRouteParamControls";
 import {
@@ -21,6 +21,27 @@ export interface GenerationPromptSupplementValue {
 	referenceName: string;
 	referencePrompt: string;
 }
+
+export const generationPromptSupplements = (
+	items: GenerationPromptSupplementValue[],
+	text?: string,
+): GenerationPromptSupplementValue[] => {
+	const trimmed = text?.trim();
+	return trimmed ? [...items, { referenceName: "补充内容", referencePrompt: trimmed }] : items;
+};
+
+export const generationPromptItemSupplements = (
+	items: readonly PromptInsertItem[],
+	text?: string,
+) =>
+	generationPromptSupplements(
+		items.map((item) => ({
+			...(item.id.trim() ? { referenceId: item.id } : {}),
+			referenceName: item.name,
+			referencePrompt: item.prompt,
+		})),
+		text,
+	);
 
 export interface GenerationPromptOptimizationValue {
 	enabled: boolean;
@@ -39,7 +60,9 @@ export interface GenerationSettingsValue {
 	label: string;
 	params: Record<string, unknown>;
 	promptOptimization: GenerationPromptOptimizationValue;
+	projectStyle?: GenerationProjectStyleSelection;
 	promptSupplements: GenerationPromptSupplementValue[];
+	promptSupplementText?: string;
 	referenceAssetIds: string[];
 	routeId: string;
 }
@@ -74,10 +97,25 @@ export const normalizeGenerationSettingsValue = (
 		label: route.label.trim() || route.id,
 		params: normalizeRouteParams(route, raw?.params, referenceAssetIds.length),
 		promptOptimization: normalizePromptOptimization(catalog, raw?.promptOptimization, promptItems),
+		...(normalizeProjectStyleSelection(raw?.projectStyle)
+			? { projectStyle: normalizeProjectStyleSelection(raw?.projectStyle) }
+			: {}),
 		promptSupplements: normalizePromptSupplements(raw?.promptSupplements, promptItems),
+		...(typeof raw?.promptSupplementText === "string" && raw.promptSupplementText
+			? { promptSupplementText: raw.promptSupplementText }
+			: {}),
 		referenceAssetIds,
 		routeId: route.id,
 	};
+};
+
+const normalizeProjectStyleSelection = (
+	input: unknown,
+): GenerationProjectStyleSelection | undefined => {
+	const value = recordValue(input);
+	if (!value || !["current", "version", "none", "resolved"].includes(String(value.mode)))
+		return undefined;
+	return value as unknown as GenerationProjectStyleSelection;
 };
 
 // resolveGenerationSettingsValue applies the shared default precedence:
@@ -132,6 +170,20 @@ export const generationSettingsValueForSubmit = (
 	)
 		return null;
 	return normalized;
+};
+
+/** Adds free-form text to the supplements sent to the generation model. */
+export const generationSettingsRequestValue = (
+	value: GenerationSettingsValue,
+): GenerationSettingsValue => {
+	const { promptSupplementText, ...request } = value;
+	return {
+		...request,
+		promptOptimization: value.promptOptimization.enabled
+			? value.promptOptimization
+			: { enabled: false },
+		promptSupplements: generationPromptSupplements(value.promptSupplements, promptSupplementText),
+	};
 };
 
 export const generationSettingsValueFromStoredSettings = (
@@ -284,7 +336,7 @@ const normalizePromptOptimization = (
 	const instructions = stringValue(raw.instructions) ?? "";
 
 	return {
-		enabled: true,
+		enabled: raw?.enabled === true,
 		...(!route && executor ? { executor } : {}),
 		...(instructions ? { instructions } : {}),
 		...(route
@@ -302,15 +354,21 @@ const storedSettingsValue = (settings: BatchGenerationStoredSettings | null | un
 	if (!settings) return undefined;
 	return {
 		params: settings.params,
+		promptSupplementText: settings.promptSupplementText,
 		promptOptimization: {
 			enabled: settings.usePromptOptimization === true,
 			instructions: settings.promptOptimizeInstructions,
 			referenceId: settings.promptOptimizeItemId,
+			referenceName: settings.promptOptimizeInlineName,
+			referencePrompt: settings.promptOptimizeInlinePrompt,
 			routeId: settings.promptOptimizeRouteId,
 		},
 		promptSupplements:
 			settings.usePromptSupplement === true
-				? (settings.promptSupplementItemIds ?? []).map((referenceId) => ({ referenceId }))
+				? [
+						...(settings.promptSupplementItemIds ?? []).map((referenceId) => ({ referenceId })),
+						...(settings.promptSupplementInlineItems ?? []),
+					]
 				: [],
 		routeId: settings.routeId,
 	};

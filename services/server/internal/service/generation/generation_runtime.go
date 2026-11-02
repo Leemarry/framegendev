@@ -19,6 +19,18 @@ import (
 
 const generationRequestTimeout = 1000 * time.Second
 
+/*
+文本流式的两段保护。额度不足、密钥失效时，上游常常既不报错也不断开，
+请求就挂在网关里，前端只能一直显示「生成中」。
+这两条让失败在可接受的时间内落地，并把原因说清楚。
+*/
+const (
+	// 首字超时：从发起请求到收到第一段内容。
+	textStreamFirstTokenTimeout = 45 * time.Second
+	// 断流超时：已经出字之后，两段之间最长允许的间隔。
+	textStreamIdleTimeout = 120 * time.Second
+)
+
 // GenerationService owns generation request orchestration and task persistence.
 type GenerationService struct {
 	settings                      *settings.Settings
@@ -48,6 +60,10 @@ type GenerationService struct {
 	pippitBinPath                 string
 	pippitBinDir                  string
 	jimengSeedanceQueueMu         sync.Mutex
+	// generationTaskRuns 记录「正在跑这条任务」的取消函数，让用户点取消时能立刻
+	// 掐断上游请求，而不是等供应商自己跑完。键是本地任务 ID。
+	generationTaskRunsMu sync.Mutex
+	generationTaskRuns   map[string]*generationTaskRun
 }
 
 // SetGenerationBatches wires the durable batch repository used by async batches.
@@ -180,6 +196,9 @@ func (workflow *GenerationService) CreateGenerationMessage(ctx context.Context, 
 	if payload.ProjectID == "" && payload.NotificationTarget != nil {
 		payload.ProjectID = GenerationProjectIDForRequest(payload.NotificationTarget.ProjectID, "")
 	}
+	if err := workflow.freezeProjectStyle(&payload); err != nil {
+		return generationMessageResponse{}, http.StatusBadRequest, err
+	}
 	payload.Prompt = strings.TrimSpace(payload.Prompt)
 	payload.RouteID = strings.TrimSpace(payload.RouteID)
 	payload.FamilyID = strings.TrimSpace(payload.FamilyID)
@@ -210,6 +229,14 @@ func (workflow *GenerationService) CreateGenerationMessage(ctx context.Context, 
 		payload.AssetTitle = generationAssetTitleFromNotificationTarget(payload.NotificationTarget)
 	}
 	payload.Prompt = ApplyGenerationPromptSupplements(payload.Prompt, payload.PromptSupplements)
+	if strings.TrimSpace(payload.Prompt) == "" {
+		return generationMessageResponse{}, http.StatusBadRequest, fmt.Errorf("缺少 prompt")
+	}
+	if payload.ProjectStyle != nil {
+		base := payload.Prompt
+		payload.ProjectStyleBasePrompt = &base
+	}
+	payload.Prompt = applyProjectStyle(payload.Prompt, payload.ProjectStyle)
 	payload.PromptSupplements = nil
 	if !sameLegacyFrameReference(payload) {
 		payload.ReferenceURLs = uniqueCompactStrings(payload.ReferenceURLs)
@@ -230,6 +257,9 @@ func (workflow *GenerationService) CreateGenerationMessage(ctx context.Context, 
 		return generationMessageResponse{}, http.StatusBadRequest, err
 	}
 	payload.Kind = string(route.Kind)
+	if payload.ProjectStyle != nil && route.Kind != coregeneration.KindImage {
+		return generationMessageResponse{}, http.StatusBadRequest, fmt.Errorf("项目风格仅适用于图片生成")
+	}
 	payload.RouteID = route.ID
 	payload.FamilyID = route.FamilyID
 	payload.VersionID = route.VersionID
@@ -260,6 +290,12 @@ func (workflow *GenerationService) CreateGenerationMessage(ctx context.Context, 
 	}
 	workflow.appendStudioUserTranscript(conversation, payload)
 
+	if err := workflow.addProjectStyleReferences(&payload, route); err != nil {
+		return generationMessageResponse{}, http.StatusBadRequest, err
+	}
+	if instruction := workflow.projectStyleReferenceInstruction(payload); instruction != "" {
+		payload.Prompt += "\n\n" + instruction
+	}
 	referenceURLs, err := workflow.resolveGenerationReferences(route, payload)
 	if err != nil {
 		return generationMessageResponse{}, http.StatusBadRequest, err

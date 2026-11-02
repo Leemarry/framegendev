@@ -2,6 +2,8 @@ package dshacp
 
 import (
 	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -111,6 +113,32 @@ func TestDiagnoseCheckModelsFollowsTheFallbackRoute(t *testing.T) {
 	}
 	if strings.Contains(check.Detail, "provider sub2api") {
 		t.Fatalf("detail = %q, must not advertise the dead default route", check.Detail)
+	}
+}
+
+func TestDiscoverLauncherKeepsExplicitPath(t *testing.T) {
+	want := filepath.Join(t.TempDir(), "dsh.cmd")
+	if got := DiscoverLauncher(want); got != want {
+		t.Fatalf("DiscoverLauncher(%q) = %q, want explicit path", want, got)
+	}
+}
+
+func TestDiscoverLauncherFindsStandardWindowsInstall(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("Windows installation layout")
+	}
+	root := t.TempDir()
+	launcher := filepath.Join(root, "Programs", "DeepSeek Harness", "resources", "runtime", "cli", "bin", "dsh.cmd")
+	if err := os.MkdirAll(filepath.Dir(launcher), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(launcher, []byte("@echo off"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("LOCALAPPDATA", root)
+	t.Setenv("PATH", filepath.Join(root, "empty-path"))
+	if got := DiscoverLauncher(""); got != launcher {
+		t.Fatalf("DiscoverLauncher(\"\") = %q, want %q", got, launcher)
 	}
 }
 

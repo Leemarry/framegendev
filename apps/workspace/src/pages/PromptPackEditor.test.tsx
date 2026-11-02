@@ -831,6 +831,72 @@ describe("PromptPackEditor", () => {
 		expect(resetPromptPackEntry).not.toHaveBeenCalled();
 	});
 
+	it("deletes one local prompt directly without a confirmation dialog", async () => {
+		const promptEntry = {
+			body: "反推风格正文",
+			id: "prompt-style-reverse",
+			kind: "prompt" as const,
+			metadata: { category: "style" },
+			name: "反推风格",
+			packId: localPack.id,
+			slug: "style-reverse",
+			source: "user" as const,
+		};
+		vi.mocked(getPromptPackContents).mockResolvedValue({
+			pack: localPack,
+			entries: [promptEntry],
+			categories: [{ id: "style", label: "风格", order: 0, packId: localPack.id, source: "user" }],
+		});
+		renderEditor("/prompt-pack-editor?packId=local.test-pack");
+
+		fireEvent.click(await screen.findByRole("tab", { name: "提示词 1" }));
+		fireEvent.click(screen.getByRole("button", { name: "编辑" }));
+		const deleteButton = await screen.findByRole("button", { name: "删除 反推风格" });
+		fireEvent.click(deleteButton);
+
+		expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+		expect(
+			usePromptPackDraftStore.getState().draftsByPackId[localPack.id]?.working.entries,
+		).toEqual([]);
+		fireEvent.click(screen.getByRole("button", { name: "保存" }));
+		await waitFor(() => expect(savePromptPackDraft).toHaveBeenCalled());
+		expect(savePromptPackDraft).toHaveBeenCalledWith(
+			localPack.id,
+			expect.objectContaining({ entries: [] }),
+		);
+	});
+
+	it("offers delete beside export for the currently opened entry", async () => {
+		const promptEntry = {
+			body: "反推风格正文",
+			id: "prompt-header-delete",
+			kind: "prompt" as const,
+			metadata: { category: "style" },
+			name: "当前风格",
+			packId: localPack.id,
+			slug: "header-delete",
+			source: "user" as const,
+		};
+		vi.mocked(getPromptPackContents).mockResolvedValue({
+			pack: localPack,
+			entries: [promptEntry],
+			categories: [{ id: "style", label: "风格", order: 0, packId: localPack.id, source: "user" }],
+		});
+		renderEditor("/prompt-pack-editor?packId=local.test-pack");
+
+		await screen.findByRole("button", { name: "当前风格" });
+		const deleteButton = await screen.findByRole("button", { name: "删除" });
+		fireEvent.click(deleteButton);
+
+		await waitFor(() =>
+			expect(savePromptPackDraft).toHaveBeenCalledWith(
+				localPack.id,
+				expect.objectContaining({ entries: [] }),
+			),
+		);
+		expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+	});
+
 	it("switches an individual default skill from the actual pack editor", async () => {
 		let defaultPack = {
 			...localPack,

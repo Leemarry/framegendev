@@ -22,9 +22,10 @@ describe("PromptOptimizePicker", () => {
 
 		const list = screen.getByRole("region", { name: "技能包列表" });
 
-		expect(list.parentElement?.getAttribute("style")).toContain("27.5rem");
+		// 列表自己滚，且不会被下方追加区挤到没高度（min-h 兜底）。
 		expect(list.className).toContain("overflow-y-auto");
 		expect(list.className).toContain("overscroll-contain");
+		expect(list.parentElement?.className).toContain("min-h-[11rem]");
 
 		fireEvent.wheel(list);
 

@@ -8,6 +8,9 @@ import {
 } from "@/domains/workspace/components/SidebarContentLayout";
 import { useDesktopWindowDrag as useDesktopWindowDragHandler } from "@/domains/workspace/lib/desktop-window-drag";
 
+/** 所有「固定宽度」的导航栏共用一个值：项目管理、项目工作区、创作/生成历史。 */
+const appSidebarWidth = 325;
+
 interface AppLayoutProps {
 	children: React.ReactNode;
 	headerActions?: React.ReactNode;
@@ -17,6 +20,8 @@ interface AppLayoutProps {
 	showHeader?: boolean;
 	projectManagement?: boolean;
 	projectWorkspace?: boolean;
+	/** 创作/生成历史这一侧的侧栏：和项目侧栏用同一宽度，字号和留白才统一。 */
+	studioNavigation?: boolean;
 	globalSettings?: boolean;
 	globalAgent?: boolean;
 	navigationKey?: string;
@@ -37,6 +42,7 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
 	showHeader = true,
 	projectManagement = false,
 	projectWorkspace = false,
+	studioNavigation = false,
 	globalSettings = false,
 	globalAgent = false,
 	navigationKey = "",
@@ -145,9 +151,13 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
 			}
 			sidebarClassName={`text-ide-sidebar-foreground${globalNavigation && narrow ? " absolute inset-y-0 left-0 z-30 max-w-[calc(100vw-48px)] border-r border-border bg-ide-sidebar shadow-lg" : ""}`}
 			sidebarHidden={effectiveSidebarHidden}
-			sidebarWidth={projectManagement || projectWorkspace ? 325 : navigatorWidth}
+			sidebarWidth={
+				projectManagement || projectWorkspace || studioNavigation ? appSidebarWidth : navigatorWidth
+			}
 			onSidebarWidthChange={
-				projectManagement || projectWorkspace || hasNarrowNavigation ? undefined : setNavigatorWidth
+				projectManagement || projectWorkspace || studioNavigation || hasNarrowNavigation
+					? undefined
+					: setNavigatorWidth
 			}
 		>
 			<div className="flex h-full min-h-0 w-full flex-col overflow-hidden bg-ide-editor text-ide-editor-foreground">

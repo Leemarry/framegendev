@@ -781,8 +781,8 @@ describe("ProjectOverview", () => {
 		expect(generateImageButtons).toHaveLength(2);
 		expect(selectAudioButtons).toHaveLength(2);
 		expect(generateImageButtons[0].parentElement).toHaveClass("grid-cols-2");
-		expect(generateImageButtons[0].querySelector(".lucide-arrow-up-right")).toBeTruthy();
-		expect(selectAudioButtons[0].querySelector(".lucide-arrow-up-right")).toBeTruthy();
+		expect(generateImageButtons[0].querySelector(".lucide-image-plus")).toBeTruthy();
+		expect(selectAudioButtons[0].querySelector(".lucide-audio-lines")).toBeTruthy();
 		for (const button of [...generateImageButtons, ...selectAudioButtons]) {
 			expect(button).toBeEnabled();
 		}

@@ -114,6 +114,7 @@ export const App: React.FC = () => {
 				}
 				projectManagement={routeDescriptor.sidebarScreen === "projects"}
 				projectWorkspace={projectWorkspace}
+				studioNavigation={routeDescriptor.workMode === "studio"}
 				globalSettings={globalSettings}
 				globalAgent={isGlobalAgentRoute}
 				navigationKey={

@@ -27,6 +27,7 @@ import {
 	generationModelBrand,
 } from "@/domains/generation/components/GenerationBrandMark";
 import { GenerationModelRoutePicker } from "@/domains/generation/components/GenerationModelRoutePicker";
+import { appendPrompt, PromptLibraryTrigger } from "@/domains/generation/components/prompt-library";
 import {
 	filterImageGenerationSpecParams,
 	imageGenerationSpecNormalizationUpdates,
@@ -496,6 +497,9 @@ export const GenerationWorkspace: React.FC<GenerationWorkspaceProps> = ({
 					isSubmitting={ws.isSubmitting}
 					leftControls={
 						<>
+							<PromptLibraryTrigger
+								onInsert={(text) => ws.setPrompt(appendPrompt(ws.prompt, text))}
+							/>
 							{lockKind ? null : <ModeToggle compact kind={ws.kind} onChange={ws.setKind} />}
 							<Select value={ws.selectedFamily.id} onValueChange={ws.updateFamily}>
 								<SelectTrigger

@@ -1,7 +1,30 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { useState } from "react";
 import type { PromptOptimizeModelOption } from "@/domains/generation/hooks/usePromptOptimize";
-import { PromptOptimizeControl } from "./PromptOptimizeControl";
+import {
+	PromptOptimizeControl as ControlledPromptOptimizeControl,
+	type PromptOptimizeControlProps,
+} from "./PromptOptimizeControl";
+
+const PromptOptimizeControl = (
+	props: Omit<
+		PromptOptimizeControlProps,
+		"appendItemIds" | "appendText" | "onAppendItemIdsChange" | "onAppendTextChange"
+	>,
+) => {
+	const [appendItemIds, setAppendItemIds] = useState<string[]>([]);
+	const [appendText, setAppendText] = useState("");
+	return (
+		<ControlledPromptOptimizeControl
+			{...props}
+			appendItemIds={appendItemIds}
+			appendText={appendText}
+			onAppendItemIdsChange={setAppendItemIds}
+			onAppendTextChange={setAppendText}
+		/>
+	);
+};
 
 const skillItem = {
 	categoryLabel: "技能包",
@@ -70,7 +93,12 @@ describe("PromptOptimizeControl", () => {
 		);
 		openControl();
 		fireEvent.click(screen.getByRole("button", { name: "优化" }));
-		expect(onOptimize).toHaveBeenCalledWith(expect.objectContaining({ prompt: "" }), undefined);
+		expect(onOptimize).toHaveBeenCalledWith(
+			expect.objectContaining({ prompt: "" }),
+			undefined,
+			[],
+			"",
+		);
 	});
 
 	it("shows the signed-in Codex fallback when no text route is configured", async () => {
@@ -209,7 +237,7 @@ describe("PromptOptimizeControl", () => {
 		expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
 	});
 
-	it("uses typed text as a custom reference when no skill pack is selected", () => {
+	it("does not treat append text as an optimization reference", () => {
 		const onOptimize = vi.fn();
 		render(
 			<PromptOptimizeControl
@@ -225,22 +253,14 @@ describe("PromptOptimizeControl", () => {
 		);
 
 		openControl();
-		fireEvent.change(screen.getByRole("textbox", { name: "优化参考或补充要求" }), {
+		fireEvent.change(screen.getByRole("textbox", { name: "补充内容" }), {
 			target: { value: "  电影感镜头，镜头更慢  " },
 		});
-		fireEvent.click(screen.getByRole("button", { name: "优化" }));
-
-		expect(onOptimize).toHaveBeenCalledWith(
-			expect.objectContaining({
-				id: "",
-				name: "自定义参考",
-				prompt: "电影感镜头，镜头更慢",
-			}),
-			undefined,
-		);
+		expect(screen.getByRole("button", { name: "优化" })).toBeDisabled();
+		expect(onOptimize).not.toHaveBeenCalled();
 	});
 
-	it("sends typed text as extra requirements when a skill pack is selected", () => {
+	it("sends typed text as an append rather than an optimization requirement", () => {
 		const onOptimize = vi.fn();
 		render(
 			<PromptOptimizeControl
@@ -257,12 +277,46 @@ describe("PromptOptimizeControl", () => {
 
 		openControl();
 		fireEvent.click(screen.getByRole("button", { name: /电影感镜头/ }));
-		fireEvent.change(screen.getByRole("textbox", { name: "优化参考或补充要求" }), {
+		fireEvent.change(screen.getByRole("textbox", { name: "补充内容" }), {
 			target: { value: "保留风铃声音" },
 		});
 		fireEvent.click(screen.getByRole("button", { name: "优化" }));
 
-		expect(onOptimize).toHaveBeenCalledWith(skillItem, "保留风铃声音");
+		expect(onOptimize).toHaveBeenCalledWith(skillItem, undefined, [], "保留风铃声音");
+	});
+
+	it("sends the append pack separately so it is never rewritten", () => {
+		const appendItem = {
+			category: "layout",
+			categoryLabel: "版式",
+			id: "skill-character-sheet",
+			name: "角色设定合成板",
+			prompt: "纯白背景，左侧胸像 + 右侧三视图，身体视图不画头，无文字。",
+			sourceLabel: "来自包",
+		};
+		const onOptimize = vi.fn();
+		render(
+			<PromptOptimizeControl
+				canOptimize
+				codexAvailable
+				isOptimizing={false}
+				items={[skillItem, appendItem]}
+				modelOptions={[]}
+				onOptimize={onOptimize}
+				onOptimizeAndSubmit={vi.fn()}
+				onSelectModel={vi.fn()}
+			/>,
+		);
+
+		openControl();
+		fireEvent.click(screen.getByRole("button", { name: /电影感镜头/ }));
+		fireEvent.click(screen.getByRole("button", { name: "追加提示词" }));
+		fireEvent.click(screen.getByRole("button", { name: "版式 1 项" }));
+		fireEvent.click(screen.getByRole("option", { name: "角色设定合成板" }));
+		fireEvent.click(screen.getByRole("button", { name: "优化" }));
+
+		// 第二个参数是改写基线，第三个是「只追加、不优化」的条目。
+		expect(onOptimize).toHaveBeenCalledWith(skillItem, undefined, [appendItem], "");
 	});
 
 	it("deselects a skill pack when it is clicked again", () => {
@@ -284,7 +338,7 @@ describe("PromptOptimizeControl", () => {
 		const itemButton = screen.getByRole("button", { name: /电影感镜头/ });
 		fireEvent.click(itemButton);
 		fireEvent.click(itemButton);
-		expect(screen.getByText(/未选择技能包/)).toBeInTheDocument();
+		expect(screen.getByText("请选择优化提示词。")).toBeInTheDocument();
 		expect(screen.getByRole("button", { name: "优化" })).toBeDisabled();
 	});
 
@@ -314,5 +368,27 @@ describe("PromptOptimizeControl", () => {
 			"true",
 		);
 		expect(screen.queryByText(/未选择技能包/)).not.toBeInTheDocument();
+	});
+
+	it("turns into a stop button while optimizing", () => {
+		const onCancel = vi.fn();
+		render(
+			<PromptOptimizeControl
+				canOptimize
+				codexAvailable
+				isOptimizing
+				items={[skillItem]}
+				modelOptions={[textModelOption]}
+				onCancel={onCancel}
+				onOptimize={vi.fn()}
+				onOptimizeAndSubmit={vi.fn()}
+				onSelectModel={vi.fn()}
+			/>,
+		);
+
+		// 上游迟迟不回（例如额度不足）时，用户必须能自己结束，而不是干等超时。
+		const stop = screen.getByRole("button", { name: "停止优化提示词" });
+		fireEvent.click(stop);
+		expect(onCancel).toHaveBeenCalledTimes(1);
 	});
 });

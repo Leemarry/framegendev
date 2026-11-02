@@ -10,10 +10,11 @@
 package main
 
 import (
+	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"strings"
 
 	acp "github.com/coder/acp-go-sdk"
@@ -34,6 +35,14 @@ func main() {
 		Profile: strings.TrimSpace(os.Getenv(profileEnv)),
 		Home:    strings.TrimSpace(os.Getenv(homeEnv)),
 		Stderr:  diagnosticWriter(),
+	}
+	if len(os.Args) == 2 && os.Args[1] == "--diagnose" {
+		report := dshacp.Diagnose(context.Background(), runner.Command, runner.Profile, runner.Home)
+		if err := json.NewEncoder(os.Stdout).Encode(report); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
 	}
 	if runner.Command == "" {
 		fmt.Fprintf(os.Stderr, "dsh-acp: %s is empty and no dsh launcher was found on PATH\n", cliEnv)
@@ -58,13 +67,5 @@ func diagnosticWriter() io.Writer {
 
 // dshCommand resolves the DSH launcher, preferring the configured path over PATH.
 func dshCommand() string {
-	if value := strings.TrimSpace(os.Getenv(cliEnv)); value != "" {
-		return value
-	}
-	for _, name := range []string{"dsh.cmd", "dsh.exe", "dsh"} {
-		if path, err := exec.LookPath(name); err == nil {
-			return path
-		}
-	}
-	return ""
+	return dshacp.DiscoverLauncher(strings.TrimSpace(os.Getenv(cliEnv)))
 }

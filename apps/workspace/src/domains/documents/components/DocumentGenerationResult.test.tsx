@@ -1,18 +1,25 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { PhotoProvider } from "react-photo-view";
-import { updateSelectedGenerationAsset } from "@/domains/generation/api/generation";
+import {
+	deleteSelectedGenerationAsset,
+	updateSelectedGenerationAsset,
+} from "@/domains/generation/api/generation";
 import { DocumentGenerationResult } from "./DocumentGenerationResult";
 
-vi.mock("@/domains/generation/api/generation", () => ({ updateSelectedGenerationAsset: vi.fn() }));
+vi.mock("@/domains/generation/api/generation", () => ({
+	updateSelectedGenerationAsset: vi.fn(),
+	deleteSelectedGenerationAsset: vi.fn(),
+}));
 vi.mock("@/domains/generation/lib/refresh-selected-assets", () => ({
 	refreshSelectedGenerationAssetDependents: vi.fn(),
+	removeSelectedGenerationAssetFromCache: vi.fn(),
 }));
 afterEach(() => {
 	cleanup();
 	vi.clearAllMocks();
 });
-const show = () =>
+const show = (resourceType: "character" | "scene" | "prop" = "prop") =>
 	render(
 		<PhotoProvider>
 			<DocumentGenerationResult
@@ -24,8 +31,8 @@ const show = () =>
 					documentId: "book",
 					documentTitle: "道具册",
 					title: "钱袋",
-					type: "prop",
-					sourceCategory: "prop",
+					type: resourceType,
+					sourceCategory: resourceType,
 					canGenerate: true,
 					generatedImageCount: 2,
 					headingLevel: 2,
@@ -41,7 +48,7 @@ const show = () =>
 					{
 						id: "selected",
 						kind: "image",
-						resourceType: "prop",
+						resourceType,
 						resourceId: "section_a",
 						sourceDocumentId: "book",
 						taskId: "one",
@@ -65,6 +72,7 @@ it("changes preview independently and persists the original slot with precise bo
 	expect(screen.getByText("版本 1 / 2")).toBeVisible();
 	fireEvent.click(screen.getByRole("button", { name: "查看版本 2" }));
 	expect(screen.getByText("版本 2 / 2")).toBeVisible();
+	expect(screen.queryByRole("button", { name: "取消主图" })).toBeNull();
 	expect(updateSelectedGenerationAsset).not.toHaveBeenCalled();
 	fireEvent.click(screen.getByRole("button", { name: "设为主图" }));
 	await waitFor(() =>
@@ -80,6 +88,20 @@ it("changes preview independently and persists the original slot with precise bo
 		),
 	);
 });
+
+it.each(["character", "scene", "prop"] as const)(
+	"allows clearing the current %s main image",
+	async (resourceType) => {
+		vi.mocked(deleteSelectedGenerationAsset).mockResolvedValue({ deleted: true });
+		show(resourceType);
+		expect(screen.getByRole("button", { name: "取消主图" })).toBeEnabled();
+		expect(screen.queryByRole("button", { name: "设为主图" })).toBeNull();
+		fireEvent.click(screen.getByRole("button", { name: "取消主图" }));
+		await waitFor(() =>
+			expect(deleteSelectedGenerationAsset).toHaveBeenCalledWith("p", "selected"),
+		);
+	},
+);
 it("keeps the previous selection and candidate preview when the selection write fails", async () => {
 	vi.mocked(updateSelectedGenerationAsset).mockRejectedValue(new Error("保存失败"));
 	show();
@@ -90,4 +112,13 @@ it("keeps the previous selection and candidate preview when the selection write 
 	fireEvent.click(screen.getByRole("button", { name: "查看版本 1" }));
 	expect(screen.getByText("主图")).toBeVisible();
 	expect(screen.queryByRole("button", { name: "设为主图" })).toBeNull();
+});
+
+it("keeps the main image visible and reports an unsuccessful removal", async () => {
+	vi.mocked(deleteSelectedGenerationAsset).mockRejectedValue(new Error("取消失败"));
+	show();
+	fireEvent.click(screen.getByRole("button", { name: "取消主图" }));
+	expect(await screen.findByRole("alert")).toHaveTextContent("取消失败");
+	expect(screen.getByAltText("钱袋")).toBeVisible();
+	expect(screen.getByText("主图")).toBeVisible();
 });

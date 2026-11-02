@@ -1,7 +1,7 @@
-import { ArrowUpRight, Loader2, Plus } from "lucide-react";
+import { ArrowUpRight, Loader2, Palette, Plus } from "lucide-react";
 import type React from "react";
 import { useEffect } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import useSWR from "swr";
 import {
 	defaultGenerationConversationScopeId,
@@ -15,6 +15,7 @@ import {
 } from "@/domains/generation/lib/studio-kinds";
 import { GenerationWorkspace } from "@/domains/generation/components/GenerationWorkspace";
 import { studioTabPath } from "@/domains/workspace/lib/workbench-route";
+import { StudioBackLink } from "@/domains/workspace/components/StudioBackLink";
 import type { StudioTab } from "@/domains/workspace/components/ProjectNavigatorTypes";
 import { PageIntro } from "@/shared/components/ui/page-intro";
 import { Button } from "@/shared/components/ui/button";
@@ -36,7 +37,8 @@ export const StudioHome: React.FC = () => {
 
 	return (
 		<div className="h-full overflow-y-auto bg-background text-foreground">
-			<div className="mx-auto flex w-full max-w-5xl flex-col gap-8 px-6 py-10">
+			<div className="mx-auto flex w-full max-w-5xl flex-col gap-6 px-6 py-8">
+				<StudioBackLink to="projects" />
 				<PageIntro
 					actions={
 						<Button
@@ -83,6 +85,33 @@ export const StudioHome: React.FC = () => {
 						);
 					})}
 				</div>
+				<section className="flex flex-col gap-3">
+					<div className="flex flex-wrap items-baseline gap-3">
+						<h2 className="text-sm font-semibold text-foreground">工具</h2>
+						<span className="text-[11px] text-muted-foreground">
+							不新建生成会话，单独使用的辅助能力
+						</span>
+					</div>
+					<div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+						<Link
+							className="group flex min-h-40 flex-col rounded-xl border border-border bg-card p-5 text-left transition-[border-color,background-color,box-shadow,transform] duration-200 hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
+							to="/style-reverse"
+						>
+							<span className="flex items-start justify-between gap-3">
+								<span className="grid size-11 place-items-center rounded-lg border border-border/70 bg-surface-section text-muted-foreground">
+									<Palette className="size-5" />
+								</span>
+								<ArrowUpRight className="size-4 text-muted-foreground/50 transition-transform duration-200 group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-foreground" />
+							</span>
+							<span className="mt-7 block">
+								<span className="block text-base font-semibold text-foreground">风格反推</span>
+								<span className="mt-1 block min-h-10 text-xs leading-5 text-muted-foreground">
+									上传一到四张图，反推它们共同的画风、渲染与镜头语言，存成可复用的风格条目。
+								</span>
+							</span>
+						</Link>
+					</div>
+				</section>
 				<div className="rounded-xl border border-border/70 bg-surface-subtle/50 px-5 py-4">
 					<p className="text-xs leading-5 text-muted-foreground">
 						生成过程中可以随时切到其它页面继续工作；每张图片或视频完成都会单独通知，全部完成后还会再汇总一次。
@@ -156,7 +185,8 @@ const StudioComingSoonPage: React.FC<{ title: string }> = ({ title }) => {
 	return (
 		<div className="flex h-full min-h-0 flex-col overflow-hidden bg-background text-foreground">
 			<div className="min-h-0 flex-1 overflow-y-auto px-6 py-8">
-				<div className="mx-auto max-w-3xl">
+				<div className="mx-auto flex max-w-3xl flex-col gap-4">
+					<StudioBackLink />
 					<section className="rounded-xl border border-border bg-card px-6 py-8">
 						<div className="flex flex-wrap items-center justify-between gap-3">
 							<h1 className="text-base font-semibold">{title}</h1>

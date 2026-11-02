@@ -109,7 +109,7 @@ const sidecarEnvironment = (
 
 	return {
 		...inherited,
-		MEDIAGO_AGENT_ID: configuredValue("MEDIAGO_AGENT_ID", platformConfig.agent || "opencode"),
+		MEDIAGO_AGENT_ID: configuredValue("MEDIAGO_AGENT_ID", platformConfig.agent || "codex"),
 		MEDIAGO_MODEL_PLATFORM: configuredValue(
 			"MEDIAGO_MODEL_PLATFORM",
 			platformConfig.modelPlatform || "mediago",

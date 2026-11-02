@@ -25,13 +25,15 @@ export const rememberedImageBatchSettings = (
 	const ids = new Set(promptItems.map((item) => item.id));
 	if (
 		stored.usePromptOptimization &&
-		(!stored.promptOptimizeItemId || !ids.has(stored.promptOptimizeItemId))
+		(stored.promptOptimizeItemId
+			? !ids.has(stored.promptOptimizeItemId)
+			: !stored.promptOptimizeInlinePrompt)
 	)
 		return null;
 	if (
 		stored.usePromptSupplement &&
-		(!stored.promptSupplementItemIds?.length ||
-			stored.promptSupplementItemIds.some((id) => !ids.has(id)))
+		((!stored.promptSupplementItemIds?.length && !stored.promptSupplementInlineItems?.length) ||
+			stored.promptSupplementItemIds?.some((id) => !ids.has(id)))
 	)
 		return null;
 	const value = generationSettingsValueForSubmit(
@@ -40,14 +42,20 @@ export const rememberedImageBatchSettings = (
 			kind: "image",
 			routeId: stored.routeId,
 			params: stored.params,
+			promptSupplementText: stored.promptSupplementText,
 			promptOptimization: {
 				enabled: stored.usePromptOptimization === true,
 				instructions: stored.promptOptimizeInstructions,
 				referenceId: stored.promptOptimizeItemId,
+				referenceName: stored.promptOptimizeInlineName,
+				referencePrompt: stored.promptOptimizeInlinePrompt,
 				routeId: stored.promptOptimizeRouteId,
 			},
 			promptSupplements: stored.usePromptSupplement
-				? stored.promptSupplementItemIds?.map((referenceId) => ({ referenceId }))
+				? [
+						...(stored.promptSupplementItemIds ?? []).map((referenceId) => ({ referenceId })),
+						...(stored.promptSupplementInlineItems ?? []),
+					]
 				: [],
 			referenceAssetIds: [],
 		},

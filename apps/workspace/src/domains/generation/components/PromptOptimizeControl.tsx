@@ -1,9 +1,14 @@
-import { ChevronDown, Loader2, Sparkles, Wand2 } from "lucide-react";
+import { ChevronDown, Loader2, Sparkles, Square, Wand2 } from "lucide-react";
 import type React from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { generationComposerToolbarButtonClassName } from "@/domains/generation/components/GenerationComposerPanel";
 import { PromptOptimizePicker } from "@/domains/generation/components/PromptOptimizePicker";
+import {
+	PromptPackChips,
+	PromptPackSelect,
+} from "@/domains/generation/components/GenerationSettingsForm";
 import { PromptOptimizeModelPicker } from "@/domains/generation/components/PromptOptimizeModelPicker";
+import { PromptFlowHelp } from "@/domains/generation/components/PromptFlowHelp";
 import type { PromptInsertItem } from "@/domains/generation/components/PromptSlashCommand";
 import type { PromptOptimizeModelOption } from "@/domains/generation/hooks/usePromptOptimize";
 import {
@@ -23,14 +28,34 @@ export interface PromptOptimizeControlProps {
 	codexAvailable?: boolean;
 	disabled?: boolean;
 	isOptimizing: boolean;
+	appendItemIds: string[];
+	appendText: string;
+	onAppendItemIdsChange: (ids: string[]) => void;
+	onAppendTextChange: (text: string) => void;
 	items: PromptInsertItem[];
 	modelOptions: PromptOptimizeModelOption[];
-	onOptimize: (item: PromptInsertItem, instructions?: string) => void;
-	onOptimizeAndSubmit: (item: PromptInsertItem, instructions?: string) => void;
+	/** 优化进行中时把按钮切成「停止」；缺省保持原来的不可点状态。 */
+	onCancel?: () => void;
+	/** 这条任务真正开始的时刻：切走再切回来，等待时长接着之前的算。 */
+	optimizingStartedAt?: number;
+	onOptimize: (
+		item: PromptInsertItem,
+		instructions?: string,
+		appendItems?: PromptInsertItem[],
+		appendText?: string,
+	) => void;
+	onOptimizeAndSubmit: (
+		item: PromptInsertItem,
+		instructions?: string,
+		appendItems?: PromptInsertItem[],
+		appendText?: string,
+	) => void;
 	onReferencePreviousShotChange?: (checked: boolean) => void;
 	onSelectModel: (routeId: string) => void;
 	referencePreviousShot?: boolean;
 	selectedModelRouteId?: string | null;
+	projectStyleControl?: React.ReactNode;
+	styleEditorOpen?: boolean;
 }
 
 export const PromptOptimizeControl: React.FC<PromptOptimizeControlProps> = ({
@@ -41,48 +66,61 @@ export const PromptOptimizeControl: React.FC<PromptOptimizeControlProps> = ({
 	codexAvailable = false,
 	disabled = false,
 	isOptimizing,
+	appendItemIds,
+	appendText,
+	onAppendItemIdsChange,
+	onAppendTextChange,
 	items,
 	modelOptions,
+	onCancel,
+	optimizingStartedAt,
 	onOptimize,
 	onOptimizeAndSubmit,
 	onReferencePreviousShotChange,
 	onSelectModel,
 	referencePreviousShot = true,
 	selectedModelRouteId,
+	projectStyleControl,
+	styleEditorOpen = false,
 }) => {
 	const [open, setOpen] = useState(false);
+	// 让用户看得见「已经等了多久」：上游迟迟不回时，光一个转圈说不清状况。
+	const [now, setNow] = useState(() => Date.now());
+	const localStartedAtRef = useRef<number | null>(null);
 	const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
+	// 追加项：优化完成后原样拼上，不交给大模型改写。
 	const seededItemRef = useRef(false);
-	const [note, setNote] = useState("");
 	const unavailable = disabled || isOptimizing;
 	const selectedItem = useMemo(
 		() => items.find((item) => item.id === selectedItemId) ?? null,
 		[items, selectedItemId],
 	);
-	const noteText = note.trim();
-	// 不选技能包时，输入框里的内容本身就是优化参考；选了技能包时，
-	// 输入框内容作为额外要求，和技能包一起送给服务端。
-	const customItem = useMemo<PromptInsertItem | null>(
-		() =>
-			noteText
-				? {
-						categoryLabel: "自定义",
-						id: "",
-						name: "自定义参考",
-						prompt: noteText,
-						sourceLabel: "自定义",
-					}
-				: null,
-		[noteText],
+	const appendItems = useMemo(
+		() => appendItemIds.flatMap((id) => items.find((item) => item.id === id) ?? []),
+		[appendItemIds, items],
 	);
+	const missingAppendItems = appendItems.length !== appendItemIds.length;
 	const effectiveItem =
 		selectedItem ??
-		customItem ??
 		(allowEmptyReference ? { id: "", categoryLabel: "", name: "视频专项优化", prompt: "" } : null);
 	const selectedModelOption =
 		modelOptions.find((option) => option.id === selectedModelRouteId) ??
 		(codexAvailable ? null : (modelOptions[0] ?? null));
 	const modelSelectorDisabled = (!codexAvailable && modelOptions.length === 0) || isOptimizing;
+
+	useEffect(() => {
+		if (!isOptimizing) {
+			localStartedAtRef.current = null;
+			return;
+		}
+		// 没有外部开始时间（组件内直连那条路）时，就从转圈这一刻算起。
+		localStartedAtRef.current = Date.now();
+		setNow(Date.now());
+		const timer = setInterval(() => setNow(Date.now()), 1000);
+		return () => clearInterval(timer);
+	}, [isOptimizing]);
+	const startedAt = optimizingStartedAt ?? localStartedAtRef.current ?? now;
+	const elapsedSeconds = isOptimizing ? Math.max(0, Math.floor((now - startedAt) / 1000)) : 0;
 
 	useEffect(() => {
 		if (selectedItemId && !items.some((item) => item.id === selectedItemId)) {
@@ -100,15 +138,39 @@ export const PromptOptimizeControl: React.FC<PromptOptimizeControlProps> = ({
 
 	const runOptimize = () => {
 		if (!effectiveItem) return;
-		onOptimize(effectiveItem, selectedItem ? noteText || undefined : undefined);
+		onOptimize(effectiveItem, undefined, appendItems, appendText);
 		setOpen(false);
 	};
 
 	const runOptimizeAndSubmit = () => {
 		if (!effectiveItem) return;
-		onOptimizeAndSubmit(effectiveItem, selectedItem ? noteText || undefined : undefined);
+		onOptimizeAndSubmit(effectiveItem, undefined, appendItems, appendText);
 		setOpen(false);
 	};
+
+	/*
+	 * 进行中时按钮直接变成「停止」：额度不足、上游不响应时，用户不用干等，
+	 * 也不用等超时——按一下就能自己结束。
+	 */
+	if (isOptimizing && onCancel) {
+		return (
+			<Button
+				type="button"
+				variant="outline"
+				size="sm"
+				aria-label="停止优化提示词"
+				title="停止优化提示词"
+				className={cn(
+					generationComposerToolbarButtonClassName(),
+					"text-destructive hover:bg-destructive/10",
+				)}
+				onClick={onCancel}
+			>
+				<Square className="size-3.5" />
+				<span>停止 · {elapsedSeconds}s</span>
+			</Button>
+		);
+	}
 
 	return (
 		<Popover open={open} onOpenChange={setOpen}>
@@ -138,23 +200,38 @@ export const PromptOptimizeControl: React.FC<PromptOptimizeControlProps> = ({
 				side="top"
 				align="end"
 				aria-label="技能包"
-				className="flex w-[min(26rem,var(--generation-popover-max-inline))] flex-col overflow-hidden rounded-[var(--generation-popover-radius)] border-border bg-popover p-[var(--generation-popover-padding)] text-popover-foreground shadow-xl"
+				onInteractOutside={(event) => {
+					if (styleEditorOpen) event.preventDefault();
+				}}
+				onEscapeKeyDown={(event) => {
+					if (styleEditorOpen) event.preventDefault();
+				}}
+				className="flex w-[min(32rem,var(--generation-popover-max-inline))] flex-col overflow-y-auto overscroll-contain rounded-[var(--generation-popover-radius)] border-border bg-popover p-0 text-popover-foreground shadow-xl"
 				style={{
 					maxHeight:
-						"min(34rem, calc(var(--radix-popover-content-available-height, 34rem) - 0.5rem))",
+						"min(42rem, calc(var(--radix-popover-content-available-height, 42rem) - 0.5rem))",
 				}}
 			>
-				<div className="mb-[var(--generation-popover-gap)] flex min-w-0 items-center gap-2">
-					<span className="shrink-0 text-2xs font-semibold text-muted-foreground">优化模型</span>
-					<PromptOptimizeModelPicker
-						className="min-w-0 flex-1"
-						codexAvailable={codexAvailable}
-						disabled={modelSelectorDisabled}
-						selectedOption={selectedModelOption}
-						options={modelOptions}
-						onSelectCodex={() => onSelectModel("")}
-						onSelectRoute={onSelectModel}
-					/>
+				{/*
+				 * 上固定、中滚动、下固定：过去整块浮窗一起滚，技能包列表被 flex 压成一行高，
+				 * 用户只能看见一个小缝。现在列表自己滚，其余区块不再抢它的高度。
+				 */}
+				<div className="flex shrink-0 flex-col gap-2 px-[var(--generation-popover-padding-lg)] pb-[var(--generation-popover-padding)] pt-[var(--generation-popover-padding-lg)]">
+					<p className="text-xs text-muted-foreground">
+						优化会改写完整提示词，可能改变画面要求；项目风格在生成时另行加入。
+					</p>
+					<div className="flex min-w-0 items-center gap-2">
+						<span className="shrink-0 text-2xs font-semibold text-muted-foreground">优化模型</span>
+						<PromptOptimizeModelPicker
+							className="min-w-0 flex-1"
+							codexAvailable={codexAvailable}
+							disabled={modelSelectorDisabled}
+							selectedOption={selectedModelOption}
+							options={modelOptions}
+							onSelectCodex={() => onSelectModel("")}
+							onSelectRoute={onSelectModel}
+						/>
+					</div>
 				</div>
 				<PromptOptimizePicker
 					items={items}
@@ -165,97 +242,131 @@ export const PromptOptimizeControl: React.FC<PromptOptimizeControlProps> = ({
 					}}
 					selectedItemId={selectedItemId}
 				/>
-				<label className="mt-[var(--generation-popover-gap)] flex shrink-0 flex-col gap-1">
-					<span className="text-2xs font-semibold text-foreground">
-						{selectedItem ? "补充要求（可选）" : "自定义参考（可选）"}
-					</span>
-					<textarea
-						aria-label="优化参考或补充要求"
-						className="min-h-[3.75rem] w-full resize-y rounded-[var(--generation-control-radius)] border border-input bg-background px-2 py-1.5 text-xs leading-snug text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-						disabled={isOptimizing}
-						onChange={(event) => setNote(event.target.value)}
-						placeholder={
-							selectedItem
-								? "补充这次优化的要求，会随技能包一起交给模型，例如：保留门框风铃的声音，镜头更慢。"
-								: "不选技能包时，可直接写一段参考内容，例如：电影感镜头，明确主体运动、景别变化和光线方向。"
-						}
-						rows={3}
-						value={note}
-					/>
-				</label>
-				{canReferencePreviousShot ? (
-					<div className="mt-[var(--generation-popover-gap)] border-t border-border pt-[var(--generation-popover-gap)]">
-						<label className="flex min-w-0 cursor-pointer items-start gap-2">
-							<input
-								type="checkbox"
-								className="mt-0.5 size-3.5 shrink-0 cursor-pointer accent-primary"
-								checked={referencePreviousShot}
-								disabled={isOptimizing}
-								onChange={(event) => onReferencePreviousShotChange?.(event.target.checked)}
-							/>
-							<span className="min-w-0">
-								<span className="block text-2xs font-semibold text-foreground">关联上一段剧情</span>
-								<span className="mt-0.5 block text-2xs font-normal leading-snug text-muted-foreground">
-									读取上一镜原文与已保存的优化结果；起段、换场或时间跳跃时不生效。
-								</span>
-							</span>
-						</label>
+				<div className="flex shrink-0 flex-col gap-[var(--generation-popover-gap)] border-t border-border px-[var(--generation-popover-padding-lg)] py-[var(--generation-popover-padding-lg)]">
+					{projectStyleControl ? <div className="min-w-0">{projectStyleControl}</div> : null}
+					{/*
+					 * 追加项：只做原样拼接，不进入改写。版式、视图数量、无文字这类
+					 * 硬约束放这里，优化模型看不到，也就改不动。
+					 */}
+					<div className="flex min-w-0 items-center gap-2">
+						<span className="shrink-0 text-2xs font-semibold text-muted-foreground">追加</span>
+						<PromptFlowHelp />
+						<PromptPackSelect
+							ariaLabel="追加提示词"
+							disabled={isOptimizing || !items.length}
+							items={items}
+							multiple
+							selectedIds={appendItemIds}
+							onSelect={(id) =>
+								onAppendItemIdsChange(
+									appendItemIds.includes(id)
+										? appendItemIds.filter((value) => value !== id)
+										: [...appendItemIds, id],
+								)
+							}
+						/>
 					</div>
-				) : null}
-				<div className="mt-[var(--generation-popover-gap)] flex shrink-0 flex-col gap-2 border-t border-border pt-[var(--generation-popover-gap)]">
-					<p className="min-w-0 text-2xs text-muted-foreground">
-						{selectedItem ? (
-							<>
-								已选择：
-								<span className="font-semibold text-foreground">{selectedItem.name}</span>
-								<span className="ml-1 text-muted-foreground">（再次点击可取消）</span>
-							</>
-						) : customItem ? (
-							<>
-								将使用<span className="font-semibold text-foreground">自定义参考</span>
-								，不附加技能包。
-							</>
-						) : allowEmptyReference ? (
-							"未选择提示词，将使用视频专项优化。"
-						) : (
-							"未选择技能包；可直接在上方输入自定义参考。"
-						)}
-					</p>
-					<div className="flex min-w-0 items-center justify-end gap-2">
-						{selectedItem ? (
+					<div className="max-h-16 shrink-0 overflow-y-auto">
+						<PromptPackChips
+							disabled={isOptimizing}
+							items={appendItems}
+							onRemove={(id) =>
+								onAppendItemIdsChange(appendItemIds.filter((value) => value !== id))
+							}
+						/>
+					</div>
+					{missingAppendItems ? (
+						<button
+							type="button"
+							className="text-left text-xs text-destructive"
+							onClick={() => onAppendItemIdsChange(appendItems.map((item) => item.id))}
+						>
+							部分追加提示词不可用，点击移除失效项
+						</button>
+					) : null}
+					<label className="flex shrink-0 flex-col gap-1">
+						<span className="text-2xs font-semibold text-foreground">补充内容（可选）</span>
+						<textarea
+							aria-label="补充内容"
+							className="min-h-[3rem] w-full resize-y rounded-[var(--generation-control-radius)] border border-input bg-background px-2 py-1.5 text-xs leading-snug text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+							disabled={isOptimizing}
+							onChange={(event) => onAppendTextChange(event.target.value)}
+							placeholder="输入要原样追加给生成模型的内容"
+							rows={2}
+							value={appendText}
+						/>
+					</label>
+					{canReferencePreviousShot ? (
+						<div className="border-t border-border pt-[var(--generation-popover-gap)]">
+							<label className="flex min-w-0 cursor-pointer items-start gap-2">
+								<input
+									type="checkbox"
+									className="mt-0.5 size-3.5 shrink-0 cursor-pointer accent-primary"
+									checked={referencePreviousShot}
+									disabled={isOptimizing}
+									onChange={(event) => onReferencePreviousShotChange?.(event.target.checked)}
+								/>
+								<span className="min-w-0">
+									<span className="block text-2xs font-semibold text-foreground">
+										关联上一段剧情
+									</span>
+									<span className="mt-0.5 block text-2xs font-normal leading-snug text-muted-foreground">
+										读取上一镜原文与已保存的优化结果；起段、换场或时间跳跃时不生效。
+									</span>
+								</span>
+							</label>
+						</div>
+					) : null}
+					<div className="flex flex-col gap-2 border-t border-border pt-[var(--generation-popover-gap)]">
+						<p className="min-w-0 text-2xs text-muted-foreground">
+							{selectedItem ? (
+								<>
+									已选择：
+									<span className="font-semibold text-foreground">{selectedItem.name}</span>
+									<span className="ml-1 text-muted-foreground">（再次点击可取消）</span>
+								</>
+							) : allowEmptyReference ? (
+								"未选择提示词，将使用视频专项优化。"
+							) : (
+								"请选择优化提示词。"
+							)}
+						</p>
+						<div className="flex min-w-0 items-center justify-end gap-2">
+							{selectedItem ? (
+								<Button
+									type="button"
+									variant="ghost"
+									size="sm"
+									disabled={isOptimizing}
+									className="mr-auto h-[var(--generation-control-height)] px-1 text-2xs font-normal text-muted-foreground hover:text-foreground"
+									onClick={() => setSelectedItemId(null)}
+								>
+									清除选择
+								</Button>
+							) : null}
 							<Button
 								type="button"
-								variant="ghost"
+								variant="outline"
 								size="sm"
-								disabled={isOptimizing}
-								className="mr-auto h-[var(--generation-control-height)] px-1 text-2xs font-normal text-muted-foreground hover:text-foreground"
-								onClick={() => setSelectedItemId(null)}
+								disabled={unavailable || !effectiveItem || missingAppendItems}
+								className="h-[var(--generation-control-height)] rounded-[var(--generation-control-radius)] border-0 bg-muted px-[var(--generation-control-padding-x)] text-2xs font-semibold text-foreground shadow-none hover:bg-ide-list-hover"
+								onClick={runOptimize}
 							>
-								清除选择
+								<Wand2 className="size-4 text-primary" />
+								<span>优化</span>
 							</Button>
-						) : null}
-						<Button
-							type="button"
-							variant="outline"
-							size="sm"
-							disabled={unavailable || !effectiveItem}
-							className="h-[var(--generation-control-height)] rounded-[var(--generation-control-radius)] border-0 bg-muted px-[var(--generation-control-padding-x)] text-2xs font-semibold text-foreground shadow-none hover:bg-ide-list-hover"
-							onClick={runOptimize}
-						>
-							<Wand2 className="size-4 text-primary" />
-							<span>优化</span>
-						</Button>
-						<Button
-							type="button"
-							size="sm"
-							disabled={unavailable || !canGenerate || !effectiveItem}
-							title={canGenerate ? "优化并生成" : "当前生成模型不可用"}
-							className="h-[var(--generation-control-height)] rounded-[var(--generation-control-radius)] bg-primary px-[var(--generation-control-padding-x)] text-2xs font-semibold text-primary-foreground shadow-none hover:bg-primary/90 disabled:bg-muted disabled:text-muted-foreground"
-							onClick={runOptimizeAndSubmit}
-						>
-							<Sparkles className="size-4" />
-							<span>优化并生成</span>
-						</Button>
+							<Button
+								type="button"
+								size="sm"
+								disabled={unavailable || !canGenerate || !effectiveItem || missingAppendItems}
+								title={canGenerate ? "优化并生成" : "当前生成模型不可用"}
+								className="h-[var(--generation-control-height)] rounded-[var(--generation-control-radius)] bg-primary px-[var(--generation-control-padding-x)] text-2xs font-semibold text-primary-foreground shadow-none hover:bg-primary/90 disabled:bg-muted disabled:text-muted-foreground"
+								onClick={runOptimizeAndSubmit}
+							>
+								<Sparkles className="size-4" />
+								<span>优化并生成</span>
+							</Button>
+						</div>
 					</div>
 				</div>
 			</PopoverContent>

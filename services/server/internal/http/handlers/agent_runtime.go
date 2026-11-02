@@ -78,13 +78,13 @@ func (handler AgentRuntime) HandleAgentRuntimeConfig(context *gin.Context) {
 		} else if errors.As(err, &probeErr) {
 			switch probeErr.Stage {
 			case "prepare":
-				publicMessage = "Codex 运行配置准备失败，请检查当前渠道配置及工作目录权限"
+				publicMessage = "Agent 运行配置准备失败，请检查当前渠道配置及工作目录权限"
 			case "start":
-				publicMessage = "Codex 进程启动失败，请检查 Agent 包及本机运行权限"
+				publicMessage = "Agent 进程启动失败，请检查 Agent 包及本机运行权限"
 			case "initialize":
-				publicMessage = "Codex 协议初始化失败，请检查 Codex 与 ACP 适配器版本是否兼容"
+				publicMessage = "Agent 协议初始化失败，请检查本地 Agent 与 ACP 适配器版本是否兼容"
 			case "session_new":
-				publicMessage = "Codex 会话创建失败，请检查当前渠道认证、模型配置及工作目录权限"
+				publicMessage = "Agent 会话创建失败，请检查当前渠道认证、模型配置及工作目录权限"
 			}
 		}
 		httpresponse.Fail(context, http.StatusServiceUnavailable, publicMessage, err)

@@ -16,6 +16,8 @@ export const videoPromptOptimizeTemplateId = "VIDEO_PROMPT_OPTIMIZE";
 export const textRewriteTemplateId = "TEXT_REWRITE";
 export const captionTranslationTemplateId = "CAPTION_TRANSLATION";
 export const nleEditAssistantTemplateId = "NLE_EDIT_ASSISTANT";
+/** 独立的「风格反推」功能使用：看图判断画风，输出固定 schema。 */
+export const styleReverseTemplateId = "STYLE_REVERSE";
 
 export const systemAssistantPromptServiceOptions = {
 	revalidateOnFocus: false,

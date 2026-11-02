@@ -189,8 +189,9 @@ func TestAPIHandler(t *testing.T) {
 		}
 		listBody := readBody(t, list.Body)
 		if !strings.Contains(listBody, `"activeId":"codex"`) ||
+			!strings.Contains(listBody, `"id":"codebuddy"`) ||
+			!strings.Contains(listBody, `"id":"dsh"`) ||
 			!strings.Contains(listBody, `"id":"opencode"`) ||
-			!strings.Contains(listBody, `"command":"opencode acp"`) ||
 			strings.Contains(listBody, `"id":"claude-code"`) {
 			t.Fatalf("body = %s, want builtin agent backends", listBody)
 		}

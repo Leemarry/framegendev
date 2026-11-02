@@ -11,6 +11,23 @@ import { useAgentStore } from "@/domains/agent/stores";
 // terminal statuses the SSE stream may have missed and refreshes the
 // authoritative transcript afterwards.
 
+// Only a real terminal status may end a local run. A session that has not
+// started its first run yet reports `{ sessionId }` with no `lastStatus` at
+// all, and a just-sent message can be read before the backend registers the
+// run. Treating that empty status as "finished" clears the optimistic user turn
+// and leaves the panel blank while the agent is still working.
+const terminalAgentSessionStatuses = new Set([
+	"completed",
+	"finished",
+	"failed",
+	"cancelled",
+	"interrupted",
+	"paused",
+]);
+
+export const isTerminalAgentRunStatus = (status?: string | null) =>
+	terminalAgentSessionStatuses.has((status ?? "").trim().toLowerCase());
+
 export const syncAgentSessionStatus = async (
 	sessionId: string,
 	projectId: string | null,
@@ -21,6 +38,7 @@ export const syncAgentSessionStatus = async (
 	logPendingPermissionStatus(status, options.applyTerminal ? "poll" : "connect");
 	agentStore.syncPermissionRequests(status.pendingPermissions ?? []);
 	if (status.running || !options.applyTerminal) return;
+	if (!isTerminalAgentRunStatus(status.lastStatus)) return;
 
 	if (status.lastStatus === "cancelled") {
 		agentStore.cancelRun(status.lastMessage || "智能体运行已中断。");

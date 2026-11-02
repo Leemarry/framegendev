@@ -83,9 +83,10 @@ const sidebarScreenTitle = (screen: SidebarScreenId, projectName?: string | null
 		case "asset-library":
 			return "素材库";
 		case "generation-history":
+			return "生成历史";
 		case "studio-types":
 		case "studio-conversations":
-			return "生成历史";
+			return "创作工作台";
 		case "project":
 		case "project-asset-library":
 		case "project-generation-center":

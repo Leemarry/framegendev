@@ -1,3 +1,4 @@
+import { useLocalTextAgents } from "@/domains/generation/hooks/useLocalTextAgents";
 import type React from "react";
 import { useEffect, useMemo } from "react";
 import useSWR from "swr";
@@ -46,9 +47,13 @@ export const AgentFormPromptOptimization: React.FC<{
 	const { data: presets } = useSWR(promptPresetsKey, () => listPromptPresets());
 	const { data: categories } = useSWR(promptCategoriesKey, listPromptCategories);
 	const codexAvailable = useCodexTextAvailability();
+	const { agents: localAgents, isLoading: localAgentsLoading } = useLocalTextAgents();
 
 	const resolved = normalizePromptOptimizationValue(value);
-	const modelOptions = useMemo(() => promptOptimizeModelOptions(catalog), [catalog]);
+	const modelOptions = useMemo(
+		() => promptOptimizeModelOptions(catalog, localAgents),
+		[catalog, localAgents],
+	);
 	const items = useMemo(
 		() => promptInsertItemsFromPresets(presets ?? [], categories ?? []),
 		[presets, categories],
@@ -63,9 +68,9 @@ export const AgentFormPromptOptimization: React.FC<{
 	// still open, and the displayed fallback must also become the submitted
 	// value.
 	useEffect(() => {
-		if (!resolved.enabled) return;
+		if (!resolved.enabled || localAgentsLoading) return;
 		if (selectedOption) {
-			if (resolved.routeId === selectedOption.route.id) return;
+			if (resolved.routeId === selectedOption.route.id && !resolved.executor) return;
 			const { executor: _executor, ...routeValue } = resolved;
 			onChange({
 				...routeValue,
@@ -76,7 +81,7 @@ export const AgentFormPromptOptimization: React.FC<{
 		}
 		if (!codexAvailable || resolved.executor === "codex") return;
 		onChange({ ...resolved, executor: "codex", routeId: undefined, label: "Codex" });
-	}, [codexAvailable, resolved, selectedOption, onChange]);
+	}, [codexAvailable, resolved, selectedOption, onChange, localAgentsLoading]);
 
 	const setEnabled = (enabled: boolean) => {
 		const { executor: _executor, ...routeValue } = resolved;
@@ -158,7 +163,12 @@ export const AgentFormPromptOptimization: React.FC<{
 								onSelectRoute={(routeId) => {
 									const option = modelOptions.find((item) => item.route.id === routeId);
 									if (!option) return;
-									onChange({ ...resolved, routeId: option.route.id, label: option.label });
+									onChange({
+										...resolved,
+										executor: undefined,
+										routeId: option.route.id,
+										label: option.label,
+									});
 								}}
 							/>
 						) : codexAvailable ? (

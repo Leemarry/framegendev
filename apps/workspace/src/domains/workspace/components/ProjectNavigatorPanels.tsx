@@ -49,6 +49,7 @@ import { openExternalUrl } from "@/shared/desktop/actions";
 import { cn } from "@/shared/lib/utils";
 import { officialSettingsGroups } from "@/domains/settings/lib/settings-navigation";
 import { GenerationNotificationButton } from "./GenerationNotificationButton";
+import { SidebarSearchButton } from "./SidebarNavButton";
 import { GlobalToolboxButton } from "./GlobalToolboxDrawer";
 import { AssetLibraryButton } from "./AssetLibraryButton";
 import { SidebarUserFooter } from "./ProjectNavigatorProjectPanels";
@@ -155,14 +156,18 @@ export const StudioConversationsScreen: React.FC<{
 	activeConversationId: string;
 	activeTab: ActiveStudioTab;
 	onOpenGenerationNotification?: (notification: GenerationSuccessNotification) => void;
+	onOpenSearch?: () => void;
 	onOpenSettings: () => void;
 	onSelectConversation: (kind: StudioTab, conversationId: string) => void;
-}> = (props) => <StudioSessionsScreen {...props} />;
+}> = ({ onOpenSearch, ...props }) => (
+	<StudioSessionsScreen {...props} onOpenSearch={onOpenSearch} />
+);
 
 export const StudioSessionsScreen: React.FC<{
 	activeConversationId: string;
 	activeTab: ActiveStudioTab;
 	onOpenGenerationNotification?: (notification: GenerationSuccessNotification) => void;
+	onOpenSearch?: () => void;
 	onOpenSettings: () => void;
 	onSelectConversation: (kind: StudioTab, conversationId: string) => void;
 	scopeId?: string;
@@ -170,6 +175,7 @@ export const StudioSessionsScreen: React.FC<{
 	activeConversationId,
 	activeTab,
 	onOpenGenerationNotification,
+	onOpenSearch,
 	onOpenSettings,
 	onSelectConversation,
 	scopeId = "studio",
@@ -186,7 +192,9 @@ export const StudioSessionsScreen: React.FC<{
 	return (
 		<>
 			<div className="flex h-full min-h-0 flex-col">
-				<div className="mb-2 px-1">
+				<div className="mb-2 flex flex-col gap-2 pr-1">
+					{/* 和「最近项目」屏同一份搜索入口：位置、行高、字号完全一致。 */}
+					{onOpenSearch ? <SidebarSearchButton onClick={onOpenSearch} /> : null}
 					<Button
 						type="button"
 						variant="ghost"
@@ -418,24 +426,24 @@ const StudioConversationGroup: React.FC<{
 
 	return (
 		<section className="space-y-0.5">
-			<div className="flex h-6 items-center gap-1.5 px-1.5 text-xs font-semibold text-muted-foreground">
-				<span className="flex size-4 shrink-0 items-center justify-center rounded-sm [&_svg]:size-3.5">
+			<div className="flex h-7 items-center gap-1.5 px-2 text-xs font-medium text-muted-foreground">
+				<span className="flex size-4 shrink-0 items-center justify-center rounded-sm [&_svg]:size-4">
 					<GroupIcon />
 				</span>
 				<span className="min-w-0 flex-1 truncate">{group.label}</span>
 				{!isLoading && !error ? (
-					<span className="rounded-sm bg-ide-toolbar px-1.5 py-0.5 text-2xs font-medium tabular-nums text-muted-foreground">
+					<span className="rounded-sm bg-ide-toolbar px-1.5 py-0.5 text-xs font-medium tabular-nums text-muted-foreground">
 						{conversations.length}
 					</span>
 				) : null}
 			</div>
 			{isLoading ? (
-				<div className="flex h-7 items-center gap-2 px-2 text-xs text-muted-foreground">
-					<Loader2 className="size-3.5 animate-spin" />
+				<div className="flex h-8 items-center gap-2 px-2 text-sm text-muted-foreground">
+					<Loader2 className="size-4 animate-spin" />
 					<span>加载中</span>
 				</div>
 			) : error ? (
-				<p className="flex h-7 items-center px-2 text-xs text-error-foreground">加载失败</p>
+				<p className="flex h-8 items-center px-2 text-sm text-error-foreground">加载失败</p>
 			) : conversations.length ? (
 				<div className="space-y-0.5">
 					{conversations.map((conversation) => (
@@ -449,7 +457,7 @@ const StudioConversationGroup: React.FC<{
 					))}
 				</div>
 			) : (
-				<p className="flex h-7 items-center px-2 text-xs text-muted-foreground">暂无会话</p>
+				<p className="flex h-8 items-center px-2 text-sm text-muted-foreground">暂无会话</p>
 			)}
 		</section>
 	);
@@ -481,7 +489,7 @@ const StudioConversationItem: React.FC<{
 		<div ref={itemRef} className="relative">
 			<div
 				className={cn(
-					"group/session flex h-7 w-full items-center gap-1 rounded-sm border border-transparent text-left transition-colors",
+					"group/session flex h-8 w-full items-center gap-1 rounded-sm border border-transparent text-left transition-colors",
 					selected
 						? "border-border/80 bg-ide-list-active text-ide-list-active-foreground"
 						: "border-transparent text-ide-sidebar-foreground hover:bg-ide-list-hover hover:text-foreground focus-within:bg-ide-list-hover focus-within:text-foreground",
@@ -492,7 +500,7 @@ const StudioConversationItem: React.FC<{
 					onClick={onSelect}
 					className="flex h-full min-w-0 flex-1 items-center px-2 text-left"
 				>
-					<span className="min-w-0 truncate text-xs font-medium">{title}</span>
+					<span className="min-w-0 truncate text-sm">{title}</span>
 				</button>
 				<Button
 					type="button"
@@ -509,7 +517,7 @@ const StudioConversationItem: React.FC<{
 					aria-haspopup="menu"
 					aria-label={`打开 ${title} 的更多操作`}
 				>
-					<Ellipsis className="size-3.5" />
+					<Ellipsis className="size-4" />
 				</Button>
 			</div>
 			{isMenuOpen ? <SidebarDeleteMenu itemTitle={title} onDelete={openDeleteDialog} /> : null}

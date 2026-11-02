@@ -21,6 +21,7 @@ import {
 	routeProviderLabel,
 } from "@/domains/generation/hooks/useGenerationWorkspace.helpers";
 import { Badge } from "@/shared/components/ui/badge";
+import { Button } from "@/shared/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/shared/components/ui/popover";
 import { Select, SelectContent, SelectItem, SelectTrigger } from "@/shared/components/ui/select";
 import { Textarea } from "@/shared/components/ui/textarea";
@@ -30,6 +31,9 @@ import { displayGenerationLabelWithoutAlias } from "./generationDisplayLabels";
 import { GenerationModelRoutePicker } from "./GenerationModelRoutePicker";
 import { GenerationPresetPicker } from "./GenerationPresetPicker";
 import { PromptOptimizeModelPicker } from "./PromptOptimizeModelPicker";
+import { PromptFlowHelp } from "./PromptFlowHelp";
+import { ReferenceImageHelp } from "./ReferenceImageHelp";
+import { PromptLibraryDialog } from "./prompt-library";
 import { ImageGenerationSpecControl } from "./ImageGenerationSpecControl";
 import {
 	GenerationCountControl,
@@ -39,6 +43,7 @@ import {
 import type { PromptInsertItem } from "./PromptSlashCommand";
 import { ReferencePreviewStrip } from "./ReferencePreviewStrip";
 import { ReferenceSelectionDialog, type ReferenceKindFilter } from "./ReferenceSelectionDialog";
+import { ProjectStylePicker } from "./ProjectStylePicker";
 import { VideoGenerationFields } from "./video-settings/VideoGenerationFields";
 import { hasVideoSettingContent, isVideoSettingParam } from "./video-settings/video-param-state";
 import {
@@ -58,15 +63,21 @@ export const GenerationSettingsForm: React.FC<GenerationSettingsFormProps> = ({
 	disabled = false,
 }) => {
 	const effectiveDisabled = disabled || controller.isBusy;
+	// 提示词库弹窗的目标：补充提示词 / 优化提示词。
+	const [libraryTarget, setLibraryTarget] = useState<"optimize" | "supplement" | null>(null);
 	const { imageSpec, primaryParamGroups, secondaryRouteParams } = controller.routeParamControls;
 	const selectedFamilyLabel = displayGenerationLabelWithoutAlias(controller.selectedFamily.label);
 	const selectedFamilyBrand = generationFamilyBrand(controller.selectedFamily);
 	const modelSummary = controller.hasAvailableRoute
 		? `${selectedFamilyLabel} / ${displayGenerationLabelWithoutAlias(controller.selectedVersion.label)} / ${routeProviderLabel(controller.selectedRoute)}`
 		: `暂无可用${kindLabel(controller.value.kind)}生成供应商`;
-	const promptSupplementReady = controller.selectedPromptSupplementItems.length > 0;
+	const promptSupplementReady =
+		controller.selectedPromptSupplementItems.length > 0 ||
+		Boolean(controller.value.promptSupplementText?.trim());
 	const promptOptimizationReady = Boolean(
-		(controller.value.kind === "video" || controller.selectedPromptOptimizationItem?.id) &&
+		(controller.value.kind === "video" ||
+			Boolean(controller.selectedPromptOptimizationItem?.id) ||
+			Boolean(controller.value.promptOptimization.referencePrompt?.trim())) &&
 		(controller.selectedPromptOptimizationModel?.route || controller.codexAvailable),
 	);
 	// 视频的比例/分辨率/时长/音频由共享的 VideoGenerationFields 统一渲染，
@@ -253,6 +264,7 @@ export const GenerationSettingsForm: React.FC<GenerationSettingsFormProps> = ({
 								<Images className="size-4 shrink-0" />
 							</div>
 							<h3 className="text-sm font-semibold text-foreground">参考图</h3>
+							<ReferenceImageHelp />
 						</div>
 						<div className="grid gap-2">
 							<LabeledInlineControl label="参考图">
@@ -288,13 +300,34 @@ export const GenerationSettingsForm: React.FC<GenerationSettingsFormProps> = ({
 					</section>
 				) : null}
 
+				{controller.projectId &&
+				controller.value.kind === "image" &&
+				controller.value.projectStyle ? (
+					<ProjectStylePicker
+						projectId={controller.projectId}
+						value={controller.value.projectStyle}
+						onChange={controller.setProjectStyle}
+						supportsReferences={
+							controller.supportsReferenceImages &&
+							controller.selectedRoute.referenceCapability !== "unknown" &&
+							controller.selectedRoute.referenceCapability !== "unsupported"
+						}
+						supplements={[
+							...controller.value.promptSupplements,
+							...(controller.value.promptSupplementText?.trim()
+								? [{ referencePrompt: controller.value.promptSupplementText }]
+								: []),
+						]}
+					/>
+				) : null}
 				<section aria-label="补充提示词设置" className={generationSettingsSectionClassName}>
 					<div className="flex min-w-0 items-center justify-between gap-3">
 						<div className="flex min-w-0 items-center gap-2.5">
 							<div className={generationSettingsSectionIconClassName}>
 								<MessageSquarePlus className="size-4 shrink-0" />
 							</div>
-							<h3 className="text-sm font-semibold text-foreground">补充提示词</h3>
+							<h3 className="text-sm font-semibold text-foreground">追加提示词</h3>
+							<PromptFlowHelp />
 						</div>
 						<label className={generationSettingsToggleClassName}>
 							<input
@@ -303,7 +336,7 @@ export const GenerationSettingsForm: React.FC<GenerationSettingsFormProps> = ({
 								className="size-4 rounded-sm border-border accent-primary"
 								onChange={(event) => controller.setPromptSupplementEnabled(event.target.checked)}
 							/>
-							<span>生成时追加</span>
+							<span>启用所选提示词</span>
 						</label>
 					</div>
 					<div className="flex flex-wrap items-center gap-2">
@@ -321,10 +354,35 @@ export const GenerationSettingsForm: React.FC<GenerationSettingsFormProps> = ({
 								onSelect={controller.togglePromptSupplementItem}
 							/>
 						</LabeledInlineControl>
+						<Button
+							type="button"
+							variant="outline"
+							size="sm"
+							className="h-8 text-2xs"
+							disabled={effectiveDisabled || !controller.promptSupplementEnabled}
+							onClick={() => setLibraryTarget("supplement")}
+						>
+							<Library className="size-3.5" />
+							<span>提示词库</span>
+						</Button>
 						<PromptPackChips
 							disabled={effectiveDisabled || !controller.promptSupplementEnabled}
 							items={controller.selectedPromptSupplementItems}
 							onRemove={controller.togglePromptSupplementItem}
+						/>
+					</div>
+					<div className="grid gap-1.5">
+						<span className="pl-1 text-2xs font-semibold text-muted-foreground">
+							补充内容（可选）
+						</span>
+						<Textarea
+							aria-label="补充内容"
+							className="min-h-16 resize-y border-0 bg-muted shadow-none"
+							disabled={effectiveDisabled}
+							placeholder="输入要原样追加给生成模型的内容"
+							rows={2}
+							value={controller.value.promptSupplementText ?? ""}
+							onChange={(event) => controller.setPromptSupplementText(event.target.value)}
 						/>
 					</div>
 					{controller.promptSupplementEnabled && !promptSupplementReady ? (
@@ -354,6 +412,11 @@ export const GenerationSettingsForm: React.FC<GenerationSettingsFormProps> = ({
 							<span>优化并生成时使用</span>
 						</label>
 					</div>
+					{controller.value.promptOptimization.enabled ? (
+						<p className="text-xs text-muted-foreground">
+							当前为完整提示词自由优化，可能改写内容和画面要求；项目风格将在优化后加入。为保留原文，可关闭优化。
+						</p>
+					) : null}
 					<div className="flex flex-wrap items-center gap-2">
 						<LabeledInlineControl label="提示词">
 							<PromptPackSelect
@@ -372,6 +435,33 @@ export const GenerationSettingsForm: React.FC<GenerationSettingsFormProps> = ({
 								onSelect={(id) => controller.setPromptOptimizationItemId(id)}
 							/>
 						</LabeledInlineControl>
+						<Button
+							type="button"
+							variant="outline"
+							size="sm"
+							className="h-8 text-2xs"
+							disabled={effectiveDisabled || !controller.value.promptOptimization.enabled}
+							onClick={() => setLibraryTarget("optimize")}
+						>
+							<Library className="size-3.5" />
+							<span>提示词库</span>
+						</Button>
+						{controller.selectedPromptOptimizationItem?.prompt &&
+						!controller.selectedPromptOptimizationItem.id ? (
+							<PromptPackChips
+								disabled={effectiveDisabled || !controller.value.promptOptimization.enabled}
+								items={[
+									{
+										categoryLabel: "提示词库",
+										id: "",
+										name: controller.selectedPromptOptimizationItem.name || "提示词库",
+										prompt: controller.selectedPromptOptimizationItem.prompt,
+										sourceLabel: "提示词库",
+									},
+								]}
+								onRemove={() => controller.setPromptOptimizationItemId(null)}
+							/>
+						) : null}
 						<LabeledInlineControl label="优化模型">
 							<PromptOptimizeModelPicker
 								codexAvailable={controller.codexAvailable}
@@ -388,20 +478,24 @@ export const GenerationSettingsForm: React.FC<GenerationSettingsFormProps> = ({
 							/>
 						</LabeledInlineControl>
 					</div>
-					<div className="grid gap-1.5">
-						<span className="pl-1 text-2xs font-semibold text-muted-foreground">
-							优化要求（可选）
-						</span>
-						<Textarea
-							aria-label="优化要求"
-							className="min-h-16 resize-y border-0 bg-muted shadow-none"
-							disabled={effectiveDisabled || !controller.value.promptOptimization.enabled}
-							placeholder="可选：补充给优化模型的要求，例如「保持灰蓝色调、不要字幕」"
-							rows={2}
-							value={controller.value.promptOptimization.instructions ?? ""}
-							onChange={(event) => controller.setPromptOptimizationInstructions(event.target.value)}
-						/>
-					</div>
+					{controller.promptOptimizationInstructions ? (
+						<div className="grid gap-1.5">
+							<span className="pl-1 text-2xs font-semibold text-muted-foreground">
+								已保存的优化要求
+							</span>
+							<Textarea
+								aria-label="优化要求"
+								className="min-h-16 resize-y border-0 bg-muted shadow-none"
+								disabled={effectiveDisabled || !controller.value.promptOptimization.enabled}
+								placeholder="可选：补充给优化模型的要求，例如「保持灰蓝色调、不要字幕」"
+								rows={2}
+								value={controller.promptOptimizationInstructions}
+								onChange={(event) =>
+									controller.setPromptOptimizationInstructions(event.target.value)
+								}
+							/>
+						</div>
+					) : null}
 					{controller.value.promptOptimization.enabled && !promptOptimizationReady ? (
 						<p className="text-xs text-muted-foreground">
 							{isVideoKind
@@ -411,6 +505,25 @@ export const GenerationSettingsForm: React.FC<GenerationSettingsFormProps> = ({
 					) : null}
 				</section>
 			</fieldset>
+
+			<PromptLibraryDialog
+				open={libraryTarget !== null}
+				onOpenChange={(open) => {
+					if (!open) setLibraryTarget(null);
+				}}
+				onInsert={(prompt, entry) => {
+					const item = {
+						id: entry?.id ?? prompt.slice(0, 32),
+						name: entry?.title ?? "提示词库",
+						prompt,
+					};
+					if (libraryTarget === "supplement") {
+						controller.addPromptSupplementFromLibrary(item);
+					} else if (libraryTarget === "optimize") {
+						controller.setPromptOptimizationFromLibrary(item);
+					}
+				}}
+			/>
 
 			<ReferenceSelectionDialog
 				acceptedFileTypes="image/*"
@@ -440,7 +553,7 @@ export const GenerationSettingsForm: React.FC<GenerationSettingsFormProps> = ({
 	);
 };
 
-const PromptPackSelect: React.FC<{
+export const PromptPackSelect: React.FC<{
 	ariaLabel: string;
 	disabled: boolean;
 	items: PromptInsertItem[];
@@ -630,7 +743,7 @@ const PromptPackSelect: React.FC<{
 	);
 };
 
-const PromptPackChips: React.FC<{
+export const PromptPackChips: React.FC<{
 	disabled: boolean;
 	items: PromptInsertItem[];
 	onRemove: (id: string) => void;

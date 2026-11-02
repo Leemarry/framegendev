@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 	"sync"
@@ -353,6 +354,40 @@ func TestAskUserFormReturnsSubmittedValues(t *testing.T) {
 	}
 }
 
+func TestAskUserFormReturnsCustomCreativeAnswers(t *testing.T) {
+	adapter, publisher, projectID := newSelectionAdapter(t)
+	go decideWhenPending(t, adapter, projectID, serviceselection.DecisionRequest{Values: map[string]any{
+		"genre":    map[string]any{"custom": "萌宠治愈日常"},
+		"episodes": map[string]any{"custom": "12集，每集60秒"},
+	}})
+	output, err := adapter.AskUserForm(context.Background(), projectID, mediamcp.AskUserFormInput{
+		Title: "创作方向",
+		Fields: []mediamcp.FormFieldInput{
+			{ID: "genre", Type: "select", AllowCustom: true, Options: []mediamcp.FormFieldOptionInput{{Value: "decide", Label: "你来定"}}},
+			{ID: "episodes", Type: "select", AllowCustom: true, Options: []mediamcp.FormFieldOptionInput{{Value: "decide", Label: "你来定"}}},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if output.Status != serviceselection.StatusSubmitted || output.Values["genre"].(map[string]any)["custom"] != "萌宠治愈日常" || output.Values["episodes"].(map[string]any)["custom"] != "12集，每集60秒" {
+		t.Fatalf("custom answers lost: %#v", output)
+	}
+	for _, event := range publisher.events {
+		if event.Form != nil {
+			var fields []serviceselection.FormField
+			if err := json.Unmarshal(event.Form.Fields, &fields); err != nil {
+				t.Fatal(err)
+			}
+			if len(fields) != 2 || !fields[0].AllowCustom || !fields[1].AllowCustom {
+				t.Fatalf("custom field metadata lost: %#v", fields)
+			}
+			return
+		}
+	}
+	t.Fatal("form event not published")
+}
+
 func TestAskUserFormRejectsNonCanonicalGenerationPlanFields(t *testing.T) {
 	adapter, _, projectID := newSelectionAdapter(t)
 	_, err := adapter.AskUserForm(context.Background(), projectID, mediamcp.AskUserFormInput{
@@ -683,15 +718,19 @@ func TestSelectionFieldsFromMCPCarriesGenerationParamsKind(t *testing.T) {
 	fields := selectionFieldsFromMCP([]mediamcp.FormFieldInput{
 		{ID: "generation", Label: "模型与参数", Type: "generation_params", Kind: "video"},
 		{ID: "scope", Label: "生成范围", Type: "text"},
+		{ID: "genre", Type: "select", AllowCustom: true},
 	})
-	if len(fields) != 2 {
-		t.Fatalf("fields = %#v, want 2", fields)
+	if len(fields) != 3 {
+		t.Fatalf("fields = %#v, want 3", fields)
 	}
 	if fields[0].Kind != "video" {
 		t.Fatalf("generation_params kind = %q, want video", fields[0].Kind)
 	}
 	if fields[1].Kind != "" {
 		t.Fatalf("text field kind = %q, want empty", fields[1].Kind)
+	}
+	if !fields[2].AllowCustom {
+		t.Fatal("select field lost allowCustom")
 	}
 }
 

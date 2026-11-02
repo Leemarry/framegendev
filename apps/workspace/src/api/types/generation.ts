@@ -44,6 +44,12 @@ export interface ModelRoute {
 	docUrl: string;
 	async: boolean;
 	supportsReferenceUrls: boolean;
+	/**
+	 * 这条文本路由能否接收图片输入（多模态 chat）。
+	 * 和 supportsReferenceUrls 不是一回事：后者说的是出图/出视频时能不能带参考素材，
+	 * 会牵动工作台的参考图上传器；这里只回答「能不能读图」，供风格反推挑模型。
+	 */
+	visionCapable?: boolean;
 	referenceCapability?: "supported" | "unsupported" | "unknown";
 	referenceKinds?: Kind[];
 	maxReferenceUrls?: number;
@@ -184,6 +190,7 @@ export interface GenerationMessageRequest {
 	model: string;
 	prompt: string;
 	promptSupplements?: GenerationPromptSupplementRequest[];
+	projectStyle?: GenerationProjectStyleSelection;
 	assetTitle?: string;
 	referenceUrls: string[];
 	referenceMedia?: GenerationReferenceMedia[];
@@ -192,6 +199,27 @@ export interface GenerationMessageRequest {
 	params: Record<string, unknown>;
 	promptOptimization?: GenerationPromptOptimizationRequest;
 	sourceRefs?: ContentSourceRef[];
+}
+
+export interface GenerationProjectStyleSnapshot {
+	version: string;
+	name: string;
+	prompt: string;
+	referenceAssetIds?: string[];
+	referenceAssets?: Array<{
+		assetId: string;
+		relativePath: string;
+		sha256: string;
+		filename: string;
+		mimeType: string;
+	}>;
+}
+
+export interface GenerationProjectStyleSelection {
+	mode: "current" | "version" | "none" | "resolved";
+	version?: string;
+	snapshot?: GenerationProjectStyleSnapshot | null;
+	useReference?: boolean;
 }
 
 export interface GenerationReferenceMedia {
@@ -330,7 +358,7 @@ export interface GenerationPromptOptimizationRequest {
 	params?: Record<string, unknown>;
 }
 
-export type TextExecutorType = "auto" | "route" | "codex" | "dsh";
+export type TextExecutorType = "auto" | "route" | "codex" | "dsh" | "codebuddy";
 
 /** 内部文本执行器可用性，键与 TextExecutorType 的取值一致。 */
 export type TextExecutorAvailability = Partial<Record<TextExecutorType, boolean>>;
@@ -495,6 +523,8 @@ export interface GenerationTaskRecord {
 	modelId: string;
 	model: string;
 	prompt: string;
+	projectStyle?: GenerationProjectStyleSelection;
+	projectStyleBasePrompt?: string;
 	sourceRefs?: ContentSourceRef[];
 	assetTitle?: string;
 	referenceUrls: string[];

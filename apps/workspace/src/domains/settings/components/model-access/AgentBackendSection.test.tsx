@@ -31,7 +31,7 @@ const mutateGlobal = vi.hoisted(() => vi.fn());
 vi.mock("swr", async (importOriginal) => {
 	const actual = await importOriginal<typeof import("swr")>();
 	// 只替换全局 mutate：组件仍要用真实的 useSWR/SWRConfig。
-	return { ...actual, mutate: mutateGlobal };
+	return { ...actual, useSWRConfig: () => ({ mutate: mutateGlobal }) };
 });
 
 vi.mock("@/domains/agent/api/agent", () => ({
@@ -101,6 +101,31 @@ describe("AgentBackendSection", () => {
 		expect(error).not.toHaveBeenCalled();
 	});
 
+	it("shows and selects the CodeBuddy CLI backend returned by the server", async () => {
+		const payload: AgentBackendsPayload = {
+			...backendsPayload,
+			backends: [
+				...backendsPayload.backends,
+				{
+					id: "codebuddy",
+					name: "CodeBuddy CLI",
+					command: "codebuddy --acp",
+					description: "腾讯 CodeBuddy CLI Agent（需单独登录，可使用相同账号）。",
+					isBuiltin: true,
+				},
+			],
+		};
+		getAgentBackends.mockResolvedValue(payload);
+		setActiveAgentBackend.mockResolvedValue({ ...payload, activeId: "codebuddy" });
+		await renderSection();
+
+		const option = await screen.findByTestId("agent-backend-option-codebuddy");
+		expect(option.textContent).toContain("CodeBuddy CLI");
+		fireEvent.click(option);
+		await waitFor(() => expect(setActiveAgentBackend).toHaveBeenCalledWith("codebuddy"));
+		await waitFor(() => expect(option.getAttribute("aria-pressed")).toBe("true"));
+	});
+
 	it("does not call the API when clicking the already active backend", async () => {
 		await renderSection();
 
@@ -156,7 +181,8 @@ describe("AgentBackendSection", () => {
 		fireEvent.click(screen.getAllByText("重新检测")[0]);
 
 		await waitFor(() => expect(mutateGlobal).toHaveBeenCalled());
-		const [filter, , options] = mutateGlobal.mock.calls[0];
+		const [filter, , options] = mutateGlobal.mock.calls.find(([key]) => typeof key === "function")!;
+		expect(mutateGlobal).toHaveBeenCalledWith("/generation/text-agents");
 		expect(typeof filter).toBe("function");
 		expect((filter as (key: unknown) => boolean)("/projects/p1/agent/runtime-config")).toBe(true);
 		expect(options).toEqual({ revalidate: true });

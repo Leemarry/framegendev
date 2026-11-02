@@ -19,7 +19,7 @@ func TestBuiltinPackParses(t *testing.T) {
 	}
 	if bundle.Manifest.ID != "builtin" ||
 		bundle.Manifest.Name != "默认技能包" ||
-		counts[pack.KindSkill] != 15 ||
+		counts[pack.KindSkill] != 16 ||
 		counts[pack.KindPrompt] != 14 {
 		t.Fatalf("builtin manifest=%#v counts=%#v", bundle.Manifest, counts)
 	}
@@ -33,7 +33,7 @@ func TestBuiltinPackParses(t *testing.T) {
 			foundAutoMentionResolver = true
 			continue
 		}
-		if entry.Slug == "image-generation" || entry.Slug == "video-generation" || entry.Slug == "image-prompt-standard" || entry.Slug == "document-automation" {
+		if entry.Slug == "image-generation" || entry.Slug == "video-generation" || entry.Slug == "image-prompt-standard" || entry.Slug == "document-automation" || entry.Slug == "style-unify" {
 			if hidden, _ := entry.Metadata["hidden"].(bool); hidden {
 				t.Fatalf("%s hidden = %#v, want visible so load_skill can resolve it", entry.Slug, entry.Metadata["hidden"])
 			}

@@ -1,5 +1,5 @@
 import type React from "react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Images } from "lucide-react";
 import type {
 	GenerationAsset,
@@ -18,9 +18,16 @@ import {
 	workspaceDocumentResourcesKey,
 } from "@/domains/workspace/api/workspace";
 import { documentResourceToSectionContext } from "@/domains/generation/lib/section-batch-requests";
+import { taskTypeForCategory } from "@/domains/generation/lib/prompt-categories";
 import { useSelectedGenerationAssets } from "@/domains/generation/hooks/useSelectedGenerationAssets";
 import { generationAssetSource } from "@/domains/generation/hooks/useGenerationWorkspace.helpers";
+import { usePromptOptimizeDelegate } from "@/domains/generation/hooks/usePromptOptimizeDelegate";
+import { useSectionGenerationActivity } from "@/domains/generation/hooks/useSectionGenerationActivity";
+import { generationActivityRailState } from "@/domains/generation/lib/section-generation-activity";
+import type { ResourceGenerationStatus } from "@/domains/generation/lib/resource-generation-status";
+import type { GenerationTargetRailStatus } from "./GenerationTargetRail";
 import { GenerationTargetRail } from "./GenerationTargetRail";
+import { useDocumentsStore } from "@/domains/documents/stores";
 
 interface ImageGenerationDialogProps {
 	onAssetSelectionPersisted?: () => void;
@@ -76,6 +83,8 @@ interface ImageGenerationDialogPanelController {
 	onToggleImage?: (asset: GenerationAsset, selected: boolean) => void;
 	open: boolean;
 	projectId?: string;
+	promptOptimizeDelegate?: ReturnType<typeof usePromptOptimizeDelegate>["delegate"];
+	promptOptimizeTargetKey: string;
 	resolveLatestSection?: boolean;
 	section: MarkdownSectionContext;
 	// undefined (rather than []) when the host supplies no keys, so
@@ -97,35 +106,95 @@ export const ImageGenerationDialog: React.FC<ImageGenerationDialogProps> = (prop
 	const { assets: projectAssets } = useSelectedGenerationAssets(props.projectId, {
 		enabled: props.open && !props.selectedGenerationAssets,
 	});
+	const documents = useDocumentsStore((state) => state.documents);
+	const documentMetaById = useMemo(
+		() => new Map(documents.map((document) => [document.id, document])),
+		[documents],
+	);
+	const sectionKey = `${props.section?.documentId ?? ""}:${props.section?.blockId ?? ""}`;
+	const documentId = props.section?.documentId ?? "";
+	// 切角色只换视图；草稿按角色分开存，所以切换不需要清。
 	useEffect(() => {
 		setActiveSection(props.section);
+		// 只在外部传入的角色变化时同步；rail 里主动切角色不能被父组件的重渲染拉回去。
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [sectionKey]);
+	// 换文档才清草稿，否则会把上一个文档的角色提示词带到新文档里。
+	useEffect(() => {
 		setDrafts({});
-	}, [props.open, props.section?.documentId, props.section?.blockId]);
+	}, [documentId]);
 	const current = activeSection ?? props.section;
 	const targets = current
 		? (data?.resources ?? [])
 				.filter((item) => item.documentId === current.documentId)
 				.map(documentResourceToSectionContext)
 		: [];
+
+	const selectedImages = props.selectedGenerationAssets ?? projectAssets;
+
+	/*
+	 * 优化委托只关心「这条任务属于哪个角色」：能力类型和文档上下文按角色算，
+	 * 服务端才能把历史归档到正确的段落。任务本体在模块级中心里跑，
+	 * 所以切换角色、关闭弹窗都不会取消正在进行的优化。
+	 */
+	const delegateTargets = useMemo(
+		() =>
+			targets.map((target) => {
+				const key = sectionGenerationIdentityKey(target);
+				const document = documentMetaById.get(target.documentId);
+				return {
+					capabilityId: taskTypeForCategory(document?.category),
+					documentContext: {
+						...(props.projectId ? { projectId: props.projectId } : {}),
+						documentId: target.documentId,
+						sectionId: target.blockId,
+						...(document?.version !== undefined ? { documentVersion: document.version } : {}),
+					},
+					key,
+					title: target.headingText,
+				};
+			}),
+		[documentMetaById, props.projectId, targets],
+	);
+
+	const { delegate, optimizeStatusByTarget } = usePromptOptimizeDelegate({
+		kind: "image",
+		onResult: (key, prompt) => {
+			setDrafts((previous) =>
+				previous[key] === prompt ? previous : { ...previous, [key]: prompt },
+			);
+		},
+		projectId: props.projectId,
+		targets: delegateTargets,
+	});
+
 	const controller = useImageGenerationDialogController({
 		...props,
 		section: current,
+		promptOptimizeDelegate: delegate,
+	});
+	// 外面（资源栏批量）发起的生成，弹窗里也要立刻看到，所以活动状态走项目级任务 + 乐观占位。
+	const activityBySection = useSectionGenerationActivity({
+		kind: "image",
+		projectId: props.projectId,
 	});
 	return (
 		<ImageGenerationDialogView
 			controller={controller}
 			targets={targets}
 			activeSection={current}
-			selectedImages={props.selectedGenerationAssets ?? projectAssets}
+			selectedImages={selectedImages}
 			resourceError={Boolean(error)}
 			onRetryResources={() => void mutate()}
 			onSelectSection={setActiveSection}
 			drafts={drafts}
+			activityBySection={activityBySection}
 			onDraftChange={(id, prompt) =>
 				setDrafts((previous) =>
 					previous[id] === prompt ? previous : { ...previous, [id]: prompt },
 				)
 			}
+			optimizeStatusById={optimizeStatusByTarget}
 		/>
 	);
 };
@@ -140,11 +209,14 @@ const useImageGenerationDialogController = ({
 	open,
 	onOpenChange,
 	projectId,
+	promptOptimizeDelegate,
 	resolveLatestSection,
 	selectedAssetKeys,
 	selectedGenerationAssets,
 	section,
-}: ImageGenerationDialogProps): ImageGenerationDialogController => {
+}: ImageGenerationDialogProps & {
+	promptOptimizeDelegate?: ImageGenerationDialogPanelController["promptOptimizeDelegate"];
+}): ImageGenerationDialogController => {
 	const [lastSection, setLastSection] = useState<MarkdownSectionContext | null>(section);
 	const [referenceSections, setReferenceSections] = useState<MarkdownSectionContext[]>([]);
 	const [materialLibraryOpenByDialog, setMaterialLibraryOpenByDialog] = useState<
@@ -236,6 +308,8 @@ const useImageGenerationDialogController = ({
 					: undefined,
 				open: dialogIndex === 0 ? open : true,
 				projectId,
+				promptOptimizeDelegate,
+				promptOptimizeTargetKey: sectionKey,
 				resolveLatestSection,
 				section: currentSection,
 				selectedAssetKeys: resolveSelectedAssetKeys(selectedAssetKeys, currentSection),
@@ -253,7 +327,9 @@ const ImageGenerationDialogView: React.FC<{
 	activeSection: MarkdownSectionContext | null;
 	onSelectSection: (section: MarkdownSectionContext) => void;
 	drafts: Record<string, string>;
+	activityBySection: ReadonlyMap<string, ResourceGenerationStatus>;
 	onDraftChange: (id: string, prompt: string) => void;
+	optimizeStatusById: Record<string, GenerationTargetRailStatus>;
 	resourceError: boolean;
 	onRetryResources: () => void;
 	selectedImages: SelectedGenerationAsset[];
@@ -263,7 +339,9 @@ const ImageGenerationDialogView: React.FC<{
 	activeSection,
 	onSelectSection,
 	drafts,
+	activityBySection,
 	onDraftChange,
+	optimizeStatusById,
 	resourceError,
 	onRetryResources,
 	selectedImages,
@@ -277,6 +355,8 @@ const ImageGenerationDialogView: React.FC<{
 				activeSection={activeSection}
 				selectedImages={selectedImages}
 				resourceError={index === 0 && resourceError}
+				activityBySection={index === 0 ? activityBySection : undefined}
+				optimizeStatusById={index === 0 ? optimizeStatusById : undefined}
 				onRetryResources={onRetryResources}
 				onSelectSection={onSelectSection}
 				draft={drafts[sectionGenerationIdentityKey(dialog.section)]}
@@ -295,6 +375,8 @@ const ImageGenerationDialogPanel: React.FC<{
 	onSelectSection: (section: MarkdownSectionContext) => void;
 	draft?: string;
 	onDraftChange: (prompt: string) => void;
+	activityBySection?: ReadonlyMap<string, ResourceGenerationStatus>;
+	optimizeStatusById?: Record<string, GenerationTargetRailStatus>;
 	resourceError: boolean;
 	onRetryResources: () => void;
 	selectedImages: SelectedGenerationAsset[];
@@ -305,6 +387,8 @@ const ImageGenerationDialogPanel: React.FC<{
 	onSelectSection,
 	draft,
 	onDraftChange,
+	activityBySection,
+	optimizeStatusById,
 	resourceError,
 	onRetryResources,
 	selectedImages,
@@ -328,6 +412,7 @@ const ImageGenerationDialogPanel: React.FC<{
 						kind="image"
 						activeId={activeSection ? sectionGenerationIdentityKey(activeSection) : undefined}
 						targets={targets.map((target) => {
+							const id = sectionGenerationIdentityKey(target);
 							const image = selectedImages.find(
 								(asset) =>
 									asset.kind === "image" &&
@@ -335,7 +420,9 @@ const ImageGenerationDialogPanel: React.FC<{
 									(!asset.sourceDocumentId || asset.sourceDocumentId === target.documentId),
 							);
 							return {
-								id: sectionGenerationIdentityKey(target),
+								id,
+								generation: generationActivityRailState(activityBySection?.get(id)),
+								status: optimizeStatusById?.[id],
 								title: target.headingText,
 								thumbnailUrl: image ? generationAssetSource(image) : undefined,
 							};
@@ -369,6 +456,8 @@ const ImageGenerationDialogPanel: React.FC<{
 			key={controller.generatorKey}
 			materialLibraryImportOpen={controller.materialLibraryOpen}
 			projectId={controller.projectId}
+			promptOptimizeDelegate={controller.promptOptimizeDelegate}
+			promptOptimizeTargetKey={controller.promptOptimizeTargetKey}
 			resolveLatestSection={controller.resolveLatestSection}
 			section={controller.section}
 			promptDraft={draft}

@@ -12,10 +12,18 @@ import {
 	useBatchGenerationSettingsPreferenceStore,
 } from "@/domains/generation/stores/batch-generation-settings";
 import { useGenerationSettingsForm } from "./useGenerationSettingsForm";
+import { batchGenerationSettingsFromValue } from "@/domains/generation/components/BatchGenerationSettingsDialog";
+import { rememberedImageBatchSettings } from "@/domains/generation/lib/remembered-batch-settings";
 
 const workspaceMock = vi.hoisted(() => ({
 	current: {} as Record<string, unknown>,
 	useGenerationWorkspace: vi.fn(),
+}));
+const localAgentsMock = vi.hoisted(() => ({
+	agents: [] as { id: string; name: string; models: { id: string; name: string }[] }[],
+}));
+vi.mock("@/domains/generation/hooks/useLocalTextAgents", () => ({
+	useLocalTextAgents: () => ({ agents: localAgentsMock.agents, isLoading: false }),
 }));
 const presetApi = vi.hoisted(() => ({
 	deleteGenerationPresetRequest: vi.fn(),
@@ -25,6 +33,10 @@ const presetApi = vi.hoisted(() => ({
 
 vi.mock("@/domains/generation/hooks/useGenerationWorkspace", () => ({
 	useGenerationWorkspace: workspaceMock.useGenerationWorkspace,
+}));
+vi.mock("@/domains/projects/api/projects", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@/domains/projects/api/projects")>()),
+	getProjectConfig: async () => ({ projectStyleSupported: true }),
 }));
 vi.mock("@/domains/generation/api/generation-presets", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@/domains/generation/api/generation-presets")>()),
@@ -69,6 +81,7 @@ describe("useGenerationSettingsForm", () => {
 	afterEach(cleanup);
 
 	beforeEach(() => {
+		localAgentsMock.agents = [];
 		localStorage.removeItem(batchGenerationSettingsStorageKey);
 		useBatchGenerationSettingsPreferenceStore.setState({ settingsByKind: {} });
 		workspaceMock.current = workspaceValue();
@@ -79,6 +92,37 @@ describe("useGenerationSettingsForm", () => {
 		presetApi.putGenerationPreset.mockReset();
 		presetApi.listGenerationPresets.mockResolvedValue([]);
 		presetApi.putGenerationPreset.mockResolvedValue({});
+	});
+
+	it("accepts and restores a local agent model in batch settings", async () => {
+		localAgentsMock.agents = [
+			{ id: "codebuddy", name: "CodeBuddy", models: [{ id: "hy3", name: "Hy3" }] },
+		];
+		useBatchGenerationSettingsPreferenceStore.getState().setSettings("image", {
+			routeId: "route-reference",
+			usePromptOptimization: true,
+			promptOptimizeItemId: "pack-optimize",
+			promptOptimizeRouteId: "local-agent/codebuddy/hy3",
+		});
+		const { result } = renderHook(() => useGenerationSettingsForm({ kind: "image" }));
+		await waitFor(() => expect(result.current.isReady).toBe(true));
+		expect(result.current.isValid).toBe(true);
+		expect(
+			batchGenerationSettingsFromValue(result.current.catalog, result.current.value)
+				?.promptOptimization,
+		).toMatchObject({
+			routeId: "local-agent/codebuddy/hy3",
+			model: "hy3",
+		});
+		const stored = useBatchGenerationSettingsPreferenceStore.getState().settingsByKind.image;
+		expect(
+			stored &&
+				rememberedImageBatchSettings(result.current.catalog, stored, promptItems)
+					?.promptOptimization,
+		).toMatchObject({
+			routeId: "local-agent/codebuddy/hy3",
+			model: "hy3",
+		});
 	});
 
 	it("restores_last_settings_for_kind", async () => {
@@ -250,7 +294,7 @@ describe("useGenerationSettingsForm", () => {
 		expect(result.current.isValid).toBe(false);
 	});
 
-	it("keeps inactive prompt drafts out of the submit value and restores them when re-enabled", async () => {
+	it("retains the optimization selection without sending it when disabled", async () => {
 		useBatchGenerationSettingsPreferenceStore.getState().setSettings("image", {
 			promptOptimizeItemId: "pack-optimize",
 			promptOptimizeRouteId: "route-text",
@@ -280,6 +324,7 @@ describe("useGenerationSettingsForm", () => {
 				useBatchGenerationSettingsPreferenceStore.getState().settingsByKind.image,
 			).toMatchObject({
 				promptOptimizeItemId: "pack-optimize",
+				promptOptimizeDirect: false,
 				promptOptimizeRouteId: "route-text",
 				promptSupplementItemIds: ["pack-style", "pack-camera"],
 				usePromptOptimization: false,
@@ -324,6 +369,99 @@ describe("useGenerationSettingsForm", () => {
 		]);
 		expect(result.current.selectedPromptOptimizationItem?.id).toBe("pack-optimize");
 		expect(result.current.selectedPromptOptimizationModel?.id).toBe("route-text");
+	});
+
+	it("keeps an old direct prompt selection inactive after reopening", async () => {
+		useBatchGenerationSettingsPreferenceStore.getState().setSettings("image", {
+			routeId: "route-reference",
+			usePromptOptimization: false,
+			promptOptimizeDirect: true,
+			promptOptimizeItemId: "pack-optimize",
+		});
+		const { result, unmount } = renderHook(() => useGenerationSettingsForm({ kind: "image" }));
+		await waitFor(() => expect(result.current.isReady).toBe(true));
+		expect(result.current.value.promptOptimization).toEqual({ enabled: false });
+		unmount();
+		const reopened = renderHook(() => useGenerationSettingsForm({ kind: "image" }));
+		await waitFor(() => expect(reopened.result.current.isReady).toBe(true));
+		expect(reopened.result.current.value.promptOptimization).toEqual({ enabled: false });
+		expect(reopened.result.current.selectedPromptOptimizationItem?.id).toBe("pack-optimize");
+	});
+
+	it("retains a library prompt when optimization is switched off and reopened", async () => {
+		const { result, unmount } = renderHook(() => useGenerationSettingsForm({ kind: "image" }));
+		await waitFor(() => expect(result.current.isReady).toBe(true));
+		act(() => result.current.setPromptOptimizationEnabled(true));
+		act(() =>
+			result.current.setPromptOptimizationFromLibrary({
+				id: "library",
+				name: "自定义",
+				prompt: "原文内容",
+			}),
+		);
+		act(() => result.current.setPromptOptimizationEnabled(false));
+		expect(result.current.value.promptOptimization).toEqual({ enabled: false });
+		await waitFor(() =>
+			expect(
+				useBatchGenerationSettingsPreferenceStore.getState().settingsByKind.image,
+			).toMatchObject({ promptOptimizeDirect: false, promptOptimizeInlinePrompt: "原文内容" }),
+		);
+		unmount();
+		const reopened = renderHook(() => useGenerationSettingsForm({ kind: "image" }));
+		await waitFor(() => expect(reopened.result.current.isReady).toBe(true));
+		expect(reopened.result.current.value.promptOptimization).toEqual({ enabled: false });
+		expect(reopened.result.current.selectedPromptOptimizationItem?.prompt).toBe("原文内容");
+		act(() => reopened.result.current.setPromptOptimizationEnabled(true));
+		expect(reopened.result.current.value.promptOptimization).toMatchObject({
+			enabled: true,
+			referencePrompt: "原文内容",
+		});
+	});
+
+	it("retains library supplements when saved settings are reopened", async () => {
+		const { result, unmount } = renderHook(() => useGenerationSettingsForm({ kind: "image" }));
+		await waitFor(() => expect(result.current.isReady).toBe(true));
+		act(() =>
+			result.current.addPromptSupplementFromLibrary({
+				id: "library",
+				name: "附加",
+				prompt: "附加原文",
+			}),
+		);
+		await waitFor(() =>
+			expect(
+				useBatchGenerationSettingsPreferenceStore.getState().settingsByKind.image,
+			).toMatchObject({
+				usePromptSupplement: true,
+				promptSupplementInlineItems: [{ referenceName: "附加", referencePrompt: "附加原文" }],
+			}),
+		);
+		unmount();
+		const reopened = renderHook(() => useGenerationSettingsForm({ kind: "image" }));
+		await waitFor(() => expect(reopened.result.current.isReady).toBe(true));
+		expect(reopened.result.current.value.promptSupplements).toEqual([
+			{ referenceName: "附加", referencePrompt: "附加原文" },
+		]);
+	});
+
+	it("persists free-form append text independently of both toggles", async () => {
+		const { result, unmount } = renderHook(() => useGenerationSettingsForm({ kind: "image" }));
+		await waitFor(() => expect(result.current.isReady).toBe(true));
+		act(() => result.current.setPromptSupplementText("补充原文"));
+		await waitFor(() =>
+			expect(
+				useBatchGenerationSettingsPreferenceStore.getState().settingsByKind.image,
+			).toMatchObject({
+				promptSupplementText: "补充原文",
+				usePromptSupplement: false,
+				usePromptOptimization: false,
+			}),
+		);
+		unmount();
+		const reopened = renderHook(() => useGenerationSettingsForm({ kind: "image" }));
+		await waitFor(() => expect(reopened.result.current.isReady).toBe(true));
+		expect(reopened.result.current.value.promptSupplementText).toBe("补充原文");
+		expect(reopened.result.current.isValid).toBe(true);
 	});
 
 	it("never_requests_standalone_style_presets", async () => {

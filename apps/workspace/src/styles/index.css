@@ -1075,7 +1075,7 @@
 		display: inline-flex;
 		width: auto;
 		min-width: 0;
-		max-width: 14rem;
+		max-width: 15.5rem;
 		height: var(--generation-control-height-lg);
 		align-items: center;
 		justify-content: flex-start;
@@ -1091,7 +1091,7 @@
 	/* The model selector carries "provider / model" (e.g. MediaGo / DeepSeek V3.2),
 	   so it needs more room than the short reasoning / mode controls. */
 	.agent-config-trigger-model {
-		max-width: 20rem;
+		max-width: 22rem;
 	}
 
 	button.agent-config-trigger > .agent-config-title {

@@ -34,6 +34,8 @@ export interface MaterialLibraryImportDialogProps {
 	) => React.ReactNode;
 	confirming?: boolean;
 	confirmLabel?: string;
+	/** 叠在其它弹窗之上时用（例如放在提示词库里选封面），把内容层抬到父弹窗之上。 */
+	contentClassName?: string;
 	description?: string;
 	/** Keep already selected assets out of the grid (the caller renders a selected section). */
 	hideSelectedAssets?: boolean;
@@ -47,6 +49,8 @@ export interface MaterialLibraryImportDialogProps {
 	 */
 	onUploadAsset?: (file: File, folderId?: string) => Promise<MediaAsset>;
 	open: boolean;
+	/** 叠在其它弹窗之上时用，把遮罩层抬到父弹窗之上。 */
+	overlayClassName?: string;
 	/** 素材库文件夹所属项目；缺省时从素材自身的 projectId 推断。 */
 	projectId?: string | null;
 	selectionMode?: "multiple" | "single";
@@ -115,12 +119,14 @@ export const MaterialLibraryImportDialog: React.FC<MaterialLibraryImportDialogPr
 	mediaAssets,
 	confirming = false,
 	confirmLabel,
+	contentClassName,
 	description,
 	onConfirmSelection,
 	onOpenChange,
 	onRefreshAssets,
 	onUploadAsset,
 	open,
+	overlayClassName,
 	projectId,
 	selectionMode = "multiple",
 	selectedAssetIds = emptyMaterialImportSelectionIds,
@@ -246,8 +252,9 @@ export const MaterialLibraryImportDialog: React.FC<MaterialLibraryImportDialogPr
 			title="从素材库中选择"
 			titleId="generation-material-import-title"
 			description={description ?? kindCopy.description}
-			className="max-h-[min(42rem,calc(100vh-2rem))]"
+			className={cn("max-h-[min(42rem,calc(100vh-2rem))]", contentClassName)}
 			closeDisabled={confirming || isUploading}
+			overlayClassName={overlayClassName}
 			onOpenChange={onOpenChange}
 			toolbar={
 				<>

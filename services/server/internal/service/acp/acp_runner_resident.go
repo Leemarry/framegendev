@@ -268,6 +268,40 @@ func (runner *acpAgentRunner) evictIdleResidentSession(sessionID string, entry *
 	}
 }
 
+// CloseSessions closes the resident ACP processes of the given sessions
+// immediately instead of waiting for the idle timeout. A residential process
+// keeps its project working directory open, which blocks moving or deleting
+// that project on Windows.
+func (runner *acpAgentRunner) CloseSessions(sessionIDs []string) error {
+	if runner == nil {
+		return nil
+	}
+	for _, raw := range sessionIDs {
+		sessionID := strings.TrimSpace(raw)
+		if sessionID == "" {
+			continue
+		}
+		runner.residentMu.Lock()
+		entry := runner.residentSessions[sessionID]
+		if entry == nil {
+			runner.residentMu.Unlock()
+			continue
+		}
+		delete(runner.residentSessions, sessionID)
+		if entry.idleTimer != nil {
+			entry.idleTimer.Stop()
+			entry.idleTimer = nil
+		}
+		runner.residentMu.Unlock()
+
+		if process := entry.takeProcess(); process != nil {
+			acpLog().Info("acp resident process closed with project", "session_id", sessionID)
+			process.Close()
+		}
+	}
+	return nil
+}
+
 func (runner *acpAgentRunner) watchResidentProcess(entry *acpResidentSessionEntry, process *acpResidentProcess) {
 	if runner == nil || entry == nil || process == nil || process.connection == nil || process.connection.Done() == nil {
 		return

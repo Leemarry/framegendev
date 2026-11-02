@@ -42,6 +42,7 @@ export interface ReferenceSelectionDialogProps {
 	selectedShortcutAssetIds?: string[];
 	shortcutGroups?: ReferenceSelectionShortcutGroup[];
 	title?: string;
+	toolbarAction?: React.ReactNode;
 	visibleKindFilters?: ReferenceKindFilter[];
 	onToggleShortcutReference?: (asset: MediaAsset) => void;
 }
@@ -86,6 +87,7 @@ interface ReferenceSelectionDialogController {
 	selectionLimitReached: boolean;
 	shortcutGroups: ReferenceSelectionShortcutGroup[];
 	title: string;
+	toolbarAction?: React.ReactNode;
 	visibleOptions: GeneratedReferenceOption[];
 	kindFilter: ReferenceKindFilter;
 	onKindFilterChange: (value: ReferenceKindFilter) => void;
@@ -121,6 +123,7 @@ const useReferenceSelectionDialogController = ({
 	selectedShortcutAssetIds = [],
 	shortcutGroups = [],
 	title = "选择参考图",
+	toolbarAction,
 	visibleKindFilters,
 }: ReferenceSelectionDialogProps): ReferenceSelectionDialogController => {
 	const kindFilters = useMemo(
@@ -204,6 +207,7 @@ const useReferenceSelectionDialogController = ({
 		selectionLimitReached,
 		shortcutGroups: visibleShortcutGroups,
 		title,
+		toolbarAction,
 		visibleOptions,
 		kindFilter,
 	};
@@ -224,28 +228,31 @@ const ReferenceSelectionDialogView: React.FC<{
 			onOpenChange={controller.onOpenChange}
 			toolbar={
 				<>
-					<input
-						id={controller.inputId}
-						type="file"
-						accept={controller.acceptedFileTypes}
-						className="sr-only"
-						disabled={controller.disabled || controller.isUploading}
-						onChange={controller.onUpload}
-					/>
-					<Button
-						type="button"
-						variant="outline"
-						size="sm"
-						disabled={controller.disabled || controller.isUploading}
-						onClick={() => document.getElementById(controller.inputId)?.click()}
-					>
-						{controller.isUploading ? (
-							<Loader2 className="size-4 animate-spin" />
-						) : (
-							<UploadCloud className="size-4" />
-						)}
-						<span>上传</span>
-					</Button>
+					<div className="flex min-w-0 flex-wrap items-center gap-2">
+						<input
+							id={controller.inputId}
+							type="file"
+							accept={controller.acceptedFileTypes}
+							className="sr-only"
+							disabled={controller.disabled || controller.isUploading}
+							onChange={controller.onUpload}
+						/>
+						<Button
+							type="button"
+							variant="outline"
+							size="sm"
+							disabled={controller.disabled || controller.isUploading}
+							onClick={() => document.getElementById(controller.inputId)?.click()}
+						>
+							{controller.isUploading ? (
+								<Loader2 className="size-4 animate-spin" />
+							) : (
+								<UploadCloud className="size-4" />
+							)}
+							<span>上传</span>
+						</Button>
+						{controller.toolbarAction}
+					</div>
 					<p
 						className={cn(
 							"shrink-0 text-xs",

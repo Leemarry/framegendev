@@ -12,11 +12,14 @@ export interface GenerationPresetPayload {
 	promptOptimization?: {
 		enabled?: boolean;
 		itemId?: string;
+		referenceName?: string;
+		referencePrompt?: string;
 		routeId?: string;
 	};
 	promptSupplement?: {
 		enabled?: boolean;
 		itemIds?: string[];
+		text?: string;
 	};
 	routeId?: string;
 	versionId?: string;
@@ -26,8 +29,14 @@ export interface GenerationPresetPayload {
 /** 应用预设时回填到表单的字段。 */
 export interface GenerationPresetRestore {
 	params: Record<string, unknown>;
-	promptOptimization: { enabled: boolean; itemId: string | null; routeId: string };
-	promptSupplement: { enabled: boolean; itemIds: string[] };
+	promptOptimization: {
+		enabled: boolean;
+		itemId: string | null;
+		routeId: string;
+		referenceName?: string;
+		referencePrompt?: string;
+	};
+	promptSupplement: { enabled: boolean; itemIds: string[]; text?: string };
 	routeId: string;
 }
 
@@ -57,11 +66,20 @@ export function generationPresetRestoreFromPayload(
 		promptOptimization: {
 			enabled: promptOptimization.enabled === true,
 			itemId: readString(promptOptimization.itemId) || null,
+			...(readString(promptOptimization.referenceName)
+				? { referenceName: readString(promptOptimization.referenceName) }
+				: {}),
+			...(readString(promptOptimization.referencePrompt)
+				? { referencePrompt: readString(promptOptimization.referencePrompt) }
+				: {}),
 			routeId: readString(promptOptimization.routeId),
 		},
 		promptSupplement: {
 			enabled: promptSupplement.enabled === true,
 			itemIds,
+			...(typeof promptSupplement.text === "string" && promptSupplement.text
+				? { text: promptSupplement.text }
+				: {}),
 		},
 		routeId: readString(payload.routeId),
 	};

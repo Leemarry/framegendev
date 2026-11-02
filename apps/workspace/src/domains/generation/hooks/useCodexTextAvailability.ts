@@ -1,7 +1,6 @@
-import useSWR from "swr";
-import { codexRuntimeKey, getCodexRuntime } from "@/domains/settings/api/settings";
+import { useLocalTextAgents } from "./useLocalTextAgents";
 
 export const useCodexTextAvailability = () => {
-	const { data, error } = useSWR(codexRuntimeKey, getCodexRuntime, { shouldRetryOnError: false });
-	return !error && data?.state === "ok";
+	const { agents } = useLocalTextAgents();
+	return agents.some((agent) => agent.id === "codex");
 };

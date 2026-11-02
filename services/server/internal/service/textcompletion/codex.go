@@ -70,6 +70,9 @@ func (backend *CodexBackend) Complete(ctx context.Context, request Request) (Res
 	}
 
 	developerInstructions := utilityInstructions()
+	if len(request.ReferenceURLs) > 0 {
+		developerInstructions += "\n\nThis task includes image inputs. Analyze the supplied images; return only text."
+	}
 	if instruction := strings.TrimSpace(request.SystemInstruction); instruction != "" {
 		developerInstructions += "\n\n" + instruction
 	}
@@ -104,12 +107,13 @@ func (backend *CodexBackend) Complete(ctx context.Context, request Request) (Res
 			ID string `json:"id"`
 		} `json:"turn"`
 	}
+	input := []map[string]any{{"type": "text", "text": prompt}}
+	for _, reference := range request.ReferenceURLs {
+		input = append(input, map[string]any{"type": "image", "url": reference})
+	}
 	if err := session.Call(ctx, "turn/start", map[string]any{
 		"threadId": threadID,
-		"input": []map[string]any{{
-			"type": "text",
-			"text": prompt,
-		}},
+		"input":    input,
 	}, &turnResponse); err != nil {
 		return Result{}, fmt.Errorf("starting Codex text turn: %w", err)
 	}

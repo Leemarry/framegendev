@@ -638,6 +638,44 @@ describe("agent store item identity", () => {
 			itemId: expect.any(String),
 		});
 	});
+
+	it("keeps the restored transcript when a running session receives a new root id", () => {
+		const store = useAgentStore.getState();
+		store.hydrateAgentChatState(
+			[
+				{
+					id: "question",
+					role: "user",
+					content: "之前的问题",
+					kind: "message",
+					status: "complete",
+				},
+				{
+					id: "answer",
+					role: "assistant",
+					content: "之前的回答",
+					kind: "message",
+					status: "complete",
+				},
+			],
+			[],
+			{ sessionId: "session-1", running: true },
+		);
+		store.bindRootRun("run-old");
+		store.bindRootRun("run-new");
+		store.recordRuntimeLog(
+			{ content: "运行日志", status: "completed", toolCallId: "log-1" },
+			"run-new",
+		);
+
+		expect(selectAgentMessages(useAgentStore.getState())).toEqual(
+			expect.arrayContaining([
+				expect.objectContaining({ id: "question", content: "之前的问题" }),
+				expect.objectContaining({ id: "answer", content: "之前的回答" }),
+			]),
+		);
+		expect(useAgentStore.getState().rootRunId).toBe("run-new");
+	});
 });
 
 describe("agent store pending user turns", () => {

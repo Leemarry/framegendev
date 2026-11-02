@@ -220,6 +220,13 @@ export interface AgentState {
 	setSessionId: (sessionId: string) => void;
 	startRun: (content: string, metadata?: AgentMessageMetadata) => void;
 	addUserMessage: (content: string, metadata?: AgentMessageMetadata) => void;
+	/**
+	 * Reconciles the backend's `agent.user.message` echo into the active
+	 * conversation. The optimistic bubble is the canonical copy, so an existing
+	 * user turn with the same text is only attributed (never duplicated); a
+	 * transcript that lost the bubble (hydrate/reset) gets it back.
+	 */
+	reconcileUserTurn: (content: string, runId?: string, identity?: AgentItemIdentity) => void;
 	beginPendingRun: () => void;
 	addA2UIMessage: (
 		payload: AgentA2UIPayload,

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 
 	coregeneration "github.com/mediago-dev/mediago-drama/packages/core/pkg/generation"
+	mediamcp "github.com/mediago-dev/mediago-drama/packages/mcp/pkg/mcp"
 )
 
 // GenerationModelsResponse returns the generation catalog.
@@ -59,32 +60,52 @@ type GenerationMessageRequest struct {
 	// contract (段内时长、镜头时间) lives on that line, so validation reads it
 	// from the document instead of requiring the caller to repeat it inside the
 	// editable prompt body. Server-filled, never accepted from a client.
-	DocumentSectionHeading string                               `json:"-"`
-	CapabilityID           string                               `json:"capabilityId,omitempty"`
-	ResourceType           string                               `json:"resourceType,omitempty"`
-	NotificationTarget     *GenerationNotificationTarget        `json:"notificationTarget,omitempty"`
-	RouteID                string                               `json:"routeId"`
-	FamilyID               string                               `json:"familyId,omitempty"`
-	VersionID              string                               `json:"versionId,omitempty"`
-	Provider               string                               `json:"provider,omitempty"`
-	TextExecutor           string                               `json:"textExecutor,omitempty"`
-	ModelID                string                               `json:"modelId"`
-	Model                  string                               `json:"model"`
-	Prompt                 string                               `json:"prompt"`
-	PromptSupplements      []GenerationPromptSupplementRequest  `json:"promptSupplements,omitempty"`
-	AssetTitle             string                               `json:"assetTitle,omitempty"`
-	ReferenceURLs          []string                             `json:"referenceUrls"`
-	ReferenceMedia         []coregeneration.ReferenceMedia      `json:"referenceMedia,omitempty"`
-	ReferenceAssetIDs      []string                             `json:"referenceAssetIds"`
-	ReferenceBindings      []GenerationReferenceBinding         `json:"referenceBindings,omitempty"`
-	Params                 map[string]any                       `json:"params"`
-	PromptOptimization     *GenerationPromptOptimizationRequest `json:"promptOptimization,omitempty"`
+	DocumentSectionHeading           string                               `json:"-"`
+	CapabilityID                     string                               `json:"capabilityId,omitempty"`
+	ResourceType                     string                               `json:"resourceType,omitempty"`
+	NotificationTarget               *GenerationNotificationTarget        `json:"notificationTarget,omitempty"`
+	RouteID                          string                               `json:"routeId"`
+	FamilyID                         string                               `json:"familyId,omitempty"`
+	VersionID                        string                               `json:"versionId,omitempty"`
+	Provider                         string                               `json:"provider,omitempty"`
+	TextExecutor                     string                               `json:"textExecutor,omitempty"`
+	ModelID                          string                               `json:"modelId"`
+	Model                            string                               `json:"model"`
+	Prompt                           string                               `json:"prompt"`
+	PromptSupplements                []GenerationPromptSupplementRequest  `json:"promptSupplements,omitempty"`
+	ProjectStyle                     *GenerationProjectStyleSelection     `json:"projectStyle,omitempty"`
+	ProjectStyleBasePrompt           *string                              `json:"-"`
+	ProjectStyleResolvedReferenceIDs []string                             `json:"-"`
+	AssetTitle                       string                               `json:"assetTitle,omitempty"`
+	ReferenceURLs                    []string                             `json:"referenceUrls"`
+	ReferenceMedia                   []coregeneration.ReferenceMedia      `json:"referenceMedia,omitempty"`
+	ReferenceAssetIDs                []string                             `json:"referenceAssetIds"`
+	ReferenceBindings                []GenerationReferenceBinding         `json:"referenceBindings,omitempty"`
+	Params                           map[string]any                       `json:"params"`
+	PromptOptimization               *GenerationPromptOptimizationRequest `json:"promptOptimization,omitempty"`
 	// PromptOptimizationMeta is filled by the server once it has identified a
 	// storyboard optimization. It carries the original segment, the previous
 	// shot context and the snapshot metadata through the text task; it is never
 	// serialized to the client.
 	PromptOptimizationMeta *GenerationPromptOptimizationMeta `json:"-"`
 	SourceRefs             []ContentSourceRef                `json:"sourceRefs,omitempty"`
+}
+
+// GenerationProjectStyleSnapshot records the confirmed style used by a task.
+type GenerationProjectStyleSnapshot struct {
+	Version           string                                `json:"version"`
+	Name              string                                `json:"name"`
+	Prompt            string                                `json:"prompt"`
+	ReferenceAssetIDs []string                              `json:"referenceAssetIds,omitempty"`
+	ReferenceAssets   []mediamcp.ProjectStyleAssetReference `json:"referenceAssets,omitempty"`
+}
+
+// GenerationProjectStyleSelection selects a project style for one request.
+type GenerationProjectStyleSelection struct {
+	Mode         string                          `json:"mode"`
+	Version      string                          `json:"version,omitempty"`
+	Snapshot     *GenerationProjectStyleSnapshot `json:"snapshot,omitempty"`
+	UseReference bool                            `json:"useReference,omitempty"`
 }
 
 // ContentSourceRef identifies formal content inserted from an installed pack.
@@ -196,19 +217,21 @@ type GenerationReferenceBinding struct {
 
 // GenerationPromptOptimizationRequest configures server-side prompt optimization before generation.
 type GenerationPromptOptimizationRequest struct {
-	ConversationID    string         `json:"sessionId,omitempty"`
-	ScopeID           string         `json:"scopeId,omitempty"`
-	ConversationTitle string         `json:"conversationTitle,omitempty"`
-	ProjectID         string         `json:"projectId,omitempty"`
-	CapabilityID      string         `json:"capabilityId,omitempty"`
-	Executor          string         `json:"executor,omitempty"`
-	RouteID           string         `json:"routeId"`
-	Model             string         `json:"model,omitempty"`
-	ReferenceID       string         `json:"referenceId,omitempty"`
-	ReferenceName     string         `json:"referenceName,omitempty"`
-	ReferencePrompt   string         `json:"referencePrompt"`
-	Instructions      string         `json:"instructions,omitempty"`
-	Params            map[string]any `json:"params,omitempty"`
+	ConversationID    string `json:"sessionId,omitempty"`
+	ScopeID           string `json:"scopeId,omitempty"`
+	ConversationTitle string `json:"conversationTitle,omitempty"`
+	ProjectID         string `json:"projectId,omitempty"`
+	CapabilityID      string `json:"capabilityId,omitempty"`
+	Executor          string `json:"executor,omitempty"`
+	RouteID           string `json:"routeId"`
+	Model             string `json:"model,omitempty"`
+	ReferenceID       string `json:"referenceId,omitempty"`
+	ReferenceName     string `json:"referenceName,omitempty"`
+	ReferencePrompt   string `json:"referencePrompt"`
+	// 优化参考只有一条：它决定改写基线（画风、镜头语言）。版式这类不能被
+	// 改写的硬约束走 PromptSupplements，由服务端在优化之后原样追加。
+	Instructions string         `json:"instructions,omitempty"`
+	Params       map[string]any `json:"params,omitempty"`
 	// TargetKind is the media kind the optimized prompt is meant for. It decides
 	// whether the server applies the video optimizer and the storyboard contract.
 	TargetKind string `json:"targetKind,omitempty"`
@@ -440,49 +463,51 @@ type GenerationUsage struct {
 
 // GenerationTaskRecord is a persisted generation task.
 type GenerationTaskRecord struct {
-	ID                         string                          `json:"id"`
-	BatchID                    string                          `json:"batchId,omitempty"`
-	BatchItemID                string                          `json:"batchItemId,omitempty"`
-	BatchIndex                 int                             `json:"batchIndex,omitempty"`
-	ProviderTaskID             string                          `json:"providerTaskId,omitempty"`
-	ProviderConfigVersion      string                          `json:"-"`
-	ProviderConfigSnapshotJSON string                          `json:"-"`
-	ConversationID             string                          `json:"sessionId,omitempty"`
-	ProjectID                  string                          `json:"projectId,omitempty"`
-	DocumentID                 string                          `json:"documentId,omitempty"`
-	SectionID                  string                          `json:"sectionId,omitempty"`
-	CapabilityID               string                          `json:"capabilityId,omitempty"`
-	ResourceType               string                          `json:"resourceType,omitempty"`
-	Kind                       string                          `json:"kind" ts:"Kind"`
-	RouteID                    string                          `json:"routeId"`
-	FamilyID                   string                          `json:"familyId"`
-	VersionID                  string                          `json:"versionId"`
-	Provider                   string                          `json:"provider"`
-	ModelID                    string                          `json:"modelId"`
-	Model                      string                          `json:"model"`
-	Prompt                     string                          `json:"prompt"`
-	SourceRefs                 []ContentSourceRef              `json:"sourceRefs,omitempty"`
-	AssetTitle                 string                          `json:"assetTitle,omitempty"`
-	ReferenceURLs              []string                        `json:"referenceUrls"`
-	ReferenceMedia             []coregeneration.ReferenceMedia `json:"referenceMedia,omitempty"`
-	ReferenceAssetIDs          []string                        `json:"referenceAssetIds"`
-	Params                     map[string]any                  `json:"params"`
-	Status                     string                          `json:"status"`
-	Message                    string                          `json:"message"`
-	Text                       string                          `json:"text,omitempty"`
-	Assets                     []GenerationAsset               `json:"assets"`
-	DeletedAssetSlots          []int                           `json:"deletedAssetSlots,omitempty"`
-	Usage                      GenerationUsage                 `json:"usage"`
-	Error                      string                          `json:"error,omitempty"`
-	ErrorCode                  string                          `json:"errorCode,omitempty"`
-	ErrorType                  string                          `json:"errorType,omitempty"`
-	Retryable                  bool                            `json:"retryable,omitempty"`
-	CreatedAt                  string                          `json:"createdAt"`
-	UpdatedAt                  string                          `json:"updatedAt"`
-	DurationMS                 int64                           `json:"durationMs,omitempty"`
-	Attempts                   []GenerationTaskAttemptRecord   `json:"attempts,omitempty"`
-	RetryCount                 int                             `json:"retryCount"`
-	LastAttemptAt              string                          `json:"lastAttemptAt,omitempty"`
+	ID                         string                           `json:"id"`
+	BatchID                    string                           `json:"batchId,omitempty"`
+	BatchItemID                string                           `json:"batchItemId,omitempty"`
+	BatchIndex                 int                              `json:"batchIndex,omitempty"`
+	ProviderTaskID             string                           `json:"providerTaskId,omitempty"`
+	ProviderConfigVersion      string                           `json:"-"`
+	ProviderConfigSnapshotJSON string                           `json:"-"`
+	ConversationID             string                           `json:"sessionId,omitempty"`
+	ProjectID                  string                           `json:"projectId,omitempty"`
+	DocumentID                 string                           `json:"documentId,omitempty"`
+	SectionID                  string                           `json:"sectionId,omitempty"`
+	CapabilityID               string                           `json:"capabilityId,omitempty"`
+	ResourceType               string                           `json:"resourceType,omitempty"`
+	Kind                       string                           `json:"kind" ts:"Kind"`
+	RouteID                    string                           `json:"routeId"`
+	FamilyID                   string                           `json:"familyId"`
+	VersionID                  string                           `json:"versionId"`
+	Provider                   string                           `json:"provider"`
+	ModelID                    string                           `json:"modelId"`
+	Model                      string                           `json:"model"`
+	Prompt                     string                           `json:"prompt"`
+	ProjectStyle               *GenerationProjectStyleSelection `json:"projectStyle,omitempty"`
+	ProjectStyleBasePrompt     *string                          `json:"projectStyleBasePrompt,omitempty"`
+	SourceRefs                 []ContentSourceRef               `json:"sourceRefs,omitempty"`
+	AssetTitle                 string                           `json:"assetTitle,omitempty"`
+	ReferenceURLs              []string                         `json:"referenceUrls"`
+	ReferenceMedia             []coregeneration.ReferenceMedia  `json:"referenceMedia,omitempty"`
+	ReferenceAssetIDs          []string                         `json:"referenceAssetIds"`
+	Params                     map[string]any                   `json:"params"`
+	Status                     string                           `json:"status"`
+	Message                    string                           `json:"message"`
+	Text                       string                           `json:"text,omitempty"`
+	Assets                     []GenerationAsset                `json:"assets"`
+	DeletedAssetSlots          []int                            `json:"deletedAssetSlots,omitempty"`
+	Usage                      GenerationUsage                  `json:"usage"`
+	Error                      string                           `json:"error,omitempty"`
+	ErrorCode                  string                           `json:"errorCode,omitempty"`
+	ErrorType                  string                           `json:"errorType,omitempty"`
+	Retryable                  bool                             `json:"retryable,omitempty"`
+	CreatedAt                  string                           `json:"createdAt"`
+	UpdatedAt                  string                           `json:"updatedAt"`
+	DurationMS                 int64                            `json:"durationMs,omitempty"`
+	Attempts                   []GenerationTaskAttemptRecord    `json:"attempts,omitempty"`
+	RetryCount                 int                              `json:"retryCount"`
+	LastAttemptAt              string                           `json:"lastAttemptAt,omitempty"`
 }
 
 // GenerationTaskAttemptRecord is a stored task attempt.

@@ -33,6 +33,7 @@ const testState = vi.hoisted(() => ({
 	runtimeConfigError: null as unknown,
 	runtimeIsValidating: false,
 	runtimeMutate: vi.fn(),
+	runtimeSWRKey: undefined as unknown,
 	runtimeSWRConfig: undefined as { shouldRetryOnError?: boolean } | undefined,
 	setSettingsTab: vi.fn(),
 	livePlanProps: undefined as { isRunning: boolean; messages: Array<{ id: string }> } | undefined,
@@ -47,9 +48,14 @@ vi.mock("@/domains/agent/components/chat/AgentAttachments", async (importOrigina
 });
 
 vi.mock("swr", () => ({
-	default: (key: string | null, _fetcher?: unknown, config?: { shouldRetryOnError?: boolean }) => {
-		if (key?.endsWith("/runtime-config")) {
+	default: (
+		key: string | readonly string[] | null,
+		_fetcher?: unknown,
+		config?: { shouldRetryOnError?: boolean },
+	) => {
+		if ((Array.isArray(key) ? key[0] : key)?.endsWith("/runtime-config")) {
 			testState.runtimeSWRConfig = config;
+			testState.runtimeSWRKey = key;
 			return {
 				data: testState.runtimeConfig,
 				error: testState.runtimeConfigError,
@@ -260,6 +266,21 @@ describe("AgentChat runtime config persistence", () => {
 		testState.livePlanProps = undefined;
 		attachmentMock.readAgentAttachment.mockReset();
 		vi.resetModules();
+	});
+
+	it("uses a separate runtime cache after switching Agent and hides mismatched models", async () => {
+		testState.activeBackendId = "codebuddy";
+		testState.runtimeConfig = { ...defaultRuntimeConfig(), backendId: "dsh" };
+		const { AgentChat } = await import("./AgentChat");
+		renderAgentChat(AgentChat);
+		await waitFor(() =>
+			expect(testState.runtimeSWRKey).toEqual([
+				"/projects/project-1/agent/runtime-config",
+				"codebuddy",
+			]),
+		);
+		expect(screen.getByTestId("composer-form").dataset.hasReasoning).toBe("false");
+		expect(screen.getByTestId("composer-form").dataset.selectedModel).toBe("");
 	});
 
 	it("places the live plan between the empty state and composer", async () => {

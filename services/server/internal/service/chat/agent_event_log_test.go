@@ -74,6 +74,49 @@ func (provider testProjectProvider) ProjectDir(projectID string) (string, error)
 	return dir, nil
 }
 
+func TestCloseProjectAgentSessionsReleasesTheProjectDirectory(t *testing.T) {
+	store := newTestChatStore(t)
+	projectID := "project-session-lock"
+	if _, err := store.AppendAgentEvent(AgentEvent{
+		ID:        "event-user",
+		SessionID: "session-locked",
+		ProjectID: projectID,
+		RunID:     "run-1",
+		Type:      "agent.user.message",
+		Message:   "第一条",
+		CreatedAt: "2026-11-02T00:00:00Z",
+	}); err != nil {
+		t.Fatalf("appending event: %v", err)
+	}
+	sessionLog, err := store.agentSessionHistoryPathFor(projectID, "session-locked")
+	if err != nil {
+		t.Fatalf("resolving session log path: %v", err)
+	}
+	projectDir := filepath.Join(store.dir, projectID)
+	if _, err := os.Stat(sessionLog); err != nil {
+		t.Fatalf("session log missing before release: %v", err)
+	}
+
+	if err := store.CloseProjectAgentSessions(projectID); err != nil {
+		t.Fatalf("closing project agent sessions: %v", err)
+	}
+
+	// Windows refuses to rename a directory while any file inside it still has an
+	// open handle, so a successful move proves the writer was released.
+	moved := projectDir + "-moved"
+	if err := os.Rename(projectDir, moved); err != nil {
+		t.Fatalf("renaming project directory after release: %v", err)
+	}
+	releasedLog := filepath.Join(moved, strings.TrimPrefix(sessionLog, projectDir+string(filepath.Separator)))
+	data, err := os.ReadFile(releasedLog)
+	if err != nil {
+		t.Fatalf("reading released session log: %v", err)
+	}
+	if !strings.Contains(string(data), "第一条") {
+		t.Fatalf("session log = %q, want the buffered event flushed to disk", data)
+	}
+}
+
 func TestAgentChatSnapshotIncludesAllRootRunsInProjectSession(t *testing.T) {
 	store := newTestChatStore(t)
 	projectID := "project-chat-history"

@@ -180,10 +180,12 @@ export const DocumentMentionHoverPopover: React.FC<DocumentMentionHoverPopoverPr
 		[clearCloseTimer],
 	);
 
+	// 这一层要把父容器的高度继续往下传：包着的提示词编辑器靠 `h-full` 撑满父级再自己滚动，
+	// 根节点若是 auto 高度，编辑器会「内容多高就多高」，被外层 overflow-hidden 裁掉且滚不动。
 	return (
 		<div
 			ref={rootRef}
-			className="relative min-w-0"
+			className="relative h-full min-w-0"
 			onPointerOver={handlePointerOver}
 			onPointerLeave={scheduleCloseMentionPopover}
 		>

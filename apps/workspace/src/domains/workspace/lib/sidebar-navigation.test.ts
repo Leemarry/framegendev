@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
 	isRootScreen,
+	isStudioContentScreen,
 	resolveSidebarScreen,
 	sidebarStackScreen,
 	studioTabFromPath,
@@ -8,9 +9,11 @@ import {
 } from "@/domains/workspace/lib/sidebar-navigation";
 
 describe("sidebar navigation", () => {
-	it("uses work mode to resolve the root shell", () => {
+	it("resolves the root path to projects regardless of work mode", () => {
+		// `/` 永远是项目管理；创作首页只活在 /toolbox，否则两个页面共用一个 URL。
 		expect(resolveSidebarScreen("/", "", { workMode: "agent", projectId: null })).toBe("projects");
-		expect(resolveSidebarScreen("/", "", { workMode: "studio", projectId: null })).toBe(
+		expect(resolveSidebarScreen("/", "", { workMode: "studio", projectId: null })).toBe("projects");
+		expect(resolveSidebarScreen("/toolbox", "", { workMode: "studio", projectId: null })).toBe(
 			"studio-types",
 		);
 	});
@@ -28,6 +31,8 @@ describe("sidebar navigation", () => {
 
 	it("uses explicit studio path segments for generation conversations", () => {
 		expect(resolveSidebarScreen("/toolbox/image", "", { workMode: "studio" })).toBe("studio-types");
+		// 风格反推是创作首页工具区里的独立页，归属 studio 首页这一屏。
+		expect(resolveSidebarScreen("/style-reverse", "", { workMode: "studio" })).toBe("studio-types");
 		expect(resolveSidebarScreen("/toolbox/audio-transcribe", "", { workMode: "studio" })).toBe(
 			"studio-types",
 		);
@@ -79,6 +84,16 @@ describe("sidebar navigation", () => {
 		expect(isRootScreen("projects")).toBe(true);
 		expect(isRootScreen("studio-types")).toBe(true);
 		expect(isRootScreen("asset-library")).toBe(false);
+	});
+
+	it("只把创作那一屏的搜索算作创作内容搜索", () => {
+		// 创作侧栏的「全局搜索」搜的是生成会话/生成记录，项目侧栏搜的是文档，
+		// 同一个按钮在两个域里必须是两份结果。
+		expect(isStudioContentScreen("studio-types")).toBe(true);
+		expect(isStudioContentScreen("studio-conversations")).toBe(true);
+		expect(isStudioContentScreen("projects")).toBe(false);
+		expect(isStudioContentScreen("project")).toBe(false);
+		expect(isStudioContentScreen("generation-history")).toBe(true);
 	});
 
 	it("falls back to a rendered panel for screens that have no panel yet", () => {

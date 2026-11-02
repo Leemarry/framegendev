@@ -107,7 +107,7 @@ func TestCreateGenerationMessageAppliesPromptSupplements(t *testing.T) {
 	}
 }
 
-func TestCreatePromptOptimizedGenerationMessageAppliesPromptSupplementsBeforeOptimization(t *testing.T) {
+func TestCreatePromptOptimizedGenerationMessageAppendsPromptSupplementsAfterOptimization(t *testing.T) {
 	workflow := newPromptSupplementsTestWorkflow(t)
 	imageProvider := &recordingPromptSupplementsProvider{started: make(chan coregeneration.Request, 1)}
 	var textRequest coregeneration.Request
@@ -148,15 +148,16 @@ func TestCreatePromptOptimizedGenerationMessageAppliesPromptSupplementsBeforeOpt
 	if err != nil || status != http.StatusOK {
 		t.Fatalf("CreatePromptOptimizedGenerationMessage() status = %d error = %v", status, err)
 	}
-	if !strings.Contains(textRequest.Prompt, "用户的输入：\nbase prompt\n\ncinematic lighting") {
-		t.Fatalf("optimization prompt = %q, want appended supplement", textRequest.Prompt)
+	if !strings.Contains(textRequest.Prompt, "用户的输入：\nbase prompt\n") {
+		t.Fatalf("optimization prompt = %q, want untouched user input", textRequest.Prompt)
+	}
+	if strings.Contains(textRequest.Prompt, "cinematic lighting") {
+		t.Fatalf("optimization prompt = %q, supplements must not enter the rewrite", textRequest.Prompt)
 	}
 	imageRequest := waitForPromptSupplementsProviderRequest(t, imageProvider.started)
-	if response.OptimizedPrompt != "optimized prompt" || imageRequest.Prompt != "optimized prompt" {
+	if response.OptimizedPrompt != "optimized prompt" ||
+		imageRequest.Prompt != "optimized prompt\n\ncinematic lighting" {
 		t.Fatalf("response = %+v, image prompt = %q", response, imageRequest.Prompt)
-	}
-	if strings.Contains(imageRequest.Prompt, "cinematic lighting") {
-		t.Fatalf("image prompt = %q, supplement was applied twice", imageRequest.Prompt)
 	}
 }
 

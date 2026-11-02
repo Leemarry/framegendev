@@ -11,10 +11,16 @@ describe("app route descriptor", () => {
 			sidebarScreen: "projects",
 			title: "项目管理",
 		});
+		// `/` 永远是项目管理；创作首页只活在 /toolbox，两个页面不能共用 URL。
 		expect(resolveAppRouteDescriptor("/", "", { workMode: "studio" })).toMatchObject({
 			level: 1,
+			sidebarScreen: "projects",
+			title: "项目管理",
+		});
+		expect(resolveAppRouteDescriptor("/toolbox", "", { workMode: "studio" })).toMatchObject({
+			level: 1,
 			sidebarScreen: "studio-types",
-			title: "生成历史",
+			title: "创作工作台",
 		});
 	});
 

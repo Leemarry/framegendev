@@ -8,6 +8,7 @@ import {
 import type React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { GenerationEntry } from "@/domains/generation/hooks/useGenerationWorkspace.helpers";
+import { pendingResourceGenerationStatus } from "@/domains/generation/lib/resource-generation-status";
 import { ConfirmDialog } from "@/shared/components/callable/ConfirmDialog";
 import { HistoryGenerationList } from "./MediaGenerationHistory";
 
@@ -159,6 +160,45 @@ describe("HistoryGenerationList", () => {
 
 	afterEach(() => {
 		cleanup();
+	});
+
+	it("says 生成中 instead of 暂无生成历史 while the section is generating elsewhere", () => {
+		render(
+			<HistoryGenerationList
+				activeEntryId={null}
+				deletingEntryIds={[]}
+				entries={[]}
+				kind="image"
+				pendingActivity={pendingResourceGenerationStatus({
+					message: "正在优化提示词",
+					taskId: "batch:batch-1:item-1",
+				})}
+				selectedAssetKeys={[]}
+				onDeleteEntry={vi.fn()}
+				onSelectEntry={vi.fn()}
+				variant="list"
+			/>,
+		);
+
+		expect(screen.getByText("生成中")).toBeTruthy();
+		expect(screen.getByText("正在优化提示词")).toBeTruthy();
+		expect(screen.queryByText("暂无生成历史。")).toBeNull();
+	});
+
+	it("keeps the empty state when nothing is pending", () => {
+		render(
+			<HistoryGenerationList
+				activeEntryId={null}
+				deletingEntryIds={[]}
+				entries={[]}
+				kind="image"
+				selectedAssetKeys={[]}
+				onDeleteEntry={vi.fn()}
+				onSelectEntry={vi.fn()}
+			/>,
+		);
+
+		expect(screen.getByText("暂无生成历史。")).toBeTruthy();
 	});
 
 	it("renders generated video history items with a video thumbnail", () => {

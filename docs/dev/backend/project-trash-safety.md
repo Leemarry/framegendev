@@ -27,18 +27,39 @@
   `ErrProjectFilesInUse`；
 - 失败路径结束时，磁盘状态与操作前一致：源目录完整、回收站无残留。
 
-调用方 `DeleteProject` 不再把这种情况当 500，`handlers/projects_list.go` 映射为
-**409 + 「项目文件正被占用，请先关闭该项目的智能体会话后重试」**。
+调用方 `DeleteProject` 不再把这种情况当 500。
 
 回归测试：`TestProjectTrashMoveRestoresSourceWhenFileCannotBeRemoved`
 （`project_trash_files_test.go`），用 `removeFile` 注入删除失败，断言两份文档仍在原路径、
 回收站目录为空。
 
+## 删除项目前先自动释放会话（2026-11-02）
+
+不再要求用户先去关聊天面板。`document.Service.trashProject` 在拿写锁**之前**调用
+`projectSessionReleaser`（`app.go` 里装上的钩子），做两件事：
+
+1. `chat.Service.CloseProjectAgentSessions(projectID)`：flush 并关闭该项目
+   `.mediago-drama/agent-sessions/*.jsonl` 的**常驻 buffered writer**，同时丢弃该前缀下的
+   `eventReadCursors` / `chatProjectionCache`（文件保留，恢复项目时会重新读）。
+2. `agent.AgentRuntime.ReleaseProject(projectID)`：取消该项目所有非终态 run，并
+   `CloseSessions` 掉常驻 ACP 进程（codex/opencode 的 resident process 以项目目录为 cwd）。
+
+真正的占用者就是**服务端自己的 writer**：`agentEventWriter` 打开 jsonl 后一直不关，
+Windows 上目录里有句柄就 `os.Rename` 失败（`Access is denied`），跟 dsh-acp 无关。
+关闭之后同一目录可以正常 rename（回归测试
+`TestCloseProjectAgentSessionsReleasesTheProjectDirectory`）。
+
+搬目录走 `moveProjectDirToTrashWithRetry`：取消 run 后 ACP 子进程是异步退出的，句柄可能晚
+几百毫秒才释放，所以对 `ErrProjectFilesInUse` 重试 3 次（150ms / 300ms）。彻底删除回收站里的
+项目走 `permanentlyDeleteProject`，同样先释放。
+
+仍失败时才返回 `ErrProjectFilesInUse`，`handlers/projects_list.go` 映射为
+**409 + 「项目文件仍被其他进程占用，请稍后重试」**（不再让用户去关会话）。
+
 ## 使用与排查约定
 
-- 删除项目前先关闭该项目的智能体会话，否则会得到 409（这是刻意的，避免半删）。
-- 判断是否被占用：`agent-sessions/session-*.jsonl` 能否以独占方式打开；占用者通常是
-  `dsh-acp.exe`。
+- 删除/彻底删除项目会自动取消该项目的 Agent 运行并关闭会话记录句柄，不需要手动关面板。
+- 仍出现 409 时，占用者通常是外部程序（编辑器、杀毒、同步盘）持有项目目录内的文件。
 - 回收站里出现同一 `projectId` 的多份 `<stamp>-<projectId>-<name>` 目录 = 历史上发生过
   失败重试。DB 只引用其中一份（`trashProjectDir`），其余是垃圾，清理前要先确认哪一份内容最完整
   （失败副本可能比正式副本更全，因为源目录在半删过程中还在被写入）。

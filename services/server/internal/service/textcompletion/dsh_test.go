@@ -137,3 +137,14 @@ func TestDSHBackendRequiresRunner(t *testing.T) {
 		t.Fatalf("Complete() error = %v, want ErrUnavailable", err)
 	}
 }
+
+func TestDSHBackendUsesSelectedProviderAndModel(t *testing.T) {
+	runner := &fakeRunner{events: []dshacp.Event{{Type: dshacp.EventTypeText, Text: "ok"}}}
+	_, err := NewDSHBackend(runner, "").Complete(context.Background(), Request{Prompt: "rewrite", Model: "chosen-relay/chosen-model"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if runner.request.ModelProvider != "chosen-relay" || runner.request.Model != "chosen-model" {
+		t.Fatalf("wrong selected route: %#v", runner.request)
+	}
+}

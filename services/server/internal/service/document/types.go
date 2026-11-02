@@ -185,7 +185,12 @@ type Service struct {
 	initErr   error
 
 	// generatedAssetCounter is optional; nil disables the generated-asset count on resources.
-	generatedAssetCounter GeneratedAssetCounter
+	generatedAssetCounter          GeneratedAssetCounter
+	projectStyleReferenceValidator func(projectID, assetID string) (mediamcp.ProjectStyleAssetReference, error)
+	projectStyleReferenceRestorer  func(projectID string, reference mediamcp.ProjectStyleAssetReference) (string, error)
+	// projectSessionReleaser is optional; it cancels a project's agent work and
+	// releases the files it keeps open before the directory is moved.
+	projectSessionReleaser func(projectID string)
 
 	// fileCache memoizes markdown file contents across scans (guards itself).
 	fileCache *markdownFileCache
@@ -193,6 +198,28 @@ type Service struct {
 	// project. They are only accessed under mu by computeSyncDeltaUnlocked.
 	docHashes        map[string]map[string]string
 	folderSignatures map[string]string
+}
+
+// SetProjectStyleReferenceRestorer installs verified project asset recovery.
+func (store *Service) SetProjectStyleReferenceRestorer(restore func(projectID string, reference mediamcp.ProjectStyleAssetReference) (string, error)) {
+	store.projectStyleReferenceRestorer = restore
+}
+
+// SetProjectStyleReferenceValidator installs the media reference validation boundary.
+func (store *Service) SetProjectStyleReferenceValidator(validate func(projectID, assetID string) (mediamcp.ProjectStyleAssetReference, error)) {
+	store.projectStyleReferenceValidator = validate
+}
+
+// SetProjectSessionReleaser installs a hook that cancels the project's agent
+// work and closes the session files it keeps open. Moving a project directory
+// fails on Windows while such a handle exists, so trashing a project releases
+// them first instead of asking the user to close the chat panel.
+//
+// The hook must be installed at startup and must not take this service's lock:
+// it is invoked before the write lock in trashProject because resolving the
+// project directory re-enters this service for reads.
+func (store *Service) SetProjectSessionReleaser(release func(projectID string)) {
+	store.projectSessionReleaser = release
 }
 
 // NewService returns a document service backed by a workspace repository.

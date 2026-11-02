@@ -2,6 +2,7 @@ package document
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -69,6 +70,147 @@ func TestWorkspaceStateServiceProjectConfig(t *testing.T) {
 	}
 	if empty.Changed || empty.Config.Overview.CategoryDefaults["extra"] != "video-cinematic-shot" {
 		t.Fatalf("empty result = %#v, want unchanged category defaults", empty)
+	}
+}
+
+func TestProjectConfigPatchPreservesUnknownManifestFields(t *testing.T) {
+	store := newWorkspaceStateService(t, t.TempDir())
+	projectID := "config-preservation"
+	projectDir := requireTestProject(t, store, projectID)
+	path := filepath.Join(projectDir, "project.media.json")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var manifest map[string]json.RawMessage
+	if err := json.Unmarshal(data, &manifest); err != nil {
+		t.Fatal(err)
+	}
+	manifest["futureExtension"] = json.RawMessage(`{"keep":"value"}`)
+	manifest["overview"] = json.RawMessage(`{"legacyInformation":"keep"}`)
+	data, err = json.Marshal(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, err = store.SaveProjectConfigPatchInput(projectID, mediamcp.ProjectConfigPatchInput{
+		Overview: &mediamcp.ProjectOverviewConfigPatch{CategoryDefaults: map[string]string{"image": "preset"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err = os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(data, &manifest); err != nil {
+		t.Fatal(err)
+	}
+	var future map[string]string
+	var overview map[string]json.RawMessage
+	if err := json.Unmarshal(manifest["futureExtension"], &future); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(manifest["overview"], &overview); err != nil {
+		t.Fatal(err)
+	}
+	if future["keep"] != "value" || string(overview["legacyInformation"]) != `"keep"` {
+		t.Fatalf("unknown fields lost: %s", data)
+	}
+}
+
+func TestProjectStyleVersionsSurviveProjectConfigUpdates(t *testing.T) {
+	store := newWorkspaceStateService(t, t.TempDir())
+	projectID := "style-project"
+	requireTestProject(t, store, projectID)
+	for _, prompt := range []string{"hand drawn", "watercolor"} {
+		_, err := store.SaveProjectConfigPatchInput(projectID, mediamcp.ProjectConfigPatchInput{
+			Style: &mediamcp.ProjectStyleInput{Name: "style", Prompt: prompt},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, err := store.SaveProjectConfigPatchInput(projectID, mediamcp.ProjectConfigPatchInput{
+		Overview: &mediamcp.ProjectOverviewConfigPatch{CategoryDefaults: map[string]string{"image": "preset"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	config, err := store.LoadProjectConfig(projectID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(config.StyleVersions) != 2 {
+		t.Fatalf("style versions = %d, want 2", len(config.StyleVersions))
+	}
+	for i, prompt := range []string{"hand drawn", "watercolor"} {
+		var version struct {
+			Prompt string `json:"prompt"`
+		}
+		if err := json.Unmarshal(config.StyleVersions[i], &version); err != nil || version.Prompt != prompt {
+			t.Fatalf("style version %d = %s, err = %v", i, config.StyleVersions[i], err)
+		}
+	}
+}
+
+func TestDeleteProjectStylePreservesVersionContent(t *testing.T) {
+	store := newWorkspaceStateService(t, t.TempDir())
+	requireTestProject(t, store, "style-delete")
+	created, err := store.SaveProjectConfigPatchInput("style-delete", mediamcp.ProjectConfigPatchInput{Style: &mediamcp.ProjectStyleInput{Name: "style", Prompt: "watercolor"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var original map[string]json.RawMessage
+	if err := json.Unmarshal(created.Config.StyleVersions[0], &original); err != nil {
+		t.Fatal(err)
+	}
+	var version string
+	if err := json.Unmarshal(original["version"], &version); err != nil {
+		t.Fatal(err)
+	}
+	deleted, err := store.SaveProjectConfigPatchInput("style-delete", mediamcp.ProjectConfigPatchInput{DeleteStyleVersion: &version})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var result map[string]json.RawMessage
+	if err := json.Unmarshal(deleted.Config.StyleVersions[0], &result); err != nil {
+		t.Fatal(err)
+	}
+	if string(result["deleted"]) != "true" || string(result["prompt"]) != string(original["prompt"]) {
+		t.Fatalf("deleted version = %s", deleted.Config.StyleVersions[0])
+	}
+}
+
+func TestProjectStyleReferencesAreValidatedBeforeWriting(t *testing.T) {
+	store := newWorkspaceStateService(t, t.TempDir())
+	projectID := "style-reference-project"
+	requireTestProject(t, store, projectID)
+	store.SetProjectStyleReferenceValidator(func(project, asset string) (mediamcp.ProjectStyleAssetReference, error) {
+		if project != projectID || asset != "image-a" {
+			return mediamcp.ProjectStyleAssetReference{}, fmt.Errorf("unknown asset")
+		}
+		return mediamcp.ProjectStyleAssetReference{AssetID: asset, RelativePath: "library/image.png", SHA256: "hash"}, nil
+	})
+	_, err := store.SaveProjectConfigPatchInput(projectID, mediamcp.ProjectConfigPatchInput{Style: &mediamcp.ProjectStyleInput{Name: "style", Prompt: "hand drawn", ReferenceAssetIDs: []string{"image-a", "image-a"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = store.SaveProjectConfigPatchInput(projectID, mediamcp.ProjectConfigPatchInput{Style: &mediamcp.ProjectStyleInput{Name: "style", Prompt: "changed", ReferenceAssetIDs: []string{"missing"}}})
+	if err == nil {
+		t.Fatal("missing reference accepted")
+	}
+	config, err := store.LoadProjectConfig(projectID)
+	if err != nil || len(config.StyleVersions) != 1 {
+		t.Fatalf("style versions after failure = %v, %v", config.StyleVersions, err)
+	}
+	var version struct {
+		ReferenceAssetIDs []string `json:"referenceAssetIds"`
+	}
+	if err := json.Unmarshal(config.StyleVersions[0], &version); err != nil || len(version.ReferenceAssetIDs) != 1 || version.ReferenceAssetIDs[0] != "image-a" {
+		t.Fatalf("reference ids = %v, %v", version.ReferenceAssetIDs, err)
 	}
 }
 

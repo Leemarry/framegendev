@@ -167,6 +167,8 @@ const generationBatchRequestForSection = ({
 	projectId,
 	prompt,
 	promptSupplements: settings.promptSupplements,
+	projectStyle:
+		kind === "image" && projectId ? (settings.projectStyle ?? { mode: "current" }) : undefined,
 	promptOptimization: settings.promptOptimization,
 	provider: settings.route.provider,
 	...batchGenerationReferences(settings, section, prompt, kind, referenceContext),

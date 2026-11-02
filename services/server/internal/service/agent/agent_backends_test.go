@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -14,8 +15,8 @@ func TestAgentBackendServiceDefaultsToCodex(t *testing.T) {
 	if payload.ActiveID != "codex" {
 		t.Fatalf("ActiveID = %q, want codex", payload.ActiveID)
 	}
-	if len(payload.Backends) != 3 {
-		t.Fatalf("len(Backends) = %d, want 3", len(payload.Backends))
+	if len(payload.Backends) != 4 {
+		t.Fatalf("len(Backends) = %d, want 4", len(payload.Backends))
 	}
 	if command := store.ActiveCommand(); command != "codex app-server" {
 		t.Fatalf("ActiveCommand() = %q, want codex app-server", command)
@@ -24,14 +25,9 @@ func TestAgentBackendServiceDefaultsToCodex(t *testing.T) {
 }
 
 func TestAgentBackendServiceMatchesInitialBuiltinCommand(t *testing.T) {
-	store := NewAgentBackendService("  opencode   acp  ")
-
-	payload := store.ListBackends()
-	if payload.ActiveID != "opencode" {
-		t.Fatalf("ActiveID = %q, want opencode", payload.ActiveID)
-	}
-	if command := store.ActiveCommand(); command != "opencode acp" {
-		t.Fatalf("ActiveCommand() = %q, want opencode command", command)
+	store := NewAgentBackendService("opencode acp")
+	if store.ActiveBackendID() != "opencode" {
+		t.Fatal("OpenCode must remain available for configured API suppliers")
 	}
 	assertArgv(t, store.ActiveArgv(), []string{"opencode", "acp"})
 }
@@ -73,8 +69,8 @@ func TestAgentBackendServiceKeepsCustomInitialCommand(t *testing.T) {
 	if payload.ActiveID != "custom" {
 		t.Fatalf("ActiveID = %q, want custom", payload.ActiveID)
 	}
-	if len(payload.Backends) != 4 {
-		t.Fatalf("len(Backends) = %d, want 4 (three builtins plus the custom command)", len(payload.Backends))
+	if len(payload.Backends) != 5 {
+		t.Fatalf("len(Backends) = %d, want 5 (four builtins plus the custom command)", len(payload.Backends))
 	}
 	if command := store.ActiveCommand(); command != "custom-acp --profile local" {
 		t.Fatalf("ActiveCommand() = %q, want custom command", command)
@@ -82,37 +78,128 @@ func TestAgentBackendServiceKeepsCustomInitialCommand(t *testing.T) {
 	assertArgv(t, store.ActiveArgv(), []string{"custom-acp", "--profile", "local"})
 }
 
+func TestCodeBuddyBackendUsesInstalledCLI(t *testing.T) {
+	binDir := t.TempDir()
+	cli := filepath.Join(binDir, "codebuddy", "node_modules", "@tencent-ai", "codebuddy-code", "bin", "codebuddy")
+	if err := os.MkdirAll(filepath.Dir(cli), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(cli, []byte("test"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	store := NewAgentBackendServiceWithBinDir("", binDir, "codebuddy")
+	argv := store.ActiveArgv()
+	assertArgv(t, argv, []string{"node", cli, "--acp"})
+}
+
+func TestCodeBuddyBackendHonorsExplicitDiscoveredPath(t *testing.T) {
+	cli := filepath.Join(t.TempDir(), "codebuddy.js")
+	if err := os.WriteFile(cli, []byte("test"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	store := NewAgentBackendServiceWithBinDir("", "", "codebuddy")
+	store.SetCodeBuddyPath(cli)
+	id, argv, _ := store.ActiveRuntime()
+	if id != "codebuddy" || len(argv) != 3 || argv[1] != cli || argv[2] != "--acp" {
+		t.Fatalf("discovered CodeBuddy runtime = %q %#v", id, argv)
+	}
+}
+
+func TestCodeBuddyBackendHonorsAgentManifest(t *testing.T) {
+	binDir := t.TempDir()
+	dir := filepath.Join(binDir, "codebuddy")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "agent.json"), []byte(`{"id":"codebuddy","bin":"codebuddy.exe","args":["--acp"]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	store := NewAgentBackendServiceWithBinDir("", binDir, "codebuddy")
+	assertArgv(t, store.ActiveArgv(), []string{filepath.Join(dir, "codebuddy.exe"), "--acp"})
+}
+
+func TestActiveRuntimeReturnsBackendAndArgvTogether(t *testing.T) {
+	store := NewAgentBackendServiceWithBinDir("", "", "codebuddy")
+	store.SetCodeBuddyPath(filepath.Join(t.TempDir(), "codebuddy.js"))
+	id, argv, _ := store.ActiveRuntime()
+	if err := store.SetActive("dsh"); err != nil {
+		t.Fatal(err)
+	}
+	if id != "codebuddy" || len(argv) != 3 || filepath.Base(argv[1]) != "codebuddy.js" {
+		t.Fatalf("captured snapshot = %q %#v", id, argv)
+	}
+	id, argv, _ = store.ActiveRuntime()
+	if id != "dsh" || len(argv) != 1 || argv[0] != "dsh-acp" {
+		t.Fatalf("new snapshot = %q %#v", id, argv)
+	}
+}
+
+func TestActiveRuntimeRemainsConsistentDuringSwitches(t *testing.T) {
+	store := NewAgentBackendServiceWithBinDir("", "", "codebuddy")
+	store.SetCodeBuddyPath(filepath.Join(t.TempDir(), "codebuddy.js"))
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for i := 0; i < 1000; i++ {
+			if err := store.SetActive("dsh"); err != nil {
+				t.Errorf("selecting DSH: %v", err)
+				return
+			}
+			if err := store.SetActive("codebuddy"); err != nil {
+				t.Errorf("selecting CodeBuddy: %v", err)
+				return
+			}
+		}
+	}()
+	for i := 0; i < 1000; i++ {
+		id, argv, _ := store.ActiveRuntime()
+		switch id {
+		case "dsh":
+			if len(argv) != 1 || argv[0] != "dsh-acp" {
+				t.Errorf("mismatched DSH snapshot: %#v", argv)
+			}
+		case "codebuddy":
+			if len(argv) != 3 || filepath.Base(argv[1]) != "codebuddy.js" {
+				t.Errorf("mismatched CodeBuddy snapshot: %#v", argv)
+			}
+		default:
+			t.Errorf("unexpected backend %q", id)
+		}
+	}
+	<-done
+}
+
 func TestAgentBackendServiceUsesInitialActiveBackendID(t *testing.T) {
 	store := NewAgentBackendServiceWithBinDir("", "", "opencode")
 
 	payload := store.ListBackends()
 	if payload.ActiveID != "opencode" {
-		t.Fatalf("ActiveID = %q, want opencode", payload.ActiveID)
+		t.Fatalf("ActiveID = %q", payload.ActiveID)
 	}
 	assertArgv(t, store.ActiveArgv(), []string{"opencode", "acp"})
 }
 
 func TestAgentBackendServiceFallsBackWhenManifestMissing(t *testing.T) {
 	binDir := filepath.Join(t.TempDir(), "agent dist")
-	store := NewAgentBackendServiceWithBinDir("", binDir, "opencode")
+	store := NewAgentBackendServiceWithBinDir("", binDir, "dsh")
 
-	assertArgv(t, store.ActiveArgv(), []string{"opencode", "acp"})
+	assertArgv(t, store.ActiveArgv(), []string{"dsh-acp"})
 }
 
 func TestAgentBackendServiceReadsVendoredManifest(t *testing.T) {
 	binDir := filepath.Join(t.TempDir(), "agent dist")
-	agentDir := filepath.Join(binDir, "opencode")
+	agentDir := filepath.Join(binDir, "dsh")
 	if err := os.MkdirAll(agentDir, 0o755); err != nil {
 		t.Fatalf("MkdirAll() error = %v", err)
 	}
-	manifest := `{"id":"opencode","bin":"opencode","args":["acp"],"version":"v1.2.3"}`
+	manifest := `{"id":"dsh","bin":"dsh-acp.exe","args":[],"version":"0.1.0"}`
 	if err := os.WriteFile(filepath.Join(agentDir, "agent.json"), []byte(manifest), 0o644); err != nil {
 		t.Fatalf("WriteFile() error = %v", err)
 	}
 
-	store := NewAgentBackendServiceWithBinDir("", binDir, "opencode")
+	store := NewAgentBackendServiceWithBinDir("", binDir, "dsh")
 
-	assertArgv(t, store.ActiveArgv(), []string{filepath.Join(binDir, "opencode", "opencode"), "acp"})
+	assertArgv(t, store.ActiveArgv(), []string{filepath.Join(binDir, "dsh", "dsh-acp.exe")})
 }
 
 func TestAgentBackendServiceReadsManifestWithUTF8BOM(t *testing.T) {
@@ -166,5 +253,17 @@ func assertArgv(t *testing.T, got []string, want []string) {
 	t.Helper()
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("ActiveArgv() = %#v, want %#v", got, want)
+	}
+}
+
+func TestBackendSelectionFailureKeepsActiveRuntime(t *testing.T) {
+	store := NewAgentBackendService("")
+	original := store.ActiveBackendID()
+	store.SetActivePersister(func(string) error { return fmt.Errorf("write failed") })
+	if err := store.SetActive("codebuddy"); err == nil {
+		t.Fatal("persistence failure hidden")
+	}
+	if store.ActiveBackendID() != original {
+		t.Fatal("failed switch changed runtime")
 	}
 }

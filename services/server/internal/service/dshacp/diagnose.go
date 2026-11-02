@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"runtime"
 	"strings"
 )
 
@@ -38,6 +40,10 @@ func Diagnose(ctx context.Context, command, profile, home string) Report {
 
 	launcher, launcherCheck := checkLauncher(command)
 	report.Checks = append(report.Checks, launcherCheck)
+	if launcherCheck.Status == CheckError {
+		report.State, report.Summary = summarize(report.Checks)
+		return report
+	}
 
 	runner := &CLIRunner{Command: launcher, Profile: profile, Home: home}
 	dump, dumpErr := runner.DumpConfig(ctx)
@@ -62,33 +68,74 @@ func Diagnose(ctx context.Context, command, profile, home string) Report {
 	return report
 }
 
-// Launcher resolves where the DSH CLI lives: the configured path when set,
-// otherwise a PATH lookup for the shipped launcher names. It reports an error
-// when nothing is runnable, so callers can answer "is DSH available?" without
-// spawning a process.
-func Launcher(command string) (string, error) {
-	command = strings.TrimSpace(command)
-	if command == "" {
-		for _, name := range []string{"dsh.cmd", "dsh.exe", "dsh"} {
-			if path, err := exec.LookPath(name); err == nil {
-				return path, nil
+// DiscoverLauncher resolves a configured or commonly installed DSH launcher.
+// The returned path is suitable for both diagnostics and the real child
+// process, so a packaged app does not depend on one developer's absolute path.
+func DiscoverLauncher(command string) string {
+	if value := strings.TrimSpace(command); value != "" {
+		if filepath.Base(value) == value {
+			if path, err := exec.LookPath(value); err == nil {
+				return path
 			}
 		}
-		return "", fmt.Errorf("PATH 里找不到 dsh")
+		return value
 	}
-	if info, err := os.Stat(command); err != nil || info.IsDir() {
-		return command, fmt.Errorf("路径不可用：%s", command)
+	for _, name := range []string{"dsh.cmd", "dsh.exe", "dsh"} {
+		if path, err := exec.LookPath(name); err == nil {
+			return path
+		}
 	}
-	return command, nil
+	for _, candidate := range defaultLauncherCandidates() {
+		if info, err := os.Stat(candidate); err == nil && !info.IsDir() {
+			return candidate
+		}
+	}
+	return ""
+}
+
+// Launcher resolves where the DSH CLI lives: explicit config, PATH, or the
+// standard desktop install location. It reports an error when nothing is
+// runnable, without spawning a model request.
+func Launcher(command string) (string, error) {
+	resolved := DiscoverLauncher(command)
+	if resolved == "" {
+		return "", fmt.Errorf("PATH 和常见安装目录里都找不到 dsh")
+	}
+	if info, err := os.Stat(resolved); err != nil || info.IsDir() {
+		return resolved, fmt.Errorf("路径不可用：%s", resolved)
+	}
+	return resolved, nil
+}
+
+func defaultLauncherCandidates() []string {
+	if runtime.GOOS != "windows" {
+		return nil
+	}
+	paths := make([]string, 0, 4)
+	for _, root := range []string{
+		os.Getenv("LOCALAPPDATA"),
+		os.Getenv("ProgramFiles"),
+		os.Getenv("ProgramFiles(x86)"),
+	} {
+		root = strings.TrimSpace(root)
+		if root == "" {
+			continue
+		}
+		paths = append(paths,
+			filepath.Join(root, "Programs", "DeepSeek Harness", "resources", "runtime", "cli", "bin", "dsh.cmd"),
+			filepath.Join(root, "DeepSeek Harness", "resources", "runtime", "cli", "bin", "dsh.cmd"),
+		)
+	}
+	return paths
 }
 
 // TextRoute picks the provider route and model a text-only turn should run
 // with. It honours credential availability, so a profile whose default provider
 // has no key still runs on a route that can authenticate — running the profile
 // default blindly fails with MISSING_CREDENTIAL even when other routes are fine.
-func TextRoute(ctx context.Context, runner CommandRunner) (route, model string) {
-	_, selection := resolveCatalog(ctx, runner, credentialAvailable(runner))
-	return selection.Route, selection.Model
+func TextRoute(ctx context.Context, runner CommandRunner) (route, model string, err error) {
+	_, selection, err := resolveCatalog(ctx, runner, credentialAvailable(runner))
+	return selection.Route, selection.Model, err
 }
 
 // configDetail says where the provider list came from: the DSH app's Models
@@ -105,9 +152,9 @@ func configDetail(runner *CLIRunner) string {
 func checkLauncher(command string) (string, Check) {
 	path, err := Launcher(command)
 	if err != nil {
-		hint := "在 server.yaml 的 dsh.path 填本机 dsh.cmd 路径。"
+		hint := "安装 DeepSeek Harness 并配置模型后重新检测；也可在下方手动选择 dsh.cmd。"
 		if strings.TrimSpace(command) != "" {
-			hint = "检查 server.yaml 的 dsh.path。"
+			hint = "检查下方指定的程序路径，或恢复自动检测。"
 		}
 		return path, Check{Name: "启动器", Status: CheckError, Detail: err.Error(), Hint: hint}
 	}

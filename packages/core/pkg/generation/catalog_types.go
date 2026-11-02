@@ -72,7 +72,12 @@ type ModelRoute struct {
 	DocURL                string            `json:"docUrl"`
 	Async                 bool              `json:"async"`
 	SupportsReferenceURLs bool              `json:"supportsReferenceUrls"`
-	ReferenceCapability   string            `json:"referenceCapability,omitempty"`
+	// VisionCapable 表示这条文本路由能吃图片输入（多模态 chat）。
+	// 它和 SupportsReferenceURLs 是两件事：后者说的是「出图/出视频时能不能拿
+	// 参考素材」，会牵动工作台的参考图上传器；这里只回答「这条文本模型能不能
+	// 读图」，供风格反推这类需要 vision 的文本调用挑选路由。
+	VisionCapable       bool   `json:"visionCapable,omitempty"`
+	ReferenceCapability string `json:"referenceCapability,omitempty"`
 	ReferenceKinds        []Kind            `json:"referenceKinds,omitempty"`
 	MaxReferenceURLs      int               `json:"maxReferenceUrls,omitempty"`
 	MaxReferenceImages    int               `json:"maxReferenceImages,omitempty"`

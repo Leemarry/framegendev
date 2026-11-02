@@ -226,3 +226,19 @@ func TestPromptTextJoinsBlocks(t *testing.T) {
 		t.Fatalf("promptText = %q", got)
 	}
 }
+
+type brokenCatalogRunner struct{ fakeRunner }
+
+func (*brokenCatalogRunner) DumpConfig(context.Context) (string, error) {
+	return "", errors.New("permission denied writing provider patch")
+}
+func TestNewSessionReportsCatalogFailure(t *testing.T) {
+	agent := NewAgent(&brokenCatalogRunner{})
+	_, err := agent.NewSession(context.Background(), acp.NewSessionRequest{Cwd: t.TempDir()})
+	if err == nil || !strings.Contains(err.Error(), "permission denied") {
+		t.Fatalf("catalog failure was hidden: %v", err)
+	}
+	if len(agent.sessions) != 0 {
+		t.Fatal("failed probe created a usable session")
+	}
+}

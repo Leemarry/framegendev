@@ -454,15 +454,17 @@ func (server *GenerationServer) prepareAgentGenerationMessage(
 	}
 
 	fingerprintPayload, err := json.Marshal(struct {
-		Operation         string          `json:"operation"`
-		ConversationTitle string          `json:"conversationTitle,omitempty"`
-		ItemID            string          `json:"itemId"`
-		Request           json.RawMessage `json:"request"`
+		Operation         string                                             `json:"operation"`
+		ConversationTitle string                                             `json:"conversationTitle,omitempty"`
+		ItemID            string                                             `json:"itemId"`
+		Request           json.RawMessage                                    `json:"request"`
+		ProjectStyle      *servicegeneration.GenerationProjectStyleSelection `json:"projectStyle,omitempty"`
 	}{
 		Operation:         record.Intent.Operation,
 		ConversationTitle: strings.TrimSpace(record.Intent.ConversationTitle),
 		ItemID:            strings.TrimSpace(item.ID),
 		Request:           expectedJSON,
+		ProjectStyle:      plan.projectStyle,
 	})
 	if err != nil {
 		return preparedGenerationMessage{}, false, generationConfirmationError(
@@ -472,10 +474,12 @@ func (server *GenerationServer) prepareAgentGenerationMessage(
 		)
 	}
 	fingerprint := fmt.Sprintf("%x", sha256.Sum256(fingerprintPayload))
+	request := generationMessageRequestFromMCP(expectedCanonical, effectiveProjectID)
+	request.ProjectStyle = plan.projectStyle
 	return preparedGenerationMessage{
 		SelectionID: selectionID,
 		Fingerprint: fingerprint,
-		Request:     generationMessageRequestFromMCP(expectedCanonical, effectiveProjectID),
+		Request:     request,
 	}, true, nil
 }
 
@@ -673,11 +677,13 @@ func (server *GenerationServer) prepareAgentGenerationBatch(
 	}
 
 	fingerprintPayload, err := json.Marshal(struct {
-		Operation string          `json:"operation"`
-		Batch     json.RawMessage `json:"batch"`
+		Operation    string                                             `json:"operation"`
+		Batch        json.RawMessage                                    `json:"batch"`
+		ProjectStyle *servicegeneration.GenerationProjectStyleSelection `json:"projectStyle,omitempty"`
 	}{
-		Operation: record.Intent.Operation,
-		Batch:     expectedJSON,
+		Operation:    record.Intent.Operation,
+		Batch:        expectedJSON,
+		ProjectStyle: plan.projectStyle,
 	})
 	if err != nil {
 		return preparedGenerationBatch{}, false, generationConfirmationError(
@@ -687,10 +693,14 @@ func (server *GenerationServer) prepareAgentGenerationBatch(
 		)
 	}
 	fingerprint := fmt.Sprintf("%x", sha256.Sum256(fingerprintPayload))
+	request := generationBatchRequestFromMCP(expectedCanonical, effectiveProjectID)
+	for index := range request.Items {
+		request.Items[index].Request.ProjectStyle = plan.projectStyle
+	}
 	return preparedGenerationBatch{
 		SelectionID: selectionID,
 		Fingerprint: fingerprint,
-		Request:     generationBatchRequestFromMCP(expectedCanonical, effectiveProjectID),
+		Request:     request,
 	}, true, nil
 }
 
@@ -1195,6 +1205,7 @@ type submittedGenerationPlan struct {
 	referenceAssetIDs  []string
 	promptSupplements  []confirmedPromptSupplement
 	promptOptimization *confirmedPromptOptimization
+	projectStyle       *servicegeneration.GenerationProjectStyleSelection
 }
 
 type confirmedPromptSupplement struct {
@@ -1294,6 +1305,16 @@ func submittedGenerationSettingsPlan(
 	if err != nil {
 		return submittedGenerationPlan{}, fmt.Errorf("submitted field %q promptOptimization: %w", field.ID, err)
 	}
+	var projectStyle *servicegeneration.GenerationProjectStyleSelection
+	if value["projectStyle"] != nil {
+		encoded, err := json.Marshal(value["projectStyle"])
+		if err != nil {
+			return submittedGenerationPlan{}, fmt.Errorf("submitted projectStyle: %w", err)
+		}
+		if err := json.Unmarshal(encoded, &projectStyle); err != nil || projectStyle == nil || (projectStyle.Mode != "current" && projectStyle.Mode != "version" && projectStyle.Mode != "none") || (projectStyle.Mode == "version" && strings.TrimSpace(projectStyle.Version) == "") {
+			return submittedGenerationPlan{}, fmt.Errorf("submitted projectStyle is invalid")
+		}
+	}
 	return submittedGenerationPlan{
 		kind:               fieldKind,
 		routeID:            routeID,
@@ -1301,6 +1322,7 @@ func submittedGenerationSettingsPlan(
 		referenceAssetIDs:  referenceAssetIDs,
 		promptSupplements:  promptSupplements,
 		promptOptimization: promptOptimization,
+		projectStyle:       projectStyle,
 	}, nil
 }
 

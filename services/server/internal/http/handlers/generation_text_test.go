@@ -87,6 +87,39 @@ func TestHandleCompleteTextRejectsEmptyPrompt(t *testing.T) {
 	}
 }
 
+func TestHandleCompleteTextForwardsExplicitImageAttempt(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	completion := &fakeTextCompletionService{text: "ok"}
+	router := gin.New()
+	router.POST("/generation/text/complete", NewGenerationText(completion).HandleCompleteText)
+	request := httptest.NewRequest(http.MethodPost, "/generation/text/complete", strings.NewReader(`{"prompt":"analyze","systemInstruction":"style assistant","executor":"codex","tryImageInput":true,"referenceUrls":["data:image/png;base64,YWJj"]}`))
+	request.Header.Set("Content-Type", "application/json")
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, request)
+	if response.Code != http.StatusOK || !completion.got.TryImageInput || completion.got.Executor != "codex" || len(completion.got.ReferenceURLs) != 1 || completion.got.SystemInstruction != "style assistant" {
+		t.Fatalf("status=%d request=%+v body=%s", response.Code, completion.got, response.Body.String())
+	}
+}
+
+func TestHandleCompleteTextAcceptsLongChineseSystemInstruction(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	completion := &fakeTextCompletionService{text: "ok"}
+	router := gin.New()
+	router.POST("/generation/text/complete", NewGenerationText(completion).HandleCompleteText)
+	instruction := strings.Repeat("画风", 1000)
+	body, err := json.Marshal(map[string]string{"prompt": "analyze", "systemInstruction": instruction})
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := httptest.NewRequest(http.MethodPost, "/generation/text/complete", strings.NewReader(string(body)))
+	request.Header.Set("Content-Type", "application/json")
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, request)
+	if response.Code != http.StatusOK || completion.got.SystemInstruction != instruction {
+		t.Fatalf("status=%d system bytes=%d", response.Code, len(completion.got.SystemInstruction))
+	}
+}
+
 func TestHandleCompleteTextMapsServiceFailure(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	completion := &fakeTextCompletionService{err: errors.New("provider unavailable")}

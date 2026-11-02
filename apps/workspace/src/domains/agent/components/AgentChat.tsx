@@ -6,7 +6,7 @@ import { useNavigate } from "react-router-dom";
 import useSWR, { mutate as mutateSWR } from "swr";
 import {
 	agentBackendsKey,
-	agentRuntimeConfigKey,
+	agentRuntimeConfigCacheKey,
 	getAgentBackends,
 	getAgentRuntimeConfig,
 	type AgentReference,
@@ -124,22 +124,31 @@ export const AgentChat: React.FC<AgentChatProps> = ({
 		attachments.filter((attachment) => attachment.status === "ready"),
 	);
 	const hasOpenComments = openComments.length > 0;
-	const runtimeConfigKey = globalScope || projectId ? agentRuntimeConfigKey(projectId) : null;
+	const { data: agentBackends } = useSWR(agentBackendsKey, getAgentBackends, {
+		revalidateOnFocus: true,
+	});
+	const activeBackendId = agentBackends?.activeId;
+	const runtimeConfigKey =
+		(globalScope || projectId) && activeBackendId
+			? agentRuntimeConfigCacheKey(projectId, activeBackendId)
+			: null;
 	const {
 		data: runtimeConfig,
 		error: runtimeConfigError,
 		isLoading: isRuntimeConfigLoading,
 		isValidating: isRuntimeConfigValidating,
 		mutate: retryRuntimeConfig,
-	} = useSWR(runtimeConfigKey, () => getAgentRuntimeConfig(projectId), {
+	} = useSWR(runtimeConfigKey, () => getAgentRuntimeConfig(projectId, activeBackendId), {
 		revalidateOnFocus: false,
 		shouldRetryOnError: false,
 	});
-	const { data: agentBackends } = useSWR(agentBackendsKey, getAgentBackends, {
-		revalidateOnFocus: false,
-	});
 	const isAgentPersistenceHydrated = useAgentPersistenceHydrated();
-	const resolvedRuntimeConfig = isAgentPersistenceHydrated ? runtimeConfig : undefined;
+	const resolvedRuntimeConfig =
+		isAgentPersistenceHydrated &&
+		!runtimeConfigError &&
+		(!runtimeConfig?.backendId || runtimeConfig.backendId === activeBackendId)
+			? runtimeConfig
+			: undefined;
 	const {
 		data: resolvedSkillItems = [],
 		error: skillsError,

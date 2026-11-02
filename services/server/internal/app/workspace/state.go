@@ -661,3 +661,8 @@ func (store *WorkspaceStateService) LoadProjectConfig(projectID string) (mediamc
 func (store *WorkspaceStateService) SaveProjectConfigPatchInput(projectID string, input mediamcp.ProjectConfigPatchInput) (servicedocument.ProjectConfigMutationResult, error) {
 	return store.StateService().Documents.SaveProjectConfigPatchInput(projectID, input)
 }
+
+// RestoreProjectStyleReferences recovers verified project style image records.
+func (store *WorkspaceStateService) RestoreProjectStyleReferences(projectID string) (map[string]string, error) {
+	return store.StateService().Documents.RestoreProjectStyleReferences(projectID)
+}

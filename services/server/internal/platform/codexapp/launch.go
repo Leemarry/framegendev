@@ -62,7 +62,12 @@ func Command(ctx context.Context, executable string, args ...string) *exec.Cmd {
 
 func launchEnv(options Launch) []string {
 	overrides := map[string]string{}
+	proxyExclusions := []string{}
 	for k, v := range options.Env {
+		if strings.EqualFold(k, "no_proxy") {
+			proxyExclusions = append(proxyExclusions, v)
+			continue
+		}
 		overrides[k] = v
 	}
 	if options.Home != "" {
@@ -70,7 +75,11 @@ func launchEnv(options Launch) []string {
 	}
 	env := []string{}
 	for _, item := range os.Environ() {
-		key, _, _ := strings.Cut(item, "=")
+		key, value, _ := strings.Cut(item, "=")
+		if strings.EqualFold(key, "no_proxy") {
+			proxyExclusions = append(proxyExclusions, value)
+			continue
+		}
 		// These connect children to the hosting desktop conversation, not this app's session.
 		switch key {
 		case "CODEX_THREAD_ID", "CODEX_SESSION_ID", "CODEX_APP_TOOLS_PIPE_PATH", "CODEX_INTERNAL_ORIGINATOR_OVERRIDE", "CODEX_CONFIG":
@@ -83,5 +92,8 @@ func launchEnv(options Launch) []string {
 	for k, v := range overrides {
 		env = append(env, k+"="+v)
 	}
+	proxyExclusions = append(proxyExclusions, "localhost", "127.0.0.1", "::1")
+	noProxy := strings.Join(proxyExclusions, ",")
+	env = append(env, "NO_PROXY="+noProxy, "no_proxy="+noProxy)
 	return env
 }

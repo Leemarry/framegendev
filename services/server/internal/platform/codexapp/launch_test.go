@@ -28,6 +28,16 @@ func TestNativeEnvironmentKeepsCredentialsAndIsolatesConversation(t *testing.T) 
 	}
 }
 
+func TestNativeEnvironmentPreservesProxyExclusionsAndAddsLoopback(t *testing.T) {
+	t.Setenv("NO_PROXY", "internal.example")
+	env := strings.Join(launchEnv(Launch{}), "\n")
+	for _, value := range []string{"internal.example", "localhost", "127.0.0.1", "::1"} {
+		if !strings.Contains(env, value) {
+			t.Fatalf("missing proxy exclusion %q", value)
+		}
+	}
+}
+
 func TestNativeInvalidDesktopPathDoesNotFallBack(t *testing.T) {
 	t.Setenv("CODEX_APP_RUNTIME_CLI_PATH", filepath.Join(t.TempDir(), "missing.exe"))
 	if _, _, err := ResolveExecutable(""); err == nil {

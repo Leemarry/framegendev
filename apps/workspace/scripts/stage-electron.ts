@@ -11,7 +11,7 @@ import {
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const agent = process.argv[2]?.trim() || "opencode";
+const agent = process.argv[2]?.trim() || "codex";
 const platformArg = process.argv[3]?.trim() || "";
 const modelPlatform = process.argv[4]?.trim() || "mediago";
 const mediagoBaseURL =
@@ -39,6 +39,7 @@ const serviceBinaries = serviceBinaryNames.map((name) => ({
 }));
 const agentDist = join(vendorDistRoot, agent);
 const toolsDist = join(vendorDistRoot, "tools");
+const dshAdapterSource = join(serverBinDir, "dsh-acp", `dsh-acp${targetPlatform.binaryExt}`);
 const electronResourcesDir = join(workspaceDir, "electron", "resources");
 const baseToolIDs = ["ffmpeg", "ffprobe"];
 const generationCliIDs = parseToolIDs(generationClis);
@@ -50,6 +51,7 @@ const selectedToolIDs = unique([
 
 function main(): void {
 	for (const binary of serviceBinaries) ensureExecutable(binary.path);
+	ensureExecutable(dshAdapterSource);
 	ensureFile(
 		join(agentDist, "agent.json"),
 		`missing prepared agent: ${join(agentDist, "agent.json")}`,
@@ -75,6 +77,7 @@ function main(): void {
 		chmodSync(stagedBinary, 0o755);
 	}
 	cpSync(agentDist, join(agentsDir, agent), { recursive: true });
+	stageDeepSeekAdapter(agentsDir);
 	for (const toolID of selectedToolIDs) {
 		cpSync(join(toolsDist, toolID), join(stagedToolsDir, toolID), { recursive: true });
 	}
@@ -85,6 +88,20 @@ function main(): void {
 	writeFileSync(
 		join(electronResourcesDir, "local-cli.json"),
 		JSON.stringify({ generationClis: generationCliIDs }, null, 2) + "\n",
+	);
+}
+
+function stageDeepSeekAdapter(destinationRoot: string): void {
+	const destination = join(destinationRoot, "dsh");
+	mkdirSync(destination, { recursive: true });
+	cpSync(dshAdapterSource, join(destination, `dsh-acp${targetPlatform.binaryExt}`));
+	chmodSync(join(destination, `dsh-acp${targetPlatform.binaryExt}`), 0o755);
+	writeFileSync(
+		join(destination, "agent.json"),
+		JSON.stringify(
+			{ id: "dsh", bin: `dsh-acp${targetPlatform.binaryExt}`, args: [], version: "workspace" },
+			null,
+		) + "\n",
 	);
 }
 

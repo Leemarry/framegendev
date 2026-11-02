@@ -1,10 +1,12 @@
 package document
 
 import (
+	"encoding/json"
 	"fmt"
 	"path/filepath"
 	"reflect"
 	"strings"
+	"time"
 
 	mediamcp "github.com/mediago-dev/mediago-drama/packages/mcp/pkg/mcp"
 	"github.com/mediago-dev/mediago-drama/services/server/internal/domain"
@@ -22,6 +24,63 @@ func (store *Service) LoadProjectConfig(projectID string) (mediamcp.ProjectConfi
 	defer store.mu.Unlock()
 
 	return store.loadProjectConfigUnlocked(projectID)
+}
+
+// RestoreProjectStyleReferences recovers the current style's project assets
+// after a package is moved, without modifying the style version or source files.
+func (store *Service) RestoreProjectStyleReferences(projectID string) (map[string]string, error) {
+	config, err := store.LoadProjectConfig(projectID)
+	if err != nil {
+		return nil, err
+	}
+	resolved := map[string]string{}
+	if len(config.StyleVersions) == 0 {
+		return resolved, nil
+	}
+	var current struct {
+		ReferenceAssetIDs []string                              `json:"referenceAssetIds"`
+		ReferenceAssets   []mediamcp.ProjectStyleAssetReference `json:"referenceAssets"`
+		Deleted           bool                                  `json:"deleted"`
+	}
+	for i := len(config.StyleVersions) - 1; i >= 0; i-- {
+		current.ReferenceAssetIDs = nil
+		current.ReferenceAssets = nil
+		current.Deleted = false
+		if err := json.Unmarshal(config.StyleVersions[i], &current); err != nil {
+			return nil, fmt.Errorf("读取风格参考记录: %w", err)
+		}
+		if !current.Deleted {
+			break
+		}
+	}
+	if current.Deleted {
+		return resolved, nil
+	}
+	if len(current.ReferenceAssetIDs) == 0 {
+		return resolved, nil
+	}
+	if store.projectStyleReferenceRestorer == nil {
+		return nil, fmt.Errorf("风格参考图恢复功能不可用")
+	}
+	metadata := map[string]mediamcp.ProjectStyleAssetReference{}
+	for _, reference := range current.ReferenceAssets {
+		if reference.AssetID == "" || metadata[reference.AssetID].AssetID != "" {
+			return nil, fmt.Errorf("风格参考图的项目文件记录无效")
+		}
+		metadata[reference.AssetID] = reference
+	}
+	for _, id := range current.ReferenceAssetIDs {
+		reference, ok := metadata[id]
+		if !ok {
+			return nil, fmt.Errorf("风格参考图 %q 没有可恢复的项目文件记录，请重新选择", id)
+		}
+		actualID, err := store.projectStyleReferenceRestorer(projectID, reference)
+		if err != nil {
+			return nil, fmt.Errorf("恢复风格参考图 %q: %w", id, err)
+		}
+		resolved[id] = actualID
+	}
+	return resolved, nil
 }
 
 // SaveProjectConfigPatchInput applies a sparse project.media.json patch.
@@ -52,6 +111,96 @@ func (store *Service) SaveProjectConfigPatchInput(projectID string, input mediam
 	if input.Cover != nil {
 		next.Cover = normalizeProjectCover(input.Cover)
 	}
+	if input.DeleteStyleVersion != nil {
+		id := strings.TrimSpace(*input.DeleteStyleVersion)
+		if id == "" || input.Style != nil {
+			return ProjectConfigMutationResult{}, fmt.Errorf("请选择要删除的风格版本")
+		}
+		next.StyleVersions = append([]json.RawMessage(nil), config.StyleVersions...)
+		found := false
+		for i, raw := range config.StyleVersions {
+			var fields map[string]json.RawMessage
+			var version string
+			if err := json.Unmarshal(raw, &fields); err != nil || fields == nil || json.Unmarshal(fields["version"], &version) != nil || version == "" {
+				return ProjectConfigMutationResult{}, fmt.Errorf("项目风格历史数据无效，未保存更改")
+			}
+			if version != id {
+				continue
+			}
+			if found {
+				return ProjectConfigMutationResult{}, fmt.Errorf("项目风格版本重复，未保存更改")
+			}
+			found = true
+			fields["deleted"] = json.RawMessage("true")
+			updated, err := json.Marshal(fields)
+			if err != nil {
+				return ProjectConfigMutationResult{}, fmt.Errorf("更新风格版本: %w", err)
+			}
+			next.StyleVersions[i] = updated
+		}
+		if !found {
+			return ProjectConfigMutationResult{}, fmt.Errorf("找不到所选项目风格版本")
+		}
+	}
+	if input.Style != nil {
+		name := strings.TrimSpace(input.Style.Name)
+		prompt := strings.TrimSpace(input.Style.Prompt)
+		if name == "" || prompt == "" {
+			return ProjectConfigMutationResult{}, fmt.Errorf("项目风格名称和描述不能为空")
+		}
+		var referenceIDs []string
+		var referenceAssets []mediamcp.ProjectStyleAssetReference
+		seen := map[string]bool{}
+		for _, id := range input.Style.ReferenceAssetIDs {
+			id = strings.TrimSpace(id)
+			if id == "" || seen[id] {
+				continue
+			}
+			if store.projectStyleReferenceValidator == nil {
+				return ProjectConfigMutationResult{}, fmt.Errorf("项目风格参考图校验不可用")
+			}
+			asset, err := store.projectStyleReferenceValidator(projectID, id)
+			if err != nil {
+				return ProjectConfigMutationResult{}, fmt.Errorf("校验风格参考图 %q: %w", id, err)
+			}
+			if asset.AssetID != id || asset.RelativePath == "" || asset.SHA256 == "" {
+				return ProjectConfigMutationResult{}, fmt.Errorf("风格参考图 %q 的项目文件信息无效", id)
+			}
+			seen[id] = true
+			referenceIDs = append(referenceIDs, id)
+			referenceAssets = append(referenceAssets, asset)
+		}
+		versions := map[string]bool{}
+		for _, raw := range config.StyleVersions {
+			var old struct {
+				Version           string   `json:"version"`
+				Name              string   `json:"name"`
+				Prompt            string   `json:"prompt"`
+				ReferenceAssetIDs []string `json:"referenceAssetIds"`
+			}
+			if err := json.Unmarshal(raw, &old); err != nil || strings.TrimSpace(old.Version) == "" || strings.TrimSpace(old.Prompt) == "" || versions[old.Version] {
+				return ProjectConfigMutationResult{}, fmt.Errorf("项目风格历史数据无效，未保存更改")
+			}
+			versions[old.Version] = true
+		}
+		versionTime := time.Now().UTC()
+		versionID := versionTime.Format(time.RFC3339Nano)
+		for versions[versionID] {
+			versionTime = versionTime.Add(time.Nanosecond)
+			versionID = versionTime.Format(time.RFC3339Nano)
+		}
+		record, err := json.Marshal(struct {
+			Version           string                                `json:"version"`
+			Name              string                                `json:"name"`
+			Prompt            string                                `json:"prompt"`
+			ReferenceAssetIDs []string                              `json:"referenceAssetIds,omitempty"`
+			ReferenceAssets   []mediamcp.ProjectStyleAssetReference `json:"referenceAssets,omitempty"`
+		}{Version: versionID, Name: name, Prompt: prompt, ReferenceAssetIDs: referenceIDs, ReferenceAssets: referenceAssets})
+		if err != nil {
+			return ProjectConfigMutationResult{}, fmt.Errorf("encoding project style: %w", err)
+		}
+		next.StyleVersions = append(append([]json.RawMessage(nil), config.StyleVersions...), record)
+	}
 	if reflect.DeepEqual(next, config) {
 		return ProjectConfigMutationResult{Config: config, Changed: false}, nil
 	}
@@ -60,7 +209,7 @@ func (store *Service) SaveProjectConfigPatchInput(projectID string, input mediam
 	if projectDir == "" {
 		return ProjectConfigMutationResult{}, fmt.Errorf("project %s is not registered with projectDir", projectID)
 	}
-	if err := shared.WriteJSONFile(filepath.Join(projectDir, "project.media.json"), projectManifestFromMCPConfig(next)); err != nil {
+	if err := shared.WriteProjectManifestFile(filepath.Join(projectDir, "project.media.json"), projectManifestFromMCPConfig(next)); err != nil {
 		return ProjectConfigMutationResult{}, err
 	}
 	return ProjectConfigMutationResult{Config: next, Changed: true}, nil
@@ -122,8 +271,11 @@ func mcpProjectConfigFromManifest(manifest shared.ProjectManifestFile) mediamcp.
 		Overview: mediamcp.ProjectOverviewConfig{
 			CategoryDefaults: normalizeCategoryDefaults(manifest.Overview.CategoryDefaults),
 		},
-		Cover:     mcpProjectCoverFromManifest(manifest.Cover),
-		CreatedAt: manifest.CreatedAt,
+		Cover:                       mcpProjectCoverFromManifest(manifest.Cover),
+		StyleVersions:               manifest.StyleVersions,
+		ProjectStyleSupported:       true,
+		ProjectStyleDeleteSupported: true,
+		CreatedAt:                   manifest.CreatedAt,
 	}
 }
 
@@ -194,7 +346,8 @@ func projectManifestFromMCPConfig(config mediamcp.ProjectConfig) shared.ProjectM
 		Overview: shared.ProjectManifestOverviewFile{
 			CategoryDefaults: normalizeCategoryDefaults(config.Overview.CategoryDefaults),
 		},
-		Cover:     manifestCover,
-		CreatedAt: strings.TrimSpace(config.CreatedAt),
+		Cover:         manifestCover,
+		StyleVersions: config.StyleVersions,
+		CreatedAt:     strings.TrimSpace(config.CreatedAt),
 	}
 }

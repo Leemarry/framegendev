@@ -1,6 +1,7 @@
+import { localTextAgentsKey } from "@/domains/generation/api/generation";
 import { AlertCircle, Check, Loader2, RefreshCw, Server } from "lucide-react";
 import { useState } from "react";
-import useSWR, { mutate as mutateGlobal } from "swr";
+import useSWR, { useSWRConfig } from "swr";
 import {
 	agentBackendHealthKey,
 	agentBackendsKey,
@@ -12,6 +13,7 @@ import {
 import { useToast } from "@/hooks/useToast";
 import { Button } from "@/shared/components/ui/button";
 import { cn } from "@/shared/lib/utils";
+import { AgentBackendSetup } from "./AgentBackendSetup";
 import { ProviderCardsGrid, ProviderSection } from "./ProviderSection";
 
 /**
@@ -21,12 +23,14 @@ import { ProviderCardsGrid, ProviderSection } from "./ProviderSection";
  */
 export const AgentBackendSection: React.FC = () => {
 	const toast = useToast();
+	const { mutate: mutateGlobal } = useSWRConfig();
 	const { data, error, isLoading, mutate } = useSWR(agentBackendsKey, getAgentBackends);
 	const [switchingID, setSwitchingID] = useState<string>();
 
 	const backends = data?.backends ?? [];
 	const activeID = data?.activeId ?? "";
-	const activeName = backends.find((backend) => backend.id === activeID)?.name;
+	const activeBackend = backends.find((backend) => backend.id === activeID);
+	const activeName = activeBackend?.name;
 
 	// 自检：本机 DSH 能跑，项目就应该能用。检查启动器、配置、凭据、模型四项，
 	// 不调用模型也不产生费用；切换后端后自动重新检测。
@@ -46,6 +50,7 @@ export const AgentBackendSection: React.FC = () => {
 	// 那份列表来自 runtime-config，不主动失效就会一直显示上一版供应商。
 	// 用户点「重新检测」的真实期望是"按最新的配置再拉一遍"，所以两件事一起做。
 	const refreshRuntimeConfig = () => {
+		void mutateGlobal(localTextAgentsKey);
 		void mutateGlobal(isAgentRuntimeConfigKey, undefined, { revalidate: true });
 	};
 
@@ -141,6 +146,9 @@ export const AgentBackendSection: React.FC = () => {
 				})}
 			</ProviderCardsGrid>
 
+			{activeBackend ? (
+				<AgentBackendSetup key={activeID} backend={activeBackend} onChanged={recheck} />
+			) : null}
 			{isHealthChecking ? (
 				<p role="status" className="text-xs text-muted-foreground">
 					正在检测，连接状态未知…
@@ -197,17 +205,18 @@ export const AgentBackendSection: React.FC = () => {
 						</Button>
 					</div>
 
-					{health.state === "error" ? (
+					{health.checks?.length ? (
 						<ul className="mt-2 space-y-1.5">
-							{(health.checks ?? [])
-								.filter((check) => check.status !== "ok")
-								.map((check) => (
-									<li key={check.name} className="text-[11px] leading-5 text-muted-foreground">
-										<span className="font-medium text-destructive">{check.name}：</span>
-										{check.detail}
-										{check.hint ? <span className="block">→ {check.hint}</span> : null}
-									</li>
-								))}
+							{(health.checks ?? []).map((check) => (
+								<li
+									key={check.name}
+									className="break-all text-[11px] leading-5 text-muted-foreground"
+								>
+									<span className="font-medium">{check.name}：</span>
+									{check.detail}
+									{check.hint ? <span className="block">→ {check.hint}</span> : null}
+								</li>
+							))}
 						</ul>
 					) : null}
 				</div>

@@ -96,7 +96,7 @@ service/codex 负责 Agent 事件、审批与线程续接，app/wire.go 负责�
 
 每轮启动独立 app-server，并读取当前工作目录的有效配置。程序/home、配置/认证、工作目录、项目指令、会话覆盖决定兼容性；指纹只在服务端保存，不包含可逆凭据输出。
 有效配置先解码并按键序规范化 JSON，再计算指纹；原生 map 的输出顺序随进程变化，直接哈希原始 JSON 会误建线程，已有专项及真实两轮续接回归。
-兼容时 thread/resume；配置或会话覆盖改变时，以已有历史回顾创建新线程。恢复“跟随本机默认”也重建，避免继承原生旧线程里的覆盖。
+兼容时 thread/resume；配置或会话覆盖改变时，以已有历史回顾创建新线程。恢复“跟随本机”也重建，避免继承原生旧线程里的覆盖。
 仅明确的“线程不存在”错误允许回顾重建；认证、权限、连接错误不会重发已执行任务。中断调用 turn/interrupt。
 
 新增 CodexThreadID / CodexFingerprint，不复用 ACP 字段。SetCodexSessionState 在 turn/start 前提交绑定，失败就不提交任务。
@@ -149,3 +149,9 @@ go run ./services/server/cmd/mediago-server --config services/server/configs/ser
 ~~~
 
 前端访问 http://localhost:5273，在模型接入选择 Codex 并重新检测。
+
+### 2026-11-01 项目 MCP 回环连接
+
+本机 Codex 的 HTTP MCP 初始化曾被代理返回 502，模型因此看不到项目工具。Codex 子进程保留已有 `NO_PROXY` 排除项并加入回环地址，让项目桥接直接连接本机服务。修正真实集成测试，以实际 `get_project_config` 工具事件判断调用成功，避免用户提示词中的工具名造成误报。隔离项目实测通过，8090 重启后在项目内只读调用 `load_skill(screenplay-writer)` 成功，返回来源 `drama-plus`。
+
+空项目文档发现使用核心文档规则中的跨平台文件枚举指引，空目录正常完成，文件系统错误仍需报告。2026-11-01 在空项目真实会话验证 PowerShell 文件枚举完成并加载编剧技能。模型仍可自主选择工具，实际命令由模型决定。

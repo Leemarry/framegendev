@@ -58,10 +58,11 @@ type CommandRunner interface {
 
 // CLIRunner runs the DSH headless CLI as a child process.
 type CLIRunner struct {
-	Command string
-	Profile string
-	Home    string
-	Stderr  io.Writer
+	Command         string
+	CommandProvider func() string
+	Profile         string
+	Home            string
+	Stderr          io.Writer
 
 	dumpOnce sync.Once
 	dump     string
@@ -108,9 +109,9 @@ func runWithRetry(
 }
 
 func (runner *CLIRunner) runOnce(ctx context.Context, request RunRequest, handle EventHandler) (RunOutcome, error) {
-	command := strings.TrimSpace(runner.Command)
-	if command == "" {
-		return RunOutcome{}, fmt.Errorf("dsh command is empty; set dsh.path in server config or DSH_CLI")
+	command, commandErr := Launcher(runner.configuredCommand())
+	if commandErr != nil {
+		return RunOutcome{}, commandErr
 	}
 	cwd := strings.TrimSpace(request.Cwd)
 	if cwd == "" {
@@ -305,4 +306,11 @@ func (buffer *tailBuffer) Write(chunk []byte) (int, error) {
 
 func (buffer *tailBuffer) String() string {
 	return string(buffer.data)
+}
+
+func (runner *CLIRunner) configuredCommand() string {
+	if runner.CommandProvider != nil {
+		return runner.CommandProvider()
+	}
+	return runner.Command
 }

@@ -207,10 +207,59 @@ func (store *Service) UpdateProject(projectID string, request updateWorkspacePro
 	return store.updateProject(projectID, request)
 }
 
+// releaseProjectAgentSessions stops the project's agent work and closes the
+// per-session transcripts it keeps warm. The hook is optional; without it the
+// move relies on nothing else holding the directory.
+func (store *Service) releaseProjectAgentSessions(projectID string) {
+	if store == nil || store.projectSessionReleaser == nil {
+		return
+	}
+	projectID = domain.CleanProjectID(projectID)
+	if projectID == "" {
+		return
+	}
+	store.projectSessionReleaser(projectID)
+}
+
+// moveProjectDirToTrashWithRetry gives a just-cancelled agent runtime time to
+// let go. Cancelling a run terminates its ACP child asynchronously, so the
+// handle on the session log can outlive the cancel call by a moment; the move
+// itself is safe to repeat (it restores the source before returning an error).
+func moveProjectDirToTrashWithRetry(
+	workspaceDir string,
+	projectDir string,
+	projectID string,
+	projectName string,
+	now string,
+) (string, error) {
+	const attempts = 3
+	delay := 150 * time.Millisecond
+	var lastErr error
+	for attempt := 0; attempt < attempts; attempt++ {
+		moved, err := moveProjectDirToTrash(workspaceDir, projectDir, projectID, projectName, now)
+		if err == nil {
+			return moved, nil
+		}
+		lastErr = err
+		if !errors.Is(err, ErrProjectFilesInUse) || attempt == attempts-1 {
+			break
+		}
+		time.Sleep(delay)
+		delay *= 2
+	}
+	return "", lastErr
+}
+
 func (store *Service) trashProject(projectID string) (workspaceProjectRecord, bool, error) {
 	if store.initErr != nil {
 		return workspaceProjectRecord{}, false, store.initErr
 	}
+
+	// Deleting a project cancels its agent work and releases the session files it
+	// keeps open; otherwise the move fails on Windows with "files are in use".
+	// This runs before the write lock because resolving the project directory
+	// re-enters this service for reads.
+	store.releaseProjectAgentSessions(projectID)
 
 	store.mu.Lock()
 	defer store.mu.Unlock()
@@ -248,7 +297,7 @@ func (store *Service) trashProject(projectID string) (workspaceProjectRecord, bo
 	// there are no files to relocate, so trash the record directly instead of failing.
 	trashDir := ""
 	if projectDirExists(originalDir) {
-		movedDir, err := moveProjectDirToTrash(store.dir, originalDir, project.ID, project.Name, now)
+		movedDir, err := moveProjectDirToTrashWithRetry(store.dir, originalDir, project.ID, project.Name, now)
 		if err != nil {
 			return workspaceProjectRecord{}, false, fmt.Errorf("moving project %s to trash: %w", projectID, err)
 		}
@@ -409,6 +458,10 @@ func (store *Service) permanentlyDeleteProject(projectID string) (workspaceProje
 	if store.initErr != nil {
 		return workspaceProjectRecord{}, false, store.initErr
 	}
+	// The trashed directory is removed below; release anything that still holds
+	// its session files open (a run restarted while the project sat in the trash).
+	store.releaseProjectAgentSessions(projectID)
+
 	store.mu.Lock()
 	defer store.mu.Unlock()
 

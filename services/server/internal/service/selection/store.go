@@ -1122,7 +1122,7 @@ func resolveDecision(record Record, request DecisionRequest) (string, Decision, 
 	if request.Cancelled {
 		return StatusCancelled, Decision{Cancelled: true}, nil
 	}
-	if len(request.Values) > 0 {
+	if request.Values != nil {
 		values, err := validateFormValues(record.Fields, request.Values)
 		if err != nil {
 			return "", Decision{}, err
@@ -1164,6 +1164,9 @@ func normalizeFields(fields []FormField) ([]FormField, error) {
 		}
 		seen[id] = true
 		fieldType := strings.TrimSpace(field.Type)
+		if field.AllowCustom && fieldType != FieldTypeSelect {
+			return nil, fmt.Errorf("form field %q allows custom input only for select", id)
+		}
 		switch fieldType {
 		case FieldTypeSelect:
 			if len(field.Options) == 0 {
@@ -1330,6 +1333,13 @@ func validateFormValues(fields []FormField, values map[string]any) (map[string]a
 func validateFormValue(field FormField, value any) (any, error) {
 	switch field.Type {
 	case FieldTypeSelect:
+		if custom, ok := value.(map[string]any); ok && field.AllowCustom {
+			text, ok := custom["custom"].(string)
+			if !ok || len(custom) != 1 || strings.TrimSpace(text) == "" {
+				return nil, fmt.Errorf("form field %q requires non-empty custom text", field.ID)
+			}
+			return map[string]any{"custom": text}, nil
+		}
 		text, ok := value.(string)
 		if !ok {
 			return nil, fmt.Errorf("form field %q expects a string option value", field.ID)
@@ -1418,6 +1428,32 @@ func validateGenerationSettingsValue(field FormField, value any) (any, error) {
 		"referenceAssetIds":  referenceAssetIDs,
 		"promptSupplements":  promptSupplements,
 		"promptOptimization": promptOptimization,
+	}
+	if style, present := object["projectStyle"]; present && style != nil {
+		item, ok := style.(map[string]any)
+		if !ok || kind != "image" {
+			return nil, fmt.Errorf("form field %q expects projectStyle for image generation", field.ID)
+		}
+		mode, _ := item["mode"].(string)
+		if mode != "current" && mode != "version" && mode != "none" {
+			return nil, fmt.Errorf("form field %q has invalid projectStyle mode", field.ID)
+		}
+		selection := map[string]any{"mode": mode}
+		if mode == "version" {
+			version, ok := item["version"].(string)
+			if !ok || strings.TrimSpace(version) == "" {
+				return nil, fmt.Errorf("form field %q requires projectStyle version", field.ID)
+			}
+			selection["version"] = strings.TrimSpace(version)
+		}
+		if useReference, present := item["useReference"]; present {
+			value, ok := useReference.(bool)
+			if !ok {
+				return nil, fmt.Errorf("form field %q expects projectStyle useReference to be boolean", field.ID)
+			}
+			selection["useReference"] = value
+		}
+		resolved["projectStyle"] = selection
 	}
 	if label, present := object["label"]; present && label != nil {
 		text, ok := label.(string)

@@ -492,6 +492,43 @@ describe("Projects", () => {
 		await waitFor(() => expect(screen.queryByText("333")).not.toBeInTheDocument());
 		expect(screen.getByText("垃圾箱为空")).toBeInTheDocument();
 	});
+
+	it("clears the whole trash in one click", async () => {
+		let remaining: WorkspaceProject[] = [
+			trashedProject,
+			{ ...trashedProject, id: "project-334", name: "334", relativeDir: "project-334" },
+		];
+		vi.mocked(httpClient.get).mockImplementation(async (_url, config) => {
+			const status = config?.params?.status ?? "active";
+			const projects =
+				status === "trashed" ? remaining : status === "active" ? [activeProject] : [];
+			return apiResponse({ databasePath: "", projects, workspaceDir: "" });
+		});
+		vi.mocked(httpClient.delete).mockImplementation(async (url) => {
+			const permanent = /^\/projects\/([^/]+)\/permanent$/.exec(url);
+			if (permanent) {
+				remaining = remaining.filter((project) => project.id !== permanent[1]);
+				return apiResponse(trashedProject);
+			}
+			return apiResponse({});
+		});
+
+		renderManagement();
+		fireEvent.click(screen.getByRole("button", { name: "垃圾箱" }));
+
+		expect(await screen.findByText("333")).toBeInTheDocument();
+		expect(screen.getByText("334")).toBeInTheDocument();
+
+		fireEvent.click(screen.getByRole("button", { name: /清空垃圾箱/ }));
+		const dialog = await screen.findByRole("alertdialog", { name: "清空垃圾箱？" });
+		fireEvent.click(within(dialog).getByRole("button", { name: "永久删除 2 个项目" }));
+
+		await waitFor(() => {
+			expect(httpClient.delete).toHaveBeenCalledWith("/projects/project-333/permanent");
+			expect(httpClient.delete).toHaveBeenCalledWith("/projects/project-334/permanent");
+		});
+		await waitFor(() => expect(screen.getByText("垃圾箱为空")).toBeInTheDocument());
+	});
 });
 
 const projectsForStatus = (

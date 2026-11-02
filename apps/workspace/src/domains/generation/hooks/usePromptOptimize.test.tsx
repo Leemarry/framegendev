@@ -1,22 +1,21 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { SWRConfig } from "swr";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { usePromptOptimize } from "./usePromptOptimize";
 
 const mocks = vi.hoisted(() => ({
-	getCodexRuntime: vi.fn(),
+	getLocalTextAgents: vi.fn(),
 	onOptimized: vi.fn(),
 	streamGenerationText: vi.fn(),
 }));
 
-vi.mock("@/domains/settings/api/settings", async (importOriginal) => {
-	const actual = await importOriginal<typeof import("@/domains/settings/api/settings")>();
-	return { ...actual, getCodexRuntime: mocks.getCodexRuntime };
-});
-
 vi.mock("@/domains/generation/api/generation", async (importOriginal) => {
 	const actual = await importOriginal<typeof import("@/domains/generation/api/generation")>();
-	return { ...actual, streamGenerationText: mocks.streamGenerationText };
+	return {
+		...actual,
+		getLocalTextAgents: mocks.getLocalTextAgents,
+		streamGenerationText: mocks.streamGenerationText,
+	};
 });
 
 const Harness = () => {
@@ -206,13 +205,36 @@ const CustomInstructionHarness = () => {
 };
 
 describe("usePromptOptimize", () => {
+	afterEach(cleanup);
 	beforeEach(() => {
 		vi.clearAllMocks();
-		mocks.getCodexRuntime.mockResolvedValue({ state: "ok" });
+		mocks.getLocalTextAgents.mockResolvedValue([{ id: "codex", name: "Codex", models: [] }]);
 		mocks.streamGenerationText.mockImplementation(async (_request, handlers) => {
 			handlers.onDone?.({ text: "optimized", status: "completed" });
 		});
 	});
+
+	it.each(["codebuddy", "dsh"])(
+		"submits the discovered %s model without a Codex dependency",
+		async (id) => {
+			mocks.getLocalTextAgents.mockResolvedValue([
+				{ id, name: id, models: [{ id: "relay/model", name: "Detected model" }] },
+			]);
+			render(
+				<SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+					<Harness />
+				</SWRConfig>,
+			);
+			const button = screen.getByRole("button", { name: "Unavailable" });
+			await waitFor(() => expect(button).not.toBeDisabled());
+			fireEvent.click(button);
+			await waitFor(() => expect(mocks.streamGenerationText).toHaveBeenCalledTimes(1));
+			expect(mocks.streamGenerationText.mock.calls[0][0]).toMatchObject({
+				routeId: `local-agent/${id}/relay/model`,
+				model: "relay/model",
+			});
+		},
+	);
 
 	it("uses Codex when no configured text route exists", async () => {
 		render(

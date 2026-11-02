@@ -177,8 +177,14 @@ func (workflow *GenerationService) runGenerationBatchItem(
 		false,
 	)
 	if taskID != "" {
+		// 绑定子任务 id 是记账；状态不能顺手改成 submitted——用户可能刚刚取消过。
+		bindStatus := generationBatchItemSubmitted
+		if current, getErr := workflow.getGenerationBatchItem(batch.ID, item.ItemID); getErr == nil &&
+			strings.TrimSpace(current.Status) == generationBatchItemCanceled {
+			bindStatus = generationBatchItemCanceled
+		}
 		if err := workflow.generationBatches.SetGenerationBatchItemGenerationTask(
-			batch.ID, item.ItemID, taskID, generationBatchItemSubmitted,
+			batch.ID, item.ItemID, taskID, bindStatus,
 		); err != nil {
 			slog.Warn("generation batch item task binding failed", "batch_id", batch.ID, "item_id", item.ItemID, "error", err)
 		}
@@ -273,6 +279,10 @@ func (workflow *GenerationService) finishGenerationBatchItem(
 	retryable bool,
 ) {
 	workflow.patchGenerationBatchItem(item, func(model *domain.GenerationBatchItemModel) {
+		// 用户已经取消的这一项，任何阶段推进都不许把它写回来。
+		if strings.TrimSpace(model.Status) == generationBatchItemCanceled {
+			return
+		}
 		// 取消或已终态的项不被后来的写入覆盖。
 		if isTerminalGenerationBatchItemStatus(model.Status) && isTerminalGenerationBatchItemStatus(status) {
 			return

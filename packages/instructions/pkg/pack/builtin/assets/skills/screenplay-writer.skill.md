@@ -29,6 +29,8 @@ document_category: screenplay
 3. **本集任务书**：见下一节九个字段。任务书不存在就先产出任务书交用户确认。
 4. **连续性事实**：称谓、金额、时间点、谁知道什么，只能取自项目已有资料，不得新编。
 
+如果用户的任务同时包含角色、场景、道具三册或分镜，不能只装载本 skill：先装载 `document-automation`，再按其顺序装载 `character-writer`、`scene-writer`、`prop-writer` 和/或 `storyboard-writer`。用户选「不出图」或「暂不做分镜」只会停止对应媒体/文本阶段，不会把三册文本降级成清单或四行骨架。
+
 优先读取的既有资料：
 
 1. `README.md`：项目入口、制作范围、当前阶段。

@@ -17,7 +17,7 @@ import {
 	generationModelsKey,
 	generationTasksQueryKey,
 	previewGenerationVoice,
-	projectGenerationConversation,
+	deleteSelectedGenerationAsset,
 	updateSelectedGenerationAsset,
 } from "@/domains/generation/api/generation";
 import { generationHistoryAvailability } from "@/domains/generation/lib/generation-history-state";
@@ -31,7 +31,10 @@ import {
 	softFirstFrameScopeKey,
 	useSoftFirstFrameStore,
 } from "@/domains/generation/lib/soft-first-frame-store";
-import { refreshSelectedGenerationAssetDependents } from "@/domains/generation/lib/refresh-selected-assets";
+import {
+	refreshSelectedGenerationAssetDependents,
+	removeSelectedGenerationAssetFromCache,
+} from "@/domains/generation/lib/refresh-selected-assets";
 import { uploadMediaAsset, type MediaAsset } from "@/domains/workspace/api/media";
 import { HistoryGenerationList } from "@/domains/generation/components/MediaGenerationHistory";
 import {
@@ -64,9 +67,13 @@ import {
 } from "@/domains/generation/components/GenerationComposerPanel";
 import { GenerationModelRoutePicker } from "@/domains/generation/components/GenerationModelRoutePicker";
 import { MediaGenerationInputPanel } from "@/domains/generation/components/MediaGenerationInputPanel";
+import { appendPrompt, PromptLibraryTrigger } from "@/domains/generation/components/prompt-library";
 import { MediaGenerationWorkspaceDialogs } from "@/domains/generation/components/MediaGenerationWorkspaceDialogs";
 import { PromptOptimizeControl } from "@/domains/generation/components/PromptOptimizeControl";
+import { generationPromptItemSupplements } from "@/domains/generation/components/generationSettingsValue";
 import { PromptOptimizationHistory } from "@/domains/generation/components/PromptOptimizationHistory";
+import { ProjectStylePicker } from "@/domains/generation/components/ProjectStylePicker";
+import type { GenerationProjectStyleSelection } from "@/api/types/generation";
 import {
 	MaterialLibraryImportDialog,
 	PrimaryParamControl,
@@ -98,12 +105,13 @@ import {
 } from "@/domains/generation/components/generatedResultActions";
 import { useGenerationCountControl } from "@/domains/generation/components/useGenerationCountControl";
 import { useGenerationWorkspace } from "@/domains/generation/hooks/useGenerationWorkspace";
+import { usePromptOptimize } from "@/domains/generation/hooks/usePromptOptimize";
+import { usePromptOptimizeSetup } from "@/domains/generation/hooks/usePromptOptimizeSetup";
 import {
-	defaultPromptOptimizeModelOption,
-	promptOptimizeModelOptions as listPromptOptimizeModelOptions,
-	usePromptOptimize,
-} from "@/domains/generation/hooks/usePromptOptimize";
-import { useCodexTextAvailability } from "@/domains/generation/hooks/useCodexTextAvailability";
+	appendPromptOptimizeText,
+	type PromptOptimizeRunInput,
+} from "@/domains/generation/lib/prompt-optimize-runner";
+import type { ResourceGenerationStatus } from "@/domains/generation/lib/resource-generation-status";
 import {
 	type GenerationEntry,
 	generationAssetSelectionKey,
@@ -127,6 +135,26 @@ import { cn } from "@/shared/lib/utils";
 
 type GenerationExtraValue<T> = T | ((prompt: string) => T);
 export type MediaGenerationWorkspaceViewMode = "edit" | "history";
+
+/**
+ * 优化提示词的外部执行者。
+ *
+ * 由外层弹窗提供，任务不随本面板卸载而中止；结果由执行者写回该角色自己的草稿，
+ * 面板只负责把「当前提示词」和「技能包」交出去。
+ */
+export interface PromptOptimizeDelegate {
+	isBusy: (targetKey: string) => boolean;
+	/** 用户点「停止」时调用；超时不需要它，中心自己会判。 */
+	cancel: (targetKey: string) => void;
+	/** 任务已跑了多久（毫秒时间戳），用来显示「已等待 N 秒」。 */
+	startedAt: (targetKey: string) => number | undefined;
+	/** appendPrompt 只做原样拼接：结果不被改写，但会和优化稿一起落进该角色的草稿。 */
+	optimize: (
+		targetKey: string,
+		input: PromptOptimizeRunInput,
+		appendPrompt?: string,
+	) => Promise<string | null>;
+}
 
 export type { PromptEditorProps } from "@/domains/generation/components/PromptEditor";
 
@@ -153,7 +181,6 @@ const appendPromptOptimizeReference = (currentPrompt: string, referencePrompt: s
 	return `${current}\n\n${reference}`;
 };
 
-const promptOptimizeConversationKindLabel = "提示词生成";
 const conversationTitleSeparator = " · ";
 
 const projectNameFromConversationTitle = (title?: string | null) => {
@@ -205,6 +232,15 @@ export interface MediaGenerationWorkspaceProps {
 	onToggleAsset?: (asset: GenerationAsset, selected: boolean) => void;
 	onViewModeChange?: (viewMode: MediaGenerationWorkspaceViewMode) => void;
 	persistAssetSelection?: boolean;
+	/**
+	 * 把「优化提示词」交给外层弹窗执行。
+	 *
+	 * 面板是随角色切换挂载/卸载的，本地 hook 会在卸载时 abort——用户只是想看下一个角色，
+	 * 优化就被掐掉了。交给外层队列后，切角色只是换视图，任务照跑。
+	 */
+	promptOptimizeDelegate?: PromptOptimizeDelegate;
+	/** 当前角色在外层任务表里的键，交给 delegate 定位结果。 */
+	promptOptimizeTargetKey?: string;
 	projectId?: string;
 	// When true, the history list is fetched project-wide (across every generation
 	// conversation) and then narrowed by the section scope, so agent-generated
@@ -217,6 +253,11 @@ export interface MediaGenerationWorkspaceProps {
 	referenceShortcutGroups?: ReferenceSelectionShortcutGroup[];
 	renderPromptEditor?: (props: PromptEditorProps) => React.ReactNode;
 	sectionId?: string | null;
+	/**
+	 * 这个 section 当下的生成活动（含外面发起的批量）：有待跑的生成时，
+	 * 历史列表要显示「生成中」而不是「暂无生成历史」。
+	 */
+	sectionGenerationActivity?: ResourceGenerationStatus;
 	taskType?: GenerationTaskType;
 	selectedAssetKeys?: string[];
 	selectedGenerationAssets?: SelectedGenerationAsset[];
@@ -269,12 +310,15 @@ export const MediaGenerationWorkspace: React.FC<MediaGenerationWorkspaceProps> =
 	projectId,
 	projectHistory = false,
 	promptExtras,
+	promptOptimizeDelegate,
+	promptOptimizeTargetKey,
 	promptPlaceholder,
 	referenceBadges,
 	referencePreviewAssets,
 	referenceShortcutGroups = [],
 	renderPromptEditor,
 	sectionId,
+	sectionGenerationActivity,
 	taskType,
 	selectedAssetKeys = [],
 	selectedAssetKeysPersisted = false,
@@ -306,6 +350,21 @@ export const MediaGenerationWorkspace: React.FC<MediaGenerationWorkspaceProps> =
 	} | null>(null);
 	const [referenceDialogOpen, setReferenceDialogOpen] = useState(false);
 	const [referencePreviousShot, setReferencePreviousShot] = useState(true);
+	const [appendItemIds, setAppendItemIds] = useState<string[]>([]);
+	const [appendText, setAppendText] = useState("");
+	const [projectStyle, setProjectStyle] = useState<GenerationProjectStyleSelection>({
+		mode: "current",
+	});
+	const [styleHistoryNote, setStyleHistoryNote] = useState("");
+	const [styleEditorOpen, setStyleEditorOpen] = useState(false);
+	const styleSelectionEdited = useRef(false);
+	const styleHistoryApplied = useRef("");
+	useEffect(() => {
+		setProjectStyle({ mode: "current" });
+		setStyleHistoryNote("");
+		styleSelectionEdited.current = false;
+		styleHistoryApplied.current = "";
+	}, [projectId, mediaAssetProjectId, sectionId]);
 	useEffect(() => {
 		setReferencePreviousShot(true);
 	}, [sectionId]);
@@ -447,6 +506,16 @@ export const MediaGenerationWorkspace: React.FC<MediaGenerationWorkspaceProps> =
 	useEffect(() => {
 		onPromptDraftChange?.(ws.prompt);
 	}, [onPromptDraftChange, ws.prompt]);
+	/*
+	 * 草稿是角色自己的事实源：切到别的角色时后台跑完的优化结果也写在这里。
+	 * 正常输入时 promptDraft 就是 ws.prompt 的回写值，不会重复 set；只有外部写入才生效，
+	 * 于是「切回这个角色」能直接看到上一次的优化结果。
+	 */
+	useEffect(() => {
+		if (promptDraft === undefined) return;
+		if (promptDraft === ws.prompt) return;
+		ws.setPrompt(promptDraft);
+	}, [promptDraft, ws.prompt, ws.setPrompt]);
 	const rejectInvalidPrompt = useCallback(
 		(prompt: string) => {
 			const message = validatePrompt?.(prompt)?.trim();
@@ -462,9 +531,26 @@ export const MediaGenerationWorkspace: React.FC<MediaGenerationWorkspaceProps> =
 			event.preventDefault();
 			if (rejectInvalidPrompt(ws.prompt)) return;
 
-			await ws.submit(event);
+			const items = appendItemIds.flatMap(
+				(id) => ws.promptReferenceItems.find((item) => item.id === id) ?? [],
+			);
+			if (items.length !== appendItemIds.length) {
+				toast.error("追加提示词不可用", { description: "请重新选择提示词后再生成。" });
+				return;
+			}
+			const promptSupplements = generationPromptItemSupplements(items, appendText);
+			await ws.submitGeneration({ promptSupplements, projectStyle });
 		},
-		[rejectInvalidPrompt, ws.prompt, ws.submit],
+		[
+			rejectInvalidPrompt,
+			ws.prompt,
+			ws.promptReferenceItems,
+			ws.submitGeneration,
+			appendItemIds,
+			appendText,
+			projectStyle,
+			toast,
+		],
 	);
 	const resolvedMediaAssetProjectId =
 		mediaAssetProjectId === undefined ? (projectId?.trim() ?? "") : (mediaAssetProjectId ?? "");
@@ -475,37 +561,33 @@ export const MediaGenerationWorkspace: React.FC<MediaGenerationWorkspaceProps> =
 	const setSelectedPromptOptimizeRouteId = useGenerationWorkspacePreferenceStore(
 		(state) => state.setPromptOptimizeRouteId,
 	);
-	const codexAvailable = useCodexTextAvailability();
 	const promptOptimizeProjectName = useMemo(
 		() => projectNameFromConversationTitle(conversationTitle),
 		[conversationTitle],
 	);
-	const promptOptimizeProjectConversation = useMemo(
-		() =>
-			projectGenerationConversation(
-				resolvedMediaAssetProjectId || projectId,
-				"text",
-				promptOptimizeProjectName,
-				{ kindLabel: promptOptimizeConversationKindLabel },
-			),
-		[projectId, promptOptimizeProjectName, resolvedMediaAssetProjectId],
-	);
-	const promptOptimizeConversationId =
-		promptOptimizeProjectConversation?.conversationId ?? conversationId;
-	const promptOptimizeConversationScopeId =
-		promptOptimizeProjectConversation?.conversationScopeId ?? conversationScopeId;
-	const promptOptimizeConversationTitle =
-		promptOptimizeProjectConversation?.conversationTitle ?? conversationTitle;
-	const promptOptimizeModelOptions = useMemo(
-		() => listPromptOptimizeModelOptions(ws.catalog),
-		[ws.catalog],
-	);
-	const preferredPromptOptimizeModel = useMemo(
-		() => defaultPromptOptimizeModelOption(promptOptimizeModelOptions, codexAvailable),
-		[codexAvailable, promptOptimizeModelOptions],
-	);
+	/*
+	 * 模型、会话、系统提示词统一由 setup 提供：弹窗层委托也算同一套，
+	 * 否则「单条优化」和「切角色后继续跑的那条」可能选到不同的模型或会话。
+	 */
+	const {
+		codexAvailable,
+		conversationId: promptOptimizeConversationId,
+		conversationScopeId: promptOptimizeConversationScopeId,
+		conversationTitle: promptOptimizeConversationTitle,
+		localAgentsLoading,
+		modelOptions: promptOptimizeModelOptions,
+		preferredModel: preferredPromptOptimizeModel,
+	} = usePromptOptimizeSetup({
+		catalog: ws.catalog,
+		conversationId,
+		conversationScopeId,
+		conversationTitle,
+		kind,
+		projectId: resolvedMediaAssetProjectId || projectId,
+		projectName: promptOptimizeProjectName,
+	});
 	useEffect(() => {
-		if (!selectedPromptOptimizeRouteId || !ws.hasLiveCatalog) return;
+		if (!selectedPromptOptimizeRouteId || !ws.hasLiveCatalog || localAgentsLoading) return;
 		if (promptOptimizeModelOptions.length === 0) {
 			setSelectedPromptOptimizeRouteId("");
 			return;
@@ -519,6 +601,7 @@ export const MediaGenerationWorkspace: React.FC<MediaGenerationWorkspaceProps> =
 		selectedPromptOptimizeRouteId,
 		setSelectedPromptOptimizeRouteId,
 		ws.hasLiveCatalog,
+		localAgentsLoading,
 	]);
 	const selectedPromptOptimizeModel =
 		promptOptimizeModelOptions.find((option) => option.id === selectedPromptOptimizeRouteId) ??
@@ -558,9 +641,10 @@ export const MediaGenerationWorkspace: React.FC<MediaGenerationWorkspaceProps> =
 	}, [toast]);
 	const {
 		canOptimize: canOptimizePrompt,
+		cancel: cancelLocalPromptOptimize,
 		codexAvailable: codexPromptOptimizeAvailable,
 		error: promptOptimizeError,
-		isOptimizing: isPromptOptimizing,
+		isOptimizing: localIsPromptOptimizing,
 		optimize: optimizePrompt,
 	} = usePromptOptimize({
 		capabilityId: taskType ?? "studio",
@@ -583,6 +667,11 @@ export const MediaGenerationWorkspace: React.FC<MediaGenerationWorkspaceProps> =
 		if (!promptOptimizeError) return;
 		toast.error("提示词优化失败", { description: promptOptimizeError });
 	}, [promptOptimizeError, toast]);
+	// 交给外层队列时，转圈状态以队列为准：切走再切回来仍能看到这条任务在跑。
+	const isPromptOptimizing =
+		promptOptimizeDelegate && promptOptimizeTargetKey
+			? promptOptimizeDelegate.isBusy(promptOptimizeTargetKey)
+			: localIsPromptOptimizing;
 	const canSubmitPromptOverride =
 		ws.hasConfiguredRoutesForKind &&
 		!ws.needsConversation &&
@@ -591,20 +680,58 @@ export const MediaGenerationWorkspace: React.FC<MediaGenerationWorkspaceProps> =
 	const canSubmitWithPromptOptimization =
 		canSubmitPromptOverride &&
 		(Boolean(selectedPromptOptimizeModel?.route) || codexPromptOptimizeAvailable);
-	const handlePromptOptimizeSelect = useCallback(
-		(item: (typeof ws.promptReferenceItems)[number], instructions = "") => {
+	/*
+	 * 两个入口（只优化 / 优化并生成）对技能包、追加项、引用来源的处理必须完全一致，
+	 * 所以集中在这里准备一次，避免两边各写一份、日后改一边忘一边。
+	 */
+	const preparePromptOptimizeSelection = useCallback(
+		(
+			item: (typeof ws.promptReferenceItems)[number],
+			instructions: string,
+			appendItems: typeof ws.promptReferenceItems = [],
+			appendText = "",
+		) => {
 			const referencePrompt = item.prompt.trim();
+			const supplements = generationPromptItemSupplements(appendItems, appendText);
+			const appendPrompt = supplements
+				.map((entry) => entry.referencePrompt.trim())
+				.filter(Boolean)
+				.join("\n\n");
 			const note = instructions.trim();
 			const custom = !item.id.trim();
-			if (custom && !referencePrompt && !note && kind !== "video") return;
-			if (!custom) {
-				ws.addPromptSource(item);
-			}
+			if (custom && !referencePrompt && !note && kind !== "video") return null;
+			if (!custom) ws.addPromptSource(item);
+			for (const appendItem of appendItems)
+				if (appendItem.id.trim()) ws.addPromptSource(appendItem);
 			const sourceRefs =
 				!custom && item.sourceRef ? [...ws.promptSourceRefs, item.sourceRef] : ws.promptSourceRefs;
 			const fallbackReference = [referencePrompt, note ? `补充要求：${note}` : ""]
 				.filter(Boolean)
 				.join("\n\n");
+			return {
+				appendPrompt,
+				supplements,
+				custom,
+				fallbackReference,
+				note,
+				referencePrompt,
+				sourceRefs,
+			};
+		},
+		[kind, ws],
+	);
+
+	const handlePromptOptimizeSelect = useCallback(
+		async (
+			item: (typeof ws.promptReferenceItems)[number],
+			instructions = "",
+			appendItems: typeof ws.promptReferenceItems = [],
+			appendText = "",
+		) => {
+			const prepared = preparePromptOptimizeSelection(item, instructions, appendItems, appendText);
+			if (!prepared) return;
+			const { appendPrompt, custom, fallbackReference, note, referencePrompt, sourceRefs } =
+				prepared;
 
 			if (!ws.prompt.trim()) {
 				if (!fallbackReference) {
@@ -613,7 +740,7 @@ export const MediaGenerationWorkspace: React.FC<MediaGenerationWorkspaceProps> =
 					});
 					return;
 				}
-				ws.setPrompt(fallbackReference);
+				ws.setPrompt(appendPromptOptimizeText(appendPrompt, fallbackReference));
 				toast.success(custom ? "已填入自定义参考" : "已填入技能包", {
 					description: custom ? "可以直接点优化，或先补当前提示词。" : item.name,
 				});
@@ -628,38 +755,59 @@ export const MediaGenerationWorkspace: React.FC<MediaGenerationWorkspaceProps> =
 					return;
 				}
 				ws.setPrompt((currentPrompt) =>
-					appendPromptOptimizeReference(currentPrompt, fallbackReference),
+					appendPromptOptimizeText(
+						appendPrompt,
+						appendPromptOptimizeReference(currentPrompt, fallbackReference),
+					),
 				);
 				toast.warning("没有可用文本模型", { description: "已追加参考内容。" });
 				return;
 			}
 
-			void optimizePrompt({
+			const input = {
 				currentPrompt: ws.prompt,
 				instructions: note || undefined,
 				referenceId: custom ? undefined : item.id,
 				referenceName: custom ? "自定义参考" : item.name,
 				referencePrompt,
 				sourceRefs,
-			});
+			};
+			if (promptOptimizeDelegate && promptOptimizeTargetKey) {
+				await promptOptimizeDelegate.optimize(promptOptimizeTargetKey, input);
+			} else {
+				await optimizePrompt(input);
+			}
 		},
-		[canOptimizePrompt, kind, optimizePrompt, toast, ws],
+		[
+			canOptimizePrompt,
+			kind,
+			optimizePrompt,
+			preparePromptOptimizeSelection,
+			promptOptimizeDelegate,
+			promptOptimizeTargetKey,
+			toast,
+			ws,
+		],
 	);
 	const handlePromptOptimizeAndSubmitSelect = useCallback(
-		async (item: (typeof ws.promptReferenceItems)[number], instructions = "") => {
+		async (
+			item: (typeof ws.promptReferenceItems)[number],
+			instructions = "",
+			appendItems: typeof ws.promptReferenceItems = [],
+			appendText = "",
+		) => {
 			if (!canSubmitPromptOverride) return;
-			const referencePrompt = item.prompt.trim();
-			const note = instructions.trim();
-			const custom = !item.id.trim();
-			if (custom && !referencePrompt && !note && kind !== "video") return;
-			if (!custom) {
-				ws.addPromptSource(item);
-			}
-			const sourceRefs =
-				!custom && item.sourceRef ? [...ws.promptSourceRefs, item.sourceRef] : ws.promptSourceRefs;
-			const fallbackReference = [referencePrompt, note ? `补充要求：${note}` : ""]
-				.filter(Boolean)
-				.join("\n\n");
+			const prepared = preparePromptOptimizeSelection(item, instructions, appendItems, appendText);
+			if (!prepared) return;
+			const {
+				appendPrompt,
+				supplements,
+				custom,
+				fallbackReference,
+				note,
+				referencePrompt,
+				sourceRefs,
+			} = prepared;
 
 			if (!ws.prompt.trim()) {
 				if (!fallbackReference) {
@@ -668,9 +816,10 @@ export const MediaGenerationWorkspace: React.FC<MediaGenerationWorkspaceProps> =
 					});
 					return;
 				}
-				ws.setPrompt(fallbackReference);
-				if (rejectInvalidPrompt(fallbackReference)) return;
-				await ws.submitGeneration({ prompt: fallbackReference, sourceRefs });
+				const fallbackPrompt = appendPromptOptimizeText(appendPrompt, fallbackReference);
+				ws.setPrompt(fallbackPrompt);
+				if (rejectInvalidPrompt(fallbackPrompt)) return;
+				await ws.submitGeneration({ prompt: fallbackPrompt, sourceRefs, projectStyle });
 				return;
 			}
 
@@ -689,8 +838,11 @@ export const MediaGenerationWorkspace: React.FC<MediaGenerationWorkspaceProps> =
 			 */
 			const promptEdited = ws.prompt.trim() !== initialPrompt.trim();
 			await ws.submitGeneration({
+				projectStyle,
 				...(promptEdited ? { prompt: ws.prompt } : {}),
 				sourceRefs,
+				// 追加项交给服务端在优化之后原样拼上，不进改写。
+				...(supplements.length ? { promptSupplements: supplements } : {}),
 				promptOptimization: {
 					capabilityId: taskType ?? "studio",
 					conversationTitle: promptOptimizeConversationTitle ?? undefined,
@@ -718,7 +870,9 @@ export const MediaGenerationWorkspace: React.FC<MediaGenerationWorkspaceProps> =
 			conversationId,
 			initialPrompt,
 			kind,
+			preparePromptOptimizeSelection,
 			projectId,
+			projectStyle,
 			promptOptimizeConversationId,
 			promptOptimizeConversationScopeId,
 			promptOptimizeConversationTitle,
@@ -830,9 +984,45 @@ export const MediaGenerationWorkspace: React.FC<MediaGenerationWorkspaceProps> =
 			isValidating: ws.isRefreshingHistory,
 		});
 	const historyEntries = historyUnavailable ? [] : generationEntries;
+	useEffect(() => {
+		if (kind !== "image" || styleSelectionEdited.current) return;
+		const selected = selectedGenerationAssets[0];
+		if (!selected) return;
+		const taskId = selected.sourceTaskId || selected.taskId;
+		if (styleHistoryApplied.current === (taskId || "unrecorded")) return;
+		if (!taskId) {
+			setProjectStyle({ mode: "none" });
+			setStyleHistoryNote("原图风格未记录，本次默认不使用项目风格。");
+			styleHistoryApplied.current = "unrecorded";
+			return;
+		}
+		const entry = historyEntries.find((item) => item.id === taskId);
+		if (!entry) {
+			setProjectStyle({ mode: "none" });
+			setStyleHistoryNote("正在查找原图风格；找到前本次不使用项目风格。");
+			return;
+		}
+		setProjectStyle(entry.projectStyle ?? { mode: "none" });
+		setStyleHistoryNote(
+			entry.projectStyle ? "默认沿用原图的风格快照。" : "原图风格未记录，本次默认不使用项目风格。",
+		);
+		styleHistoryApplied.current = taskId;
+	}, [historyEntries, kind, selectedGenerationAssets]);
+	// 还没开出历史条目的生成（排队/优化/提交中，或者只是外面刚点的批量）也要说清楚「生成中」。
+	const pendingSectionActivity =
+		sectionGenerationActivity?.kind === "pending" ? sectionGenerationActivity : undefined;
 	const historyStatus = (
 		<div className="flex shrink-0 items-center gap-2 border-b border-border bg-muted/30 px-4 py-1">
 			<span className="mr-auto text-xs font-semibold text-muted-foreground">生成结果</span>
+			{pendingSectionActivity && !ws.isLoadingHistory ? (
+				<span
+					role="status"
+					className="flex items-center gap-1.5 text-xs font-semibold text-info-foreground"
+				>
+					<Loader2 className="size-3.5 animate-spin" />
+					{pendingSectionActivity.label}
+				</span>
+			) : null}
 			{ws.isLoadingHistory ? (
 				<span role="status" className="flex items-center gap-2 text-xs text-muted-foreground">
 					<Loader2 className="size-3.5 animate-spin" />
@@ -865,7 +1055,7 @@ export const MediaGenerationWorkspace: React.FC<MediaGenerationWorkspaceProps> =
 	);
 	const shouldPersistGeneratedAssetSelection =
 		canPersistGeneratedAssetSelection && (!isAssetSelectionControlled || persistAssetSelection);
-	const effectiveSelectedAssetKeys = useMemo(() => {
+	const authoritativeSelectedAssetKeys = useMemo(() => {
 		const baseKeys = isAssetSelectionControlled
 			? Array.from(new Set(selectedAssetKeys))
 			: selectedAssetKeysPersisted
@@ -888,15 +1078,28 @@ export const MediaGenerationWorkspace: React.FC<MediaGenerationWorkspaceProps> =
 				if (key && !baseKeys.includes(key)) baseKeys.push(key);
 			}
 		}
-		return selectionKeysWithOverrides(baseKeys, assetSelectionOverrides);
+		return baseKeys;
 	}, [
-		assetSelectionOverrides,
 		historyEntries,
 		isAssetSelectionControlled,
 		selectedAssetKeys,
 		selectedAssetKeysPersisted,
 		selectedGenerationAssets,
 	]);
+	const effectiveSelectedAssetKeys = useMemo(
+		() => selectionKeysWithOverrides(authoritativeSelectedAssetKeys, assetSelectionOverrides),
+		[authoritativeSelectedAssetKeys, assetSelectionOverrides],
+	);
+	useEffect(() => {
+		if (!selectedAssetKeysPersisted || isAssetSelectionControlled) return;
+		const selectedKeys = new Set(authoritativeSelectedAssetKeys);
+		setAssetSelectionOverrides((current) => {
+			const remaining = Object.fromEntries(
+				Object.entries(current).filter(([key, selected]) => selectedKeys.has(key) !== selected),
+			);
+			return Object.keys(remaining).length === Object.keys(current).length ? current : remaining;
+		});
+	}, [authoritativeSelectedAssetKeys, isAssetSelectionControlled, selectedAssetKeysPersisted]);
 	const activeGenerationEntry =
 		historyEntries.find((entry) => entry.id === ws.activeEntryId) ?? historyEntries[0] ?? null;
 	const highlightedHistoryEntryId =
@@ -1453,6 +1656,37 @@ export const MediaGenerationWorkspace: React.FC<MediaGenerationWorkspaceProps> =
 			const persistedTitle = asset.title?.trim() || selectedAssetTitle?.trim() || undefined;
 
 			try {
+				const selectedRecord = !selected
+					? selectedGenerationAssets.find(
+							(item) =>
+								Boolean(mediaAssetId && item.mediaAssetId === mediaAssetId) ||
+								Boolean(
+									persistTarget &&
+									(item.sourceTaskId || item.taskId) === persistTarget.taskId &&
+									(item.sourceAssetIndex ?? item.assetIndex) === persistTarget.slotIndex,
+								),
+						)
+					: undefined;
+				if (selectedRecord) {
+					const result = await deleteSelectedGenerationAsset(
+						normalizedProjectId,
+						selectedRecord.id,
+					);
+					if (!result.deleted) throw new Error("主图已变化，请刷新后重试。");
+					try {
+						await removeSelectedGenerationAssetFromCache(
+							normalizedProjectId,
+							selectedRecord.id,
+							mutateSWRCache,
+						);
+					} catch {
+						toast.error("主图已取消，但界面刷新失败，请刷新页面核对。");
+					}
+					void ws.mutateTasks();
+					refreshSelectedGenerationAssetDependents(normalizedProjectId, undefined, mutateSWRCache);
+					onAssetSelectionPersisted?.();
+					return true;
+				}
 				const response = await updateSelectedGenerationAsset(normalizedProjectId, {
 					...(!mediaAssetId && persistTarget
 						? {
@@ -1475,6 +1709,8 @@ export const MediaGenerationWorkspace: React.FC<MediaGenerationWorkspaceProps> =
 					title: persistedTitle,
 					url: asset.url,
 				});
+				if (!selected && !response.deleted) throw new Error("主图已变化，请刷新后重试。");
+				if (selected && !response.asset) throw new Error("服务器未返回主图，请刷新后重试。");
 				void ws.mutateTasks();
 				refreshSelectedGenerationAssetDependents(
 					normalizedProjectId,
@@ -1494,6 +1730,7 @@ export const MediaGenerationWorkspace: React.FC<MediaGenerationWorkspaceProps> =
 			projectId,
 			selectedAssetResourceId,
 			selectedAssetSourceDocumentId,
+			selectedGenerationAssets,
 			selectedAssetTitle,
 			resolvedSelectedAssetResourceType,
 			onAssetSelectionPersisted,
@@ -1781,7 +2018,9 @@ export const MediaGenerationWorkspace: React.FC<MediaGenerationWorkspaceProps> =
 		if (syncedPromptEntryIdRef.current === activeGenerationEntry.id) return;
 
 		syncedPromptEntryIdRef.current = activeGenerationEntry.id;
-		ws.setPrompt(entryPromptText(activeGenerationEntry));
+		ws.setPrompt(
+			activeGenerationEntry.projectStyleBasePrompt ?? entryPromptText(activeGenerationEntry),
+		);
 	}, [activeGenerationEntry, tabbedView, ws.setPrompt]);
 
 	useEffect(() => {
@@ -1847,27 +2086,41 @@ export const MediaGenerationWorkspace: React.FC<MediaGenerationWorkspaceProps> =
 	const selectHistoryEntry = useCallback(
 		(entry: GenerationEntry) => {
 			ws.setActiveEntryId(entry.id);
+			if (kind === "image") {
+				setProjectStyle(entry.projectStyle ?? { mode: "none" });
+				setStyleHistoryNote(
+					entry.projectStyle ? "沿用原图的风格快照。" : "原图风格未记录，本次默认不使用项目风格。",
+				);
+				styleSelectionEdited.current = true;
+			}
 			if (tabbedView) {
 				onViewModeChange?.("history");
 				return;
 			}
 
 			syncedPromptEntryIdRef.current = entry.id;
-			ws.setPrompt(entryPromptText(entry));
+			ws.setPrompt(entry.projectStyleBasePrompt ?? entryPromptText(entry));
 		},
-		[onViewModeChange, tabbedView, ws.setActiveEntryId, ws.setPrompt],
+		[kind, onViewModeChange, tabbedView, ws.setActiveEntryId, ws.setPrompt],
 	);
 
 	const useHistoryPrompt = useCallback(
 		(entry: GenerationEntry) => {
-			const prompt = entryPromptText(entry);
+			const prompt = entry.projectStyleBasePrompt ?? entryPromptText(entry);
+			if (kind === "image") {
+				setProjectStyle(entry.projectStyle ?? { mode: "none" });
+				setStyleHistoryNote(
+					entry.projectStyle ? "沿用原图的风格快照。" : "原图风格未记录，本次默认不使用项目风格。",
+				);
+				styleSelectionEdited.current = true;
+			}
 			syncedPromptEntryIdRef.current = entry.id;
 			setInlineHistoryReferences(historyReferencePreviewAssetsFromEntry(entry));
 			ws.setPrompt(prompt);
 			if (!showTabbedHistory) onViewModeChange?.("edit");
 			window.requestAnimationFrame(() => focusGenerationPromptEditor(rightPaneRef.current));
 		},
-		[onViewModeChange, showTabbedHistory, ws.setPrompt],
+		[kind, onViewModeChange, showTabbedHistory, ws.setPrompt],
 	);
 	const promptSlashItems = ws.promptInsertItems;
 	const promptEditorClassName = showTabbedHistory
@@ -1920,6 +2173,7 @@ export const MediaGenerationWorkspace: React.FC<MediaGenerationWorkspaceProps> =
 							emptyText={currentViewMode === "edit" ? "" : resolvedEmptyResultText}
 							entries={editorResultEntries}
 							kind={kind}
+							pendingActivity={pendingSectionActivity}
 							selectedAssetKeys={effectiveSelectedAssetKeys}
 							onSaveAsset={resultActions.saveAsset}
 							onToggleAsset={generatedAssetToggleHandler}
@@ -1983,35 +2237,83 @@ export const MediaGenerationWorkspace: React.FC<MediaGenerationWorkspaceProps> =
 						</Button>
 					) : null
 				}
-				promptOptimizeControl={
-					<>
-						{optimizationHistoryScope ? (
-							<PromptOptimizationHistory
-								key={JSON.stringify(optimizationHistoryScope)}
-								scope={optimizationHistoryScope}
-								currentPrompt={ws.prompt}
-								initialPrompt={initialPrompt}
-								onApply={ws.setPrompt}
-							/>
-						) : null}
-						<PromptOptimizeControl
-							allowEmptyReference={kind === "video"}
-							canOptimize={canOptimizePrompt}
-							canGenerate={canSubmitWithPromptOptimization}
-							canReferencePreviousShot={canReferencePreviousShot}
-							codexAvailable={codexPromptOptimizeAvailable}
-							disabled={ws.isSubmitting}
-							isOptimizing={isPromptOptimizing}
-							items={ws.promptReferenceItems}
-							modelOptions={promptOptimizeModelOptions}
-							onOptimize={handlePromptOptimizeSelect}
-							onOptimizeAndSubmit={handlePromptOptimizeAndSubmitSelect}
-							onReferencePreviousShotChange={setReferencePreviousShot}
-							onSelectModel={setSelectedPromptOptimizeRouteId}
-							referencePreviousShot={referencePreviousShot}
-							selectedModelRouteId={selectedPromptOptimizeModel?.id}
+				promptHistoryControl={
+					optimizationHistoryScope ? (
+						<PromptOptimizationHistory
+							key={JSON.stringify(optimizationHistoryScope)}
+							scope={optimizationHistoryScope}
+							currentPrompt={ws.prompt}
+							initialPrompt={initialPrompt}
+							onApply={ws.setPrompt}
 						/>
-					</>
+					) : null
+				}
+				promptOptimizeControl={
+					<PromptOptimizeControl
+						styleEditorOpen={styleEditorOpen}
+						projectStyleControl={
+							kind === "image" && resolvedMediaAssetProjectId ? (
+								<>
+									<ProjectStylePicker
+										compact
+										projectId={resolvedMediaAssetProjectId}
+										onEditorOpenChange={setStyleEditorOpen}
+										value={projectStyle}
+										onChange={(selection) => {
+											styleSelectionEdited.current = true;
+											setProjectStyle(selection);
+											setStyleHistoryNote("");
+										}}
+										supportsReferences={
+											canSelectReferenceImages &&
+											referenceCapabilityOf(ws.selectedRoute) !== "unknown" &&
+											referenceCapabilityOf(ws.selectedRoute) !== "unsupported"
+										}
+										supplements={[
+											...appendItemIds
+												.flatMap(
+													(id) => ws.promptReferenceItems.find((item) => item.id === id) ?? [],
+												)
+												.map((item) => ({ referencePrompt: item.prompt })),
+											...(appendText.trim() ? [{ referencePrompt: appendText }] : []),
+										]}
+									/>
+									{styleHistoryNote ? (
+										<p className="text-xs text-muted-foreground">{styleHistoryNote}</p>
+									) : null}
+								</>
+							) : undefined
+						}
+						appendItemIds={appendItemIds}
+						appendText={appendText}
+						onAppendItemIdsChange={setAppendItemIds}
+						onAppendTextChange={setAppendText}
+						allowEmptyReference={kind === "video"}
+						canOptimize={canOptimizePrompt}
+						onCancel={
+							promptOptimizeDelegate && promptOptimizeTargetKey
+								? () => promptOptimizeDelegate.cancel(promptOptimizeTargetKey)
+								: cancelLocalPromptOptimize
+						}
+						optimizingStartedAt={
+							promptOptimizeDelegate && promptOptimizeTargetKey
+								? promptOptimizeDelegate.startedAt(promptOptimizeTargetKey)
+								: undefined
+						}
+						canGenerate={canSubmitWithPromptOptimization}
+						canReferencePreviousShot={canReferencePreviousShot}
+						codexAvailable={codexPromptOptimizeAvailable}
+						disabled={ws.isSubmitting}
+						isOptimizing={isPromptOptimizing}
+						items={ws.promptReferenceItems}
+						modelOptions={promptOptimizeModelOptions}
+						onOptimize={handlePromptOptimizeSelect}
+						onOptimizeAndSubmit={handlePromptOptimizeAndSubmitSelect}
+						onReferencePreviousShotChange={setReferencePreviousShot}
+						onSelectModel={setSelectedPromptOptimizeRouteId}
+						referencePreviousShot={referencePreviousShot}
+						selectedModelRouteId={selectedPromptOptimizeModel?.id}
+					/>
 				}
 				referenceButtonLabel={referenceButtonLabel}
 				promptEditor={promptEditor}
@@ -2027,6 +2329,9 @@ export const MediaGenerationWorkspace: React.FC<MediaGenerationWorkspaceProps> =
 				submitTone={kind === "video" ? "video" : "image"}
 				onCopyPrompt={() => void resultActions.copyText(ws.fullPrompt, "没有可复制的完整提示词")}
 				onOpenReferenceDialog={() => setReferenceDialogOpen(true)}
+				promptLibraryButton={
+					<PromptLibraryTrigger onInsert={(text) => ws.setPrompt(appendPrompt(ws.prompt, text))} />
+				}
 				onRemoveReferencePreview={removePreviewReferenceAsset}
 			/>
 		</section>
@@ -2076,6 +2381,7 @@ export const MediaGenerationWorkspace: React.FC<MediaGenerationWorkspaceProps> =
 										defaultSourceLabel={defaultHistorySourceLabel}
 										entries={historyEntries}
 										kind={kind}
+										pendingActivity={pendingSectionActivity}
 										deletingAssetKeys={ws.deletingAssetKeys}
 										selectedAssetKeys={effectiveSelectedAssetKeys}
 										onDeleteEntry={deleteEntry}
@@ -2142,6 +2448,7 @@ export const MediaGenerationWorkspace: React.FC<MediaGenerationWorkspaceProps> =
 										defaultSourceLabel={defaultHistorySourceLabel}
 										entries={historyEntries}
 										kind={kind}
+										pendingActivity={pendingSectionActivity}
 										selectedAssetKeys={effectiveSelectedAssetKeys}
 										onDeleteEntry={deleteEntry}
 										onCopyPrompt={resultActions.copyPrompt}
