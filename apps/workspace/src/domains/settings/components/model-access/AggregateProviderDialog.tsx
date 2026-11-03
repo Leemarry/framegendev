@@ -327,6 +327,7 @@ export function AggregateProviderDialog({
 										<label className="mb-1 flex items-center gap-2 text-sm">
 											<input
 												type="checkbox"
+												className="size-4 shrink-0 cursor-pointer rounded-sm border-border accent-primary"
 												checked={selected.has(customModelKey(model))}
 												onChange={() =>
 													setSelected((current) => {

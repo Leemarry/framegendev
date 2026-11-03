@@ -41,6 +41,8 @@ const customRouteSuffixPattern = /-([0-9a-f]{24})$/;
 const customRouteSuffix = (routeId: string) =>
 	customRouteSuffixPattern.exec(routeId.trim())?.[1] ?? "";
 
+export const isCustomGenerationRouteId = (routeId: string) => routeId.startsWith("custom-");
+
 /** Matches both current route IDs and legacy IDs kept by older cards and presets. */
 export const generationRouteMatchesId = (route: GenerationRoute, routeId: string) =>
 	route.id === routeId || route.legacyModelId === routeId;
@@ -68,14 +70,14 @@ export const findUsableGenerationRoute = (
 	if (!normalizedId) return undefined;
 	const exact = findGenerationRoute(routes, kind, normalizedId);
 	if (exact) return isConfiguredRoute(exact) ? exact : undefined;
-	if (!normalizedId.startsWith("custom-")) return undefined;
+	if (!isCustomGenerationRouteId(normalizedId)) return undefined;
 	const suffix = customRouteSuffix(normalizedId);
 	if (!suffix) return undefined;
 	const preferred = routes.find(
 		(route) =>
 			route.kind === kind &&
 			route.id === preferredRouteId &&
-			route.id.startsWith("custom-") &&
+			isCustomGenerationRouteId(route.id) &&
 			customRouteSuffix(route.id) === suffix &&
 			isConfiguredRoute(route),
 	);

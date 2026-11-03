@@ -294,6 +294,73 @@ func defaultWorkspaceDir() string {
 	return filepath.Join(DefaultUserDataDir(), "workspace")
 }
 
+// ResolveProjectDir resolves a recorded project directory against the workspace
+// root.
+//
+// projects.project_dir stores an absolute path, so copying, moving or restoring
+// a workspace leaves every row pointing at the directory the workspace used to
+// live in. The relative directory recorded alongside it wins in two cases:
+//
+//   - the recorded absolute path no longer exists (workspace moved, drive gone);
+//   - the recorded absolute path exists but sits outside the current workspace
+//     root, which means the workspace was copied and the old location is still
+//     around — writing there would edit the wrong project.
+//
+// A project deliberately registered from outside the workspace keeps its absolute
+// path, because its relative directory is absolute too and is skipped here.
+func ResolveProjectDir(workspaceRoot string, storedDir string, relativeDir string) string {
+	root := ResolveWorkspaceDir(workspaceRoot)
+	stored := strings.TrimSpace(storedDir)
+	resolvedStored := ""
+	if stored != "" {
+		resolvedStored = ResolveWorkspaceDir(stored)
+	}
+	storedExists := isExistingDir(resolvedStored)
+
+	if relative := strings.TrimSpace(relativeDir); relative != "" {
+		candidate := filepath.FromSlash(relative)
+		if !filepath.IsAbs(candidate) {
+			candidate = filepath.Join(root, candidate)
+			if isExistingDir(candidate) && (!storedExists || !isWithinDir(root, resolvedStored)) {
+				return filepath.Clean(candidate)
+			}
+		}
+	}
+
+	if storedExists {
+		return resolvedStored
+	}
+	if relative := strings.TrimSpace(relativeDir); relative != "" {
+		candidate := filepath.FromSlash(relative)
+		if !filepath.IsAbs(candidate) {
+			candidate = filepath.Join(root, candidate)
+		}
+		return filepath.Clean(candidate)
+	}
+	return ""
+}
+
+func isExistingDir(path string) bool {
+	if path == "" {
+		return false
+	}
+	info, err := os.Stat(path)
+	return err == nil && info.IsDir()
+}
+
+func isWithinDir(root string, path string) bool {
+	if root == "" || path == "" {
+		return false
+	}
+	relative, err := filepath.Rel(root, path)
+	if err != nil {
+		return false
+	}
+	return relative != ".." &&
+		!strings.HasPrefix(relative, ".."+string(filepath.Separator)) &&
+		!filepath.IsAbs(relative)
+}
+
 // DefaultUserDataDir returns the app-owned data directory for global MediaGo Drama files.
 func DefaultUserDataDir() string {
 	if configDir, err := os.UserConfigDir(); err == nil && strings.TrimSpace(configDir) != "" {
@@ -487,11 +554,7 @@ func (paths WorkspacePaths) ProjectDir(projectID string) string {
 
 // ProjectDirFor returns the root directory for a project record.
 func (paths WorkspacePaths) ProjectDirFor(project mediamcp.Project) string {
-	projectDir := strings.TrimSpace(project.ProjectDir)
-	if projectDir == "" {
-		return paths.ProjectDir(project.ID)
-	}
-	return ResolveWorkspaceDir(projectDir)
+	return ResolveProjectDir(paths.Root, project.ProjectDir, project.RelativeDir)
 }
 
 // DisplayProjectDir returns a stable path label for a project directory.

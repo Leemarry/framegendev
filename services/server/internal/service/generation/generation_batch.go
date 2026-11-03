@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"log/slog"
 	"net/http"
 	"strings"
 	"time"
@@ -45,6 +44,7 @@ const (
 const (
 	generationBatchStatusQueued    = "queued"
 	generationBatchStatusRunning   = "running"
+	generationBatchStatusPaused    = "paused"
 	generationBatchStatusCompleted = "completed"
 	generationBatchStatusPartial   = "partial"
 	generationBatchStatusFailed    = "failed"
@@ -68,6 +68,13 @@ func (workflow *GenerationService) CreateGenerationBatch(
 	items, err := normalizeGenerationBatchItems(payload.Items)
 	if err != nil {
 		return GenerationBatchResponse{}, http.StatusBadRequest, err
+	}
+	if payload.Concurrency < 0 || payload.Concurrency > maxGenerationBatchItems {
+		return GenerationBatchResponse{}, http.StatusBadRequest, fmt.Errorf("并发数必须在 1 到 %d 之间", maxGenerationBatchItems)
+	}
+	concurrency := payload.Concurrency
+	if concurrency == 0 {
+		concurrency = generationBatchConcurrency
 	}
 	payload.Kind = strings.TrimSpace(payload.Kind)
 	payload.ConversationID = strings.TrimSpace(payload.ConversationID)
@@ -193,7 +200,7 @@ func (workflow *GenerationService) CreateGenerationBatch(
 		Kind:                   payload.Kind,
 		Status:                 generationBatchStatusQueued,
 		Total:                  len(items),
-		Concurrency:            min(generationBatchConcurrency, len(items)),
+		Concurrency:            min(concurrency, len(items)),
 		RequestedAt:            now,
 		PromptOptimizationJSON: promptOptimizationJSON,
 		CreatedAt:              now,
@@ -253,6 +260,21 @@ func (workflow *GenerationService) GetGenerationBatch(batchID string) (Generatio
 	return workflow.generationBatchTasksResponse(batch, items, tasks), true, nil
 }
 
+// ResumeGenerationBatch explicitly resumes work paused by server restart.
+func (workflow *GenerationService) ResumeGenerationBatch(batchID string) (GenerationBatchTasksResponse, bool, error) {
+	if workflow == nil || workflow.generationBatches == nil {
+		return GenerationBatchTasksResponse{}, false, fmt.Errorf("generation batch repository is unavailable")
+	}
+	claimed, err := workflow.generationBatches.ResumeGenerationBatch(batchID)
+	if err != nil {
+		return GenerationBatchTasksResponse{}, false, err
+	}
+	if claimed {
+		workflow.startGenerationBatchRunner(batchID)
+	}
+	return workflow.GetGenerationBatch(batchID)
+}
+
 // CancelGenerationBatch stops the queued remainder of a batch. Items that already
 // own a generation task are left to the normal task cancel path.
 func (workflow *GenerationService) CancelGenerationBatch(batchID string) (GenerationBatchTasksResponse, bool, error) {
@@ -273,34 +295,7 @@ func (workflow *GenerationService) CancelGenerationBatch(batchID string) (Genera
 	if isSettledGenerationBatchStatus(batch.Status) {
 		return GenerationBatchTasksResponse{}, false, nil
 	}
-	/*
-	 * 已经提交出去的子项也要真的停下来。
-	 *
-	 * 历史上这里只掐 queued/optimizing，理由是「已提交的交给各自的生成任务」，
-	 * 但单条任务当时根本没有取消接口，等于点了整批取消，已经出图的那些还在跑。
-	 * 现在有 CancelGenerationTask 了，这里逐条调用，让「取消整批」名副其实。
-	 */
-	submitted, err := workflow.generationBatches.ListGenerationBatchItemsByStatuses(batchID, []string{
-		generationBatchItemSubmitted,
-	})
-	if err != nil {
-		return GenerationBatchTasksResponse{}, false, err
-	}
-	for _, item := range submitted {
-		taskID := strings.TrimSpace(item.GenerationTaskID)
-		if taskID == "" {
-			continue
-		}
-		if _, _, cancelErr := workflow.CancelGenerationTask(taskID); cancelErr != nil {
-			slog.Warn(
-				"generation batch item task cancel failed",
-				"batch_id", batchID,
-				"item_id", item.ItemID,
-				"task_id", taskID,
-				"error", cancelErr,
-			)
-		}
-	}
+	// Items that have begun submission may already incur charges; retain their results.
 	cancelable, err := workflow.generationBatches.ListGenerationBatchItemsByStatuses(batchID, []string{
 		generationBatchItemQueued,
 		generationBatchItemOptimizing,
@@ -370,7 +365,7 @@ func (workflow *GenerationService) generationBatchTasksResponse(
 		// 「提交之前」，任务状态描述「提交之后」。
 		if task, ok := tasksByID[strings.TrimSpace(item.GenerationTaskID)]; ok {
 			record.Status = generationBatchItemStatusFromTask(item, task)
-			if strings.TrimSpace(record.Message) == "" {
+			if strings.TrimSpace(task.Message) != "" {
 				record.Message = task.Message
 			}
 			if strings.TrimSpace(record.Error) == "" {
@@ -415,6 +410,8 @@ func (workflow *GenerationService) generationBatchTasksResponse(
 		}
 	case batch.Status == generationBatchStatusCanceled && response.Active == 0 && response.Queued == 0 && response.Optimizing == 0:
 		response.Status = generationBatchStatusCanceled
+	case batch.Status == generationBatchStatusPaused && (response.Queued > 0 || response.Optimizing > 0):
+		response.Status = generationBatchStatusPaused
 	case response.Active > 0 || response.Queued > 0 || response.Optimizing > 0:
 		response.Status = generationBatchStatusRunning
 	default:
@@ -424,6 +421,9 @@ func (workflow *GenerationService) generationBatchTasksResponse(
 }
 
 func generationBatchItemStatusFromTask(item domain.GenerationBatchItemModel, task GenerationTaskRecord) string {
+	if strings.EqualFold(strings.TrimSpace(task.Status), generationBatchItemUncertain) {
+		return generationBatchItemUncertain
+	}
 	// 用户取消优先于失败：它不是「出错了」，而是「别出了」，界面上的说法不一样。
 	if isCanceledGenerationTaskStatus(task.Status) {
 		return generationBatchItemCanceled

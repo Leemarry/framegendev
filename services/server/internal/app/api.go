@@ -155,6 +155,17 @@ func (handler *apiHandler) publishWorkspaceDocumentsChanged(projectID string, de
 	})
 }
 
+// publishWorkspaceAssetsChanged tells subscribers the project asset list moved.
+func (handler *apiHandler) publishWorkspaceAssetsChanged(projectID string) {
+	handler.workspaceEvents.Publish(serviceworkspaceevent.Event{
+		ID:        handler.NewWorkspaceEventID(),
+		Type:      serviceworkspaceevent.AssetsChangedEventType,
+		ProjectID: projectID,
+		Message:   "项目素材已更新。",
+		CreatedAt: timestamp.NowRFC3339Nano(),
+	})
+}
+
 // AgentBridgeURL returns the internal agent bridge URL.
 func (handler *apiHandler) AgentBridgeURL() string {
 	return handler.agentBridgeURL

@@ -3,6 +3,7 @@ package repository
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/mediago-dev/mediago-drama/services/server/internal/domain"
 	"gorm.io/gorm"
@@ -40,6 +41,22 @@ func NewGenerationTaskRepository(dbPath string) (*GenerationTaskRepository, erro
 // NewGenerationTaskRepositoryFromDB creates a repository from an existing workspace DB.
 func NewGenerationTaskRepositoryFromDB(db *gorm.DB) *GenerationTaskRepository {
 	return &GenerationTaskRepository{db: db}
+}
+
+// MarkInterruptedImageTasks marks pre-start image requests that cannot be polled.
+// Existing result assets and all other task fields remain untouched.
+func (repo *GenerationTaskRepository) MarkInterruptedImageTasks(before time.Time) (int64, error) {
+	result := repo.db.Model(&domain.GenerationTaskModel{}).
+		Where("kind = ? AND status = ? AND created_at < ? AND provider_task_id = ? AND id NOT LIKE ?", "image", "submitted", before, "", "%:%").
+		Updates(map[string]any{
+			"status":    "uncertain",
+			"message":   "应用重启时图片请求已中断，结果未知。可能已计费，请核对供应商；不会自动重新生成。",
+			"retryable": false,
+		})
+	if result.Error != nil {
+		return 0, fmt.Errorf("marking interrupted image tasks: %w", result.Error)
+	}
+	return result.RowsAffected, nil
 }
 
 func (repo *GenerationTaskRepository) generationTaskQuery() *gorm.DB {

@@ -388,6 +388,7 @@ export const ProjectOverview: React.FC = () => {
 			try {
 				const conversation = projectGenerationConversation(projectId, kind, config?.name);
 				const response = await sendGenerationBatch({
+					concurrency: settings.concurrency,
 					conversationTitle: conversation?.conversationTitle,
 					kind,
 					projectId,

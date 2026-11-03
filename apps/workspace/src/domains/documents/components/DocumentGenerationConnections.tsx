@@ -3,6 +3,11 @@ import {
 	mapGenerationScrollTop,
 	type GenerationScrollAnchor,
 } from "@/domains/documents/lib/generation-scroll-sync";
+import {
+	createScrollSyncDriver,
+	syncedScrollKeyNames,
+	type SyncedScrollPane,
+} from "@/domains/documents/lib/scroll-sync-driver";
 import { normalizeSectionId } from "@/domains/documents/lib/sections";
 
 interface Connection {
@@ -202,10 +207,15 @@ export const DocumentGenerationConnections = ({
 				return { source, target: nextTarget };
 			});
 		};
-		const sync = (source: "editor" | "list") => {
-			const from = source === "editor" ? editor : list;
+		// 两个窗格谁在驱动，由真实输入手势决定，不由 scroll 事件猜。
+		const driver = createScrollSyncDriver();
+		const panes: Record<SyncedScrollPane, HTMLElement> = { editor, list };
+		const sync = (source: SyncedScrollPane) => {
+			const from = panes[source];
 			if (consumeApplied(from)) return;
-			const to = source === "editor" ? list : editor;
+			// 布局变化、光标跟随、程序化同步都会产生 scroll，那不是用户在滚；
+			// 只有用户在某个窗格上真的动过手/滚轮/翻页键，才让它带动另一边。
+			if (!driver.isDriven(source)) return;
 			const entries = entriesFor(editor, list);
 			if (!entries.length) return;
 			const editorMax = Math.max(0, editor.scrollHeight - editor.clientHeight);
@@ -233,15 +243,44 @@ export const DocumentGenerationConnections = ({
 			const maxTarget = source === "editor" ? listMax : editorMax;
 			const next = mapGenerationScrollTop(from.scrollTop, activeAnchors, maxTarget);
 			if (next === null) return;
-			setScrollTop(to, next);
+			setScrollTop(panes[source === "editor" ? "list" : "editor"], next);
 		};
-		const onEditorScroll = () => sync("editor");
-		const onListScroll = () => sync("list");
-		editor.addEventListener("scroll", onEditorScroll, { passive: true });
-		list.addEventListener("scroll", onListScroll, { passive: true });
+		const onScroll = (source: SyncedScrollPane) => () => sync(source);
+		const markDriven = (pane: SyncedScrollPane) => {
+			// 用户开始自己滚了：之前记下的「这是我们刚设进去的值」已经作废，
+			// 否则这次真实滚动会被回声去重吃掉。
+			applied.delete(panes[pane]);
+			driver.mark(pane);
+		};
+		const onGesture = (pane: SyncedScrollPane) => () => markDriven(pane);
+		const onKeyDown = (event: KeyboardEvent) => {
+			if (!syncedScrollKeyNames.has(event.key)) return;
+			const target = event.target;
+			if (!(target instanceof Node)) return;
+			for (const pane of ["editor", "list"] as const) {
+				if (panes[pane].contains(target)) markDriven(pane);
+			}
+		};
+
+		const listeners: Array<[HTMLElement, string, EventListener]> = [];
+		const listen = (pane: SyncedScrollPane, type: string, handler: EventListener) => {
+			panes[pane].addEventListener(type, handler, { passive: true });
+			listeners.push([panes[pane], type, handler]);
+		};
+		listen("editor", "scroll", onScroll("editor"));
+		listen("list", "scroll", onScroll("list"));
+		listen("editor", "wheel", onGesture("editor"));
+		listen("list", "wheel", onGesture("list"));
+		listen("editor", "touchmove", onGesture("editor"));
+		listen("list", "touchmove", onGesture("list"));
+		listen("editor", "pointerdown", onGesture("editor"));
+		listen("list", "pointerdown", onGesture("list"));
+		window.addEventListener("keydown", onKeyDown, true);
 		return () => {
-			editor.removeEventListener("scroll", onEditorScroll);
-			list.removeEventListener("scroll", onListScroll);
+			for (const [target, type, handler] of listeners) {
+				target.removeEventListener(type, handler);
+			}
+			window.removeEventListener("keydown", onKeyDown, true);
 		};
 	}, [root]);
 	useEffect(() => {

@@ -487,6 +487,11 @@ func (server *GenerationServer) prepareAgentGenerationBatch(
 	input mediamcp.GenerationBatchInput,
 	effectiveProjectID string,
 ) (preparedGenerationBatch, bool, error) {
+	fromConfirmation := server != nil && server.callerMode == GenerationCallerAgent &&
+		strings.TrimSpace(input.ConfirmationSelectionID) != "" && input.Items == nil
+	if fromConfirmation && (input.Kind != "" || input.ConversationID != "" || input.ConversationTitle != "" || input.ScopeID != "") {
+		return preparedGenerationBatch{}, false, generationConfirmationError(GenerationConfirmationMismatch, "confirmation-only batch cannot include additional settings", nil)
+	}
 	if server != nil &&
 		server.callerMode == GenerationCallerAgent &&
 		generationBatchContainsConfirmationKind(input) {
@@ -508,7 +513,7 @@ func (server *GenerationServer) prepareAgentGenerationBatch(
 	if err != nil {
 		return preparedGenerationBatch{}, false, err
 	}
-	if !required {
+	if !required && !fromConfirmation {
 		return preparedGenerationBatch{}, false, nil
 	}
 
@@ -548,7 +553,7 @@ func (server *GenerationServer) prepareAgentGenerationBatch(
 			nil,
 		)
 	}
-	if len(input.Items) != len(record.Intent.Items) {
+	if !fromConfirmation && len(input.Items) != len(record.Intent.Items) {
 		return preparedGenerationBatch{}, false, generationConfirmationError(
 			GenerationConfirmationMismatch,
 			fmt.Sprintf(
@@ -576,7 +581,7 @@ func (server *GenerationServer) prepareAgentGenerationBatch(
 			nil,
 		)
 	}
-	if strings.TrimSpace(input.ConversationTitle) != strings.TrimSpace(record.Intent.ConversationTitle) {
+	if !fromConfirmation && strings.TrimSpace(input.ConversationTitle) != strings.TrimSpace(record.Intent.ConversationTitle) {
 		return preparedGenerationBatch{}, false, generationConfirmationError(
 			GenerationConfirmationMismatch,
 			"generation batch conversation title does not match the confirmed intent",
@@ -602,16 +607,14 @@ func (server *GenerationServer) prepareAgentGenerationBatch(
 		Items:             make([]mediamcp.GenerationBatchItemInput, 0, len(record.Intent.Items)),
 	}
 	for index, intentItem := range record.Intent.Items {
-		actualItem := input.Items[index]
-		actualID := strings.TrimSpace(actualItem.ID)
 		intentID := strings.TrimSpace(intentItem.ID)
-		if actualID != intentID {
+		if !fromConfirmation && strings.TrimSpace(input.Items[index].ID) != intentID {
 			return preparedGenerationBatch{}, false, generationConfirmationError(
 				GenerationConfirmationMismatch,
 				fmt.Sprintf(
 					"generation batch item %d id %q does not match confirmed id %q",
 					index,
-					actualID,
+					strings.TrimSpace(input.Items[index].ID),
 					intentID,
 				),
 				nil,
@@ -644,22 +647,9 @@ func (server *GenerationServer) prepareAgentGenerationBatch(
 		})
 	}
 
-	actualCanonical := canonicalGenerationBatchInput(input, effectiveProjectID)
 	expectedCanonical := canonicalGenerationBatchInput(authorizedInput, effectiveProjectID)
 	// 逐条提示词以确认时落库的 ordered intent 为准（模型无法逐字复述），
 	// 目标、参考图、参数与路由仍按原样比对，防止确认后被悄悄替换。
-	for index := range expectedCanonical.Items {
-		actualCanonical.Items[index].Request.Prompt = expectedCanonical.Items[index].Request.Prompt
-		actualCanonical.Items[index].Request.ResourceType = expectedCanonical.Items[index].Request.ResourceType
-	}
-	actualJSON, err := json.Marshal(actualCanonical)
-	if err != nil {
-		return preparedGenerationBatch{}, false, generationConfirmationError(
-			GenerationConfirmationMismatch,
-			"generation batch cannot be normalized for confirmation",
-			err,
-		)
-	}
 	expectedJSON, err := json.Marshal(expectedCanonical)
 	if err != nil {
 		return preparedGenerationBatch{}, false, generationConfirmationError(
@@ -668,12 +658,23 @@ func (server *GenerationServer) prepareAgentGenerationBatch(
 			err,
 		)
 	}
-	if string(actualJSON) != string(expectedJSON) {
-		return preparedGenerationBatch{}, false, generationConfirmationError(
-			GenerationConfirmationMismatch,
-			"generation batch does not exactly match the confirmed ordered targets, references, and settings",
-			nil,
-		)
+	if !fromConfirmation {
+		actualCanonical := canonicalGenerationBatchInput(input, effectiveProjectID)
+		for index := range expectedCanonical.Items {
+			actualCanonical.Items[index].Request.Prompt = expectedCanonical.Items[index].Request.Prompt
+			actualCanonical.Items[index].Request.ResourceType = expectedCanonical.Items[index].Request.ResourceType
+		}
+		actualJSON, marshalErr := json.Marshal(actualCanonical)
+		if marshalErr != nil {
+			return preparedGenerationBatch{}, false, generationConfirmationError(GenerationConfirmationMismatch, "generation batch cannot be normalized for confirmation", marshalErr)
+		}
+		if string(actualJSON) != string(expectedJSON) {
+			return preparedGenerationBatch{}, false, generationConfirmationError(
+				GenerationConfirmationMismatch,
+				"generation batch does not exactly match the confirmed ordered targets, references, and settings",
+				nil,
+			)
+		}
 	}
 
 	fingerprintPayload, err := json.Marshal(struct {

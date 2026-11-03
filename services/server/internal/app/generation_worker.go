@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"log/slog"
 	"time"
 )
 
@@ -11,6 +12,7 @@ const (
 )
 
 func (handler *apiHandler) startGenerationWorker(config Config) {
+	startedAt := time.Now().UTC()
 	interval := config.GenerationWorkerInterval
 	if interval <= 0 {
 		interval = defaultGenerationWorkerInterval
@@ -34,10 +36,14 @@ func (handler *apiHandler) startGenerationWorker(config Config) {
 				return
 			case <-timer.C:
 				// 进程启动后的第一次 tick 负责接管被重启中断的异步批次：
-				// queued 项重新排队，提交中的项标记为结果未知（S1）。
+				// 暂停未提交项，提交中的项标记为结果未知。
 				if !recovered {
-					recovered = true
-					handler.generation.RecoverGenerationBatches(ctx)
+					if err := handler.generation.RecoverInterruptedImageTasks(startedAt); err != nil {
+						slog.Error("recovering interrupted image tasks failed", "error", err)
+					} else {
+						recovered = true
+						handler.generation.RecoverGenerationBatches(startedAt)
+					}
 				}
 				handler.pollPendingGenerationTasks(ctx, limit)
 				timer.Reset(interval)

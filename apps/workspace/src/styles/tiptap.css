@@ -87,19 +87,27 @@
 	caret-color: var(--ide-editor-foreground);
 }
 
-.tiptap-content > ul,
-.tiptap-content > ol,
-.tiptap-content > blockquote,
-.tiptap-content > pre,
-.tiptap-content > table,
-.tiptap-content > img,
-.tiptap-content > [data-section-media],
-.tiptap-content > h1,
-.tiptap-content > h2,
-.tiptap-content > h3,
-.tiptap-content > h4,
-.tiptap-content > h5,
-.tiptap-content > h6 {
+/*
+ * `content-visibility: auto` 只给只读渲染用，可编辑正文一律不跳过渲染。
+ *
+ * 它让浏览器按 `contain-intrinsic-size` 估算未渲染块的高度，可编辑正文里每敲一个字
+ * 都要重算一次跳过范围：块高度在「估算值 ↔ 真实值」之间来回切，正文会整体位移，
+ * 光标被重新滚进视口，靠 rect 测量的连线和批注锚点也跟着抖。只读预览没有输入，
+ * 这个开销值得省；编辑器里不值得。
+ */
+.tiptap-content:not([contenteditable="true"]) > ul,
+.tiptap-content:not([contenteditable="true"]) > ol,
+.tiptap-content:not([contenteditable="true"]) > blockquote,
+.tiptap-content:not([contenteditable="true"]) > pre,
+.tiptap-content:not([contenteditable="true"]) > table,
+.tiptap-content:not([contenteditable="true"]) > img,
+.tiptap-content:not([contenteditable="true"]) > [data-section-media],
+.tiptap-content:not([contenteditable="true"]) > h1,
+.tiptap-content:not([contenteditable="true"]) > h2,
+.tiptap-content:not([contenteditable="true"]) > h3,
+.tiptap-content:not([contenteditable="true"]) > h4,
+.tiptap-content:not([contenteditable="true"]) > h5,
+.tiptap-content:not([contenteditable="true"]) > h6 {
 	content-visibility: auto;
 	contain-intrinsic-size: auto 6rem;
 }

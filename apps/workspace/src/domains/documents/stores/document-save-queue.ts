@@ -216,7 +216,10 @@ export const refreshDocumentConflict = async (
 	projectId: string,
 ) => {
 	try {
-		const payload = await getWorkspaceDocuments(projectId, [documentId]);
+		// 只取这一篇文档，资产列表在这里没用。
+		const payload = await getWorkspaceDocuments(projectId, [documentId], {
+			includeAssets: false,
+		});
 		const serverDocument = payload.documents.find((item) => item.id === documentId);
 		if (!serverDocument) return false;
 		context.set((state) => {

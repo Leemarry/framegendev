@@ -285,10 +285,10 @@ export const PromptOptimizeControl: React.FC<PromptOptimizeControlProps> = ({
 						</button>
 					) : null}
 					<label className="flex shrink-0 flex-col gap-1">
-						<span className="text-2xs font-semibold text-foreground">补充内容（可选）</span>
+						<span className="text-2xs font-semibold text-muted-foreground">补充内容（可选）</span>
 						<textarea
 							aria-label="补充内容"
-							className="min-h-[3rem] w-full resize-y rounded-[var(--generation-control-radius)] border border-input bg-background px-2 py-1.5 text-xs leading-snug text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+							className="min-h-16 w-full resize-y rounded-[var(--generation-control-radius)] border-0 bg-muted px-2 py-1.5 text-xs leading-snug text-foreground placeholder:text-muted-foreground shadow-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
 							disabled={isOptimizing}
 							onChange={(event) => onAppendTextChange(event.target.value)}
 							placeholder="输入要原样追加给生成模型的内容"

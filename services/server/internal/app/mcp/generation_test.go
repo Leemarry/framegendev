@@ -593,6 +593,44 @@ func TestGenerationServerBatchUsesOneConfirmedOrderedIntent(t *testing.T) {
 	}
 }
 
+func TestGenerationServerBatchFromConfirmation(t *testing.T) {
+	record := confirmedGenerationSelectionRecord()
+	record.Intent.Operation = serviceselection.GenerationPlanOperationCreateBatch
+	record.Intent.ConversationTitle = "角色册"
+	record.Intent.Items = []serviceselection.GenerationPlanIntentItem{
+		{ID: "one", Kind: "image", Prompt: "first", ReferenceAssetIDs: []string{"main-one"}, DocumentContext: &serviceselection.GenerationDocumentContext{DocumentID: "characters", SectionID: "one"}},
+		{ID: "two", Kind: "image", Prompt: "second", ReferenceAssetIDs: []string{"main-two"}},
+	}
+	service := &generationMCPServiceStub{}
+	store := &generationSelectionStoreStub{record: record}
+	server := &GenerationServer{service: service, projectID: "project-a", callerMode: GenerationCallerAgent, sessionID: "session-a", runID: "run-a", selections: store}
+	_, err := server.CreateGenerationBatch(context.Background(), "", mediamcp.GenerationBatchInput{ConfirmationSelectionID: record.ID})
+	if err != nil {
+		t.Fatalf("CreateGenerationBatch() error = %v", err)
+	}
+	if len(service.batchRequests) != 1 || len(service.batchRequests[0].Items) != 2 {
+		t.Fatalf("batch requests = %#v", service.batchRequests)
+	}
+	batch := service.batchRequests[0]
+	if batch.ConversationTitle != "角色册" || batch.Items[0].Request.Prompt != "first" || batch.Items[1].Request.Prompt != "second" || batch.Items[0].Request.RouteID != "route-a" || batch.Items[0].Request.DocumentContext == nil || batch.Items[0].Request.ReferenceAssetIDs[0] != "main-one" {
+		t.Fatalf("batch does not preserve confirmation: %#v", batch)
+	}
+	if len(store.claimedFingerprints) != 1 || len(store.completedOutcomes) != 1 {
+		t.Fatalf("confirmation not claimed and completed")
+	}
+}
+
+func TestGenerationServerBatchFromConfirmationRejectsOverrides(t *testing.T) {
+	record := confirmedGenerationSelectionRecord()
+	record.Intent.Operation = serviceselection.GenerationPlanOperationCreateBatch
+	service := &generationMCPServiceStub{}
+	server := &GenerationServer{service: service, projectID: "project-a", callerMode: GenerationCallerAgent, sessionID: "session-a", runID: "run-a", selections: &generationSelectionStoreStub{record: record}}
+	_, err := server.CreateGenerationBatch(context.Background(), "", mediamcp.GenerationBatchInput{ConfirmationSelectionID: record.ID, Kind: "image"})
+	if err == nil || len(service.batchRequests) != 0 {
+		t.Fatalf("override error = %v; requests = %d", err, len(service.batchRequests))
+	}
+}
+
 func TestGenerationServerUsesConfirmedDocumentPromptInsteadOfAgentRewrite(t *testing.T) {
 	record := confirmedGenerationSelectionRecord()
 	record.Intent.Items[0].Prompt = "## 雷劫少年\n\n文档中的权威角色提示词。"

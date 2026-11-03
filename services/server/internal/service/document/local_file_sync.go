@@ -3,7 +3,10 @@ package document
 import (
 	"crypto/sha1"
 	"encoding/hex"
+	"errors"
 	"fmt"
+	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"sort"
@@ -53,28 +56,56 @@ func (store *Service) SyncLocalMarkdownFiles(projectID string) (WorkspaceSyncDel
 
 	previousHashes, previousFolderSignature, hasPrevious := store.currentSyncSnapshotUnlocked(projectID)
 
-	if _, _, err := store.loadLocalMarkdownWorkspaceUnlocked(projectID); err != nil {
-		return WorkspaceSyncDelta{}, err
-	}
-	store.recordDocumentHistory(projectID)
+	startedAt := time.Now()
 
+	// One scan, not three. The old flow scanned once only to warm the cache
+	// (recordDocumentHistory commits git and never reads those documents), then
+	// loaded the state, then scanned again unconditionally. Only reconciliation
+	// can make the first read stale, and only when it rewrites files.
 	state, err := store.loadUnlocked(projectID)
 	if err != nil {
 		return WorkspaceSyncDelta{}, err
 	}
-	if _, err := store.reconcileProjectSectionsUnlocked(projectID, state); err != nil {
-		return WorkspaceSyncDelta{}, err
-	}
+	scannedAt := time.Now()
 
-	// Reconciliation may rewrite files (for example injecting section ids), so the
-	// delta must be computed from the post-reconcile content that consumers will
-	// actually load — otherwise the next sync would falsely report those files as
-	// changed. Cached reads keep this final scan cheap.
-	documents, folders, err := store.loadLocalMarkdownWorkspaceUnlocked(projectID)
+	_, rewritten, err := store.reconcileProjectSectionsUnlocked(projectID, state)
 	if err != nil {
 		return WorkspaceSyncDelta{}, err
 	}
-	delta := store.computeSyncDeltaUnlocked(projectID, documents, folders, previousHashes, previousFolderSignature, hasPrevious)
+	if rewritten {
+		// Reconciliation rewrote files (for example injecting section ids), so the
+		// delta must be computed from the post-reconcile content that consumers
+		// will actually load — otherwise the next sync would falsely report those
+		// files as changed.
+		state, err = store.loadUnlocked(projectID)
+		if err != nil {
+			return WorkspaceSyncDelta{}, err
+		}
+	}
+	reconciledAt := time.Now()
+
+	// Snapshot the burst after reconciliation so one commit covers both the
+	// external writes and the anchors injected for them, and hand it to the
+	// background writer: the first commit of a project hashes every tracked file
+	// (5.4s for 200 documents) and used to hold this mutex for that long. Only
+	// when something actually changed — go-git's Status() walks the whole
+	// worktree and the watcher fires for events that leave documents untouched.
+	historyQueued := !hasPrevious ||
+		workspaceHasChanges(state.Documents, state.Folders, previousHashes, previousFolderSignature)
+	if historyQueued {
+		store.enqueueDocumentHistory(projectID)
+	}
+
+	delta := store.computeSyncDeltaUnlocked(projectID, state.Documents, state.Folders, previousHashes, previousFolderSignature, hasPrevious)
+	slog.Debug("workspace sync finished",
+		"project_id", projectID,
+		"documents", len(state.Documents),
+		"rewritten", rewritten,
+		"history_queued", historyQueued,
+		"scan_ms", scannedAt.Sub(startedAt).Milliseconds(),
+		"reconcile_ms", reconciledAt.Sub(scannedAt).Milliseconds(),
+		"total_ms", time.Since(startedAt).Milliseconds(),
+	)
 	return delta, nil
 }
 
@@ -191,6 +222,15 @@ func folderStructureSignature(folders []mediamcp.DocumentFolder) string {
 }
 
 func (store *Service) loadLocalMarkdownWorkspaceUnlocked(projectID string) ([]mediamcp.WorkspaceDocument, []mediamcp.DocumentFolder, error) {
+	return store.loadLocalMarkdownWorkspaceWithContentUnlocked(projectID, true)
+}
+
+// loadLocalMarkdownWorkspaceWithContentUnlocked loads the workspace projection.
+//
+// With includeContent false only each file's frontmatter window is read and the
+// body is dropped: the full workspace state of a 300-document project is 68 MB
+// of JSON, which no list view ever needs.
+func (store *Service) loadLocalMarkdownWorkspaceWithContentUnlocked(projectID string, includeContent bool) ([]mediamcp.WorkspaceDocument, []mediamcp.DocumentFolder, error) {
 	projectID = domain.CleanProjectID(projectID)
 	if projectID == "" {
 		return []mediamcp.WorkspaceDocument{}, []mediamcp.DocumentFolder{}, nil
@@ -209,7 +249,7 @@ func (store *Service) loadLocalMarkdownWorkspaceUnlocked(projectID string) ([]me
 	if err != nil {
 		return nil, nil, err
 	}
-	tree, err := scanLocalMarkdownTree(docsDir, store.fileCache, assetDocumentPaths)
+	tree, err := scanLocalMarkdownTree(docsDir, store.fileCache, assetDocumentPaths, includeContent)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -221,7 +261,10 @@ func (store *Service) loadLocalMarkdownWorkspaceUnlocked(projectID string) ([]me
 		folderID := folderIDByDir[strings.ToLower(filepath.ToSlash(file.Dir))]
 		sortOrder := sortOrderByFolder[folderID]
 		sortOrderByFolder[folderID] = sortOrder + 1
-		content := stripLocalMarkdownFrontmatter(file.Content)
+		content := ""
+		if includeContent {
+			content = stripLocalMarkdownFrontmatter(file.Content)
+		}
 		metadata := localMarkdownMetadata(file.Content)
 		title := localMarkdownDocumentTitle(metadata, file.Title)
 		documentID := localMarkdownDocumentID(projectID, file.RelativePath, metadata.ID, usedDocumentIDs)
@@ -246,7 +289,7 @@ func (store *Service) loadLocalMarkdownWorkspaceUnlocked(projectID string) ([]me
 	return NormalizeWorkspaceDocuments(documents), folders, nil
 }
 
-func scanLocalMarkdownTree(root string, cache *markdownFileCache, excludedFiles map[string]bool) (localMarkdownTree, error) {
+func scanLocalMarkdownTree(root string, cache *markdownFileCache, excludedFiles map[string]bool, includeContent bool) (localMarkdownTree, error) {
 	files := []localMarkdownFile{}
 	folderPaths := []string{}
 	seenFiles := map[string]bool{}
@@ -304,15 +347,27 @@ func scanLocalMarkdownTree(root string, cache *markdownFileCache, excludedFiles 
 		}
 		size := info.Size()
 		modTime := info.ModTime().UnixNano()
-		content, cached := cache.get(root, relative, size, modTime)
-		if !cached {
-			data, err := os.ReadFile(path)
+		var content string
+		if includeContent {
+			cachedContent, cached := cache.get(root, relative, size, modTime)
+			if !cached {
+				data, err := os.ReadFile(path)
+				if err != nil {
+					return fmt.Errorf("reading markdown file %s: %w", relative, err)
+				}
+				cachedContent = string(data)
+			}
+			content = cachedContent
+			cacheEntries[relative] = cachedMarkdownFile{size: size, modTime: modTime, content: content}
+		} else {
+			// Metadata-only scan: read the frontmatter window, keep the cache
+			// untouched so a truncated body can never be served as a full one.
+			head, err := readMarkdownHead(path)
 			if err != nil {
 				return fmt.Errorf("reading markdown file %s: %w", relative, err)
 			}
-			content = string(data)
+			content = head
 		}
-		cacheEntries[relative] = cachedMarkdownFile{size: size, modTime: modTime, content: content}
 		updatedAt := fileModTimeRFC3339(info.ModTime())
 		dir := filepath.ToSlash(filepath.Dir(relative))
 		if dir == "." {
@@ -330,7 +385,9 @@ func scanLocalMarkdownTree(root string, cache *markdownFileCache, excludedFiles 
 	if err != nil {
 		return localMarkdownTree{}, err
 	}
-	cache.replace(root, cacheEntries)
+	if includeContent {
+		cache.replace(root, cacheEntries)
+	}
 	sort.SliceStable(files, func(i, j int) bool {
 		return strings.Compare(files[i].RelativePath, files[j].RelativePath) < 0
 	})
@@ -697,4 +754,82 @@ func uniqueLocalFileID(prefix string, projectID string, seed string, used map[st
 func deterministicLocalFileID(prefix string, projectID string, seed string) string {
 	hash := sha1.Sum([]byte(projectID + "\x00" + filepath.ToSlash(seed)))
 	return prefix + hex.EncodeToString(hash[:])[:16]
+}
+
+// localMarkdownDeclaresOverviewID reports whether a document file's frontmatter
+// declares the project overview id.
+//
+// Only the head of the file is read: counting documents for the project list
+// must not load bodies, or one list request reads every markdown file in the
+// workspace.
+func localMarkdownDeclaresOverviewID(path string) bool {
+	file, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer file.Close()
+
+	head := make([]byte, 2048)
+	read, err := file.Read(head)
+	if read == 0 && err != nil {
+		return false
+	}
+
+	inFrontmatter := false
+	for _, line := range strings.Split(string(head[:read]), "\n") {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "---" {
+			if inFrontmatter {
+				return false
+			}
+			inFrontmatter = true
+			continue
+		}
+		if !inFrontmatter {
+			continue
+		}
+		key, value, found := strings.Cut(trimmed, ":")
+		if !found || strings.TrimSpace(key) != "id" {
+			continue
+		}
+		return strings.Trim(strings.TrimSpace(value), `"'`) == OverviewDocumentID
+	}
+	return false
+}
+
+// markdownHeadBytes bounds how much of a document is read when only metadata is
+// needed. Frontmatter sits at the top of the file; bodies are never touched.
+const markdownHeadBytes = 4096
+
+func readMarkdownHead(path string) (string, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer file.Close()
+	head := make([]byte, markdownHeadBytes)
+	read, err := file.Read(head)
+	if read == 0 && err != nil && !errors.Is(err, io.EOF) {
+		return "", err
+	}
+	return string(head[:read]), nil
+}
+
+// workspaceHasChanges reports whether the scanned workspace differs from the last
+// observed snapshot, using the same fingerprints the sync delta relies on.
+func workspaceHasChanges(
+	documents []mediamcp.WorkspaceDocument,
+	folders []mediamcp.DocumentFolder,
+	previousHashes map[string]string,
+	previousFolderSignature string,
+) bool {
+	if len(documents) != len(previousHashes) {
+		return true
+	}
+	for _, document := range documents {
+		if previousHashes[document.ID] != documentSyncFingerprint(document) {
+			return true
+		}
+	}
+	return folderStructureSignature(folders) != previousFolderSignature
 }

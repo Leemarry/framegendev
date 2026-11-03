@@ -9,6 +9,8 @@ import {
 	openCommentsPromptFallback,
 } from "@/domains/agent/lib/display-prompt";
 import { agentSource } from "@/domains/agent/lib/document-streaming";
+import { composerDraftKey } from "@/domains/agent/lib/composer-drafts";
+import { promptWithSopMode, useSopModeStore } from "@/domains/agent/lib/sop-mode";
 import { runDocumentAgent } from "@/domains/agent/lib/document-runtime";
 import { connectRemoteAgentRuntime } from "@/domains/agent/lib/remote-runtime";
 import { fallbackAgentDocument } from "@/domains/agent/lib/runtime-shared";
@@ -63,6 +65,7 @@ interface RunAgentPromptOptions {
 	reuseCurrentRun?: boolean;
 	selection?: string;
 	taskPrompt?: string;
+	sopMode?: boolean;
 }
 
 export const runAgentPrompt = async (prompt: string, options: RunAgentPromptOptions = {}) => {
@@ -76,11 +79,13 @@ export const runAgentPrompt = async (prompt: string, options: RunAgentPromptOpti
 		prompt: trimmed,
 		references: options.references,
 	});
-	const taskPrompt =
+	const baseTaskPrompt =
 		referencedPrompt ||
 		optionTaskPrompt ||
 		trimmed ||
 		(options.globalScope ? trimmed : defaultStructuredAgentDisplayPrompt(context));
+	const taskPrompt =
+		options.sopMode && context.projectId ? promptWithSopMode(baseTaskPrompt) : baseTaskPrompt;
 	// With renderable display metadata (attachment cards / chips) an empty
 	// display prompt is intentional — the bubble shows the cards alone instead
 	// of the machine prompt with its `@Title` prefixes. A metadata object
@@ -278,6 +283,14 @@ const runStreamingACPAgent = async (
 		resumedSessionId ? agentStore.lastEventId : null,
 	);
 
+	if (!resumedSessionId && projectId) {
+		useSopModeStore
+			.getState()
+			.moveDraft(
+				composerDraftKey(projectId, null),
+				composerDraftKey(projectId, connection.sessionId),
+			);
+	}
 	agentStore.setSessionId(connection.sessionId);
 	if (projectId) {
 		setPersistedAgentSessionId(projectId, connection.sessionId);

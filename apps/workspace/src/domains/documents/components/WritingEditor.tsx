@@ -142,6 +142,9 @@ export const WritingEditor: React.FC<WritingEditorProps> = ({
 
 	const measureCommentMarkers = useCallback(() => {
 		const container = mainRef.current;
+		// 没有批注就不用量锚点：这个回调挂在正文变化上，空文档也要走一遍查询和
+		// 文本锚点解析，打字时纯属白干。
+		if (!activeDocument?.comments.length) return;
 		const editorRoot = document.querySelector<HTMLElement>(".tiptap-content");
 		if (!container || !editorRoot || !activeDocument || showComments) return;
 

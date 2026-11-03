@@ -32,12 +32,25 @@ func TestImportBuiltPlusArchive(t *testing.T) {
 			t.Fatalf("%s not overridden by release: %#v", name, skill.SkillMeta)
 		}
 	}
+	pipeline, err := registry.Get(ctx, "document-automation")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, phrase := range []string{"默认原生横屏 16:9、无黑边", "文本交付范围", "剧本、角色设定文本、分镜文本分别列为交付物"} {
+		if !strings.Contains(pipeline.Content, phrase) {
+			t.Fatalf("loaded Plus pipeline missing %q", phrase)
+		}
+	}
 	base, err := registry.Get(ctx, "auto-mention-resolver")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if base.PackID == "drama-plus" || !strings.Contains(base.Content, "重新加载") {
 		t.Fatal("builtin dependency lost or stale")
+	}
+	sop, err := registry.Get(ctx, "sop")
+	if err != nil || sop.PackID != "builtin" || !strings.Contains(sop.Content, "checklist.md") {
+		t.Fatalf("builtin sop unavailable after Plus import: %#v, %v", sop, err)
 	}
 	for _, pair := range []struct{ alias, target string }{
 		{"character-writer", "drama-character-writer"},

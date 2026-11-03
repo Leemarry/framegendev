@@ -1296,7 +1296,7 @@ const AddCustomDialog: React.FC<{
 					<div className="min-h-0 space-y-3 overflow-y-auto p-4">
 						{error ? <p className="text-2xs text-destructive">{error}</p> : null}
 						<div className="grid gap-1.5">
-							<label className="text-2xs font-medium text-foreground">名称</label>
+							<label className="text-2xs font-semibold text-muted-foreground">名称</label>
 							<Input
 								value={title}
 								onChange={(event) => {
@@ -1308,7 +1308,9 @@ const AddCustomDialog: React.FC<{
 							/>
 						</div>
 						<div className="grid gap-1.5">
-							<label className="text-2xs font-medium text-foreground">画风参考图（可选）</label>
+							<label className="text-2xs font-semibold text-muted-foreground">
+								画风参考图（可选）
+							</label>
 							<div className="flex items-center gap-2.5">
 								<button
 									type="button"
@@ -1350,7 +1352,7 @@ const AddCustomDialog: React.FC<{
 						</div>
 						<div className="grid gap-1.5 sm:grid-cols-2">
 							<div className="grid gap-1.5">
-								<label className="text-2xs font-medium text-foreground">分类（可选）</label>
+								<label className="text-2xs font-semibold text-muted-foreground">分类（可选）</label>
 								<Input
 									value={category}
 									onChange={(event) => setCategory(event.target.value)}
@@ -1359,7 +1361,7 @@ const AddCustomDialog: React.FC<{
 								/>
 							</div>
 							<div className="grid gap-1.5">
-								<label className="text-2xs font-medium text-foreground">
+								<label className="text-2xs font-semibold text-muted-foreground">
 									标签（可选，逗号分隔）
 								</label>
 								<Input
@@ -1371,7 +1373,7 @@ const AddCustomDialog: React.FC<{
 							</div>
 						</div>
 						<div className="grid gap-1.5">
-							<label className="text-2xs font-medium text-foreground">提示词</label>
+							<label className="text-2xs font-semibold text-muted-foreground">提示词</label>
 							<Textarea
 								value={prompt}
 								onChange={(event) => {

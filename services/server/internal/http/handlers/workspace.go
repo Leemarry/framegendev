@@ -15,8 +15,10 @@ import (
 // WorkspaceStore supplies workspace state and document operations.
 type WorkspaceStore interface {
 	LoadWorkspaceState(projectID string) (service.WorkspaceStateResponse, error)
+	LoadWorkspaceStateMetadata(projectID string) (service.WorkspaceStateResponse, error)
 	SaveWorkspaceState(projectID string, request service.WorkspaceStateRequest) (service.WorkspaceStateResponse, error)
 	ListWorkspaceDocuments(projectID string) (service.WorkspaceDocumentsResponse, error)
+	ListWorkspaceDocumentMetadata(projectID string) (service.WorkspaceDocumentsResponse, error)
 	ListWorkspaceDocumentsByIDs(projectID string, ids []string) (service.WorkspaceDocumentsResponse, error)
 	ListWorkspaceDocumentResources(projectID string) (service.WorkspaceDocumentResourcesResponse, error)
 	ListProjectSections(projectID string) (service.DocumentSectionsResponse, error)
@@ -116,7 +118,7 @@ func (handler Workspace) HandleCreateDocumentFolder(context *gin.Context) {
 		handler.writeFolderMutationError(context, err)
 		return
 	}
-	response.State, err = handler.withProjectAssetsForDocuments(response.State)
+	response.State, err = handler.withProjectAssetsForDocuments(response.State, true)
 	if err != nil {
 		httpresponse.Fail(context, http.StatusInternalServerError, "internal error", err)
 		return
@@ -157,7 +159,7 @@ func (handler Workspace) HandleUpdateDocumentFolder(context *gin.Context) {
 		handler.writeFolderMutationError(context, err)
 		return
 	}
-	response.State, err = handler.withProjectAssetsForDocuments(response.State)
+	response.State, err = handler.withProjectAssetsForDocuments(response.State, true)
 	if err != nil {
 		httpresponse.Fail(context, http.StatusInternalServerError, "internal error", err)
 		return
@@ -191,7 +193,7 @@ func (handler Workspace) HandleDeleteDocumentFolder(context *gin.Context) {
 		handler.writeFolderMutationError(context, err)
 		return
 	}
-	response.State, err = handler.withProjectAssetsForDocuments(response.State)
+	response.State, err = handler.withProjectAssetsForDocuments(response.State, true)
 	if err != nil {
 		httpresponse.Fail(context, http.StatusInternalServerError, "internal error", err)
 		return
@@ -214,12 +216,20 @@ func (handler Workspace) HandleGetWorkspaceState(context *gin.Context) {
 	if !ok {
 		return
 	}
-	state, err := handler.store.LoadWorkspaceState(projectID)
+	var (
+		state service.WorkspaceStateResponse
+		err   error
+	)
+	if includeDocumentContent(context) {
+		state, err = handler.store.LoadWorkspaceState(projectID)
+	} else {
+		state, err = handler.store.LoadWorkspaceStateMetadata(projectID)
+	}
 	if err != nil {
 		httpresponse.Fail(context, http.StatusInternalServerError, "internal error", err)
 		return
 	}
-	state, err = handler.withProjectAssetsForState(state)
+	state, err = handler.withProjectAssetsForState(state, includeProjectAssets(context))
 	if err != nil {
 		httpresponse.Fail(context, http.StatusInternalServerError, "internal error", err)
 		return
@@ -261,7 +271,7 @@ func (handler Workspace) HandlePutWorkspaceState(context *gin.Context) {
 		httpresponse.Fail(context, http.StatusInternalServerError, "internal error", err)
 		return
 	}
-	state, err = handler.withProjectAssetsForState(state)
+	state, err = handler.withProjectAssetsForState(state, true)
 	if err != nil {
 		httpresponse.Fail(context, http.StatusInternalServerError, "internal error", err)
 		return
@@ -293,14 +303,16 @@ func (handler Workspace) HandleListWorkspaceDocuments(context *gin.Context) {
 	)
 	if ids, scoped := parseDocumentIDsQuery(context.Query("ids")); scoped {
 		state, err = handler.store.ListWorkspaceDocumentsByIDs(projectID, ids)
-	} else {
+	} else if includeDocumentContent(context) {
 		state, err = handler.store.ListWorkspaceDocuments(projectID)
+	} else {
+		state, err = handler.store.ListWorkspaceDocumentMetadata(projectID)
 	}
 	if err != nil {
 		httpresponse.Fail(context, http.StatusInternalServerError, "internal error", err)
 		return
 	}
-	state, err = handler.withProjectAssetsForDocuments(state)
+	state, err = handler.withProjectAssetsForDocuments(state, includeProjectAssets(context))
 	if err != nil {
 		httpresponse.Fail(context, http.StatusInternalServerError, "internal error", err)
 		return
@@ -409,7 +421,7 @@ func (handler Workspace) HandleCreateWorkspaceDocument(context *gin.Context) {
 		httpresponse.Fail(context, http.StatusInternalServerError, "internal error", err)
 		return
 	}
-	state, err = handler.withProjectAssetsForDocuments(state)
+	state, err = handler.withProjectAssetsForDocuments(state, true)
 	if err != nil {
 		httpresponse.Fail(context, http.StatusInternalServerError, "internal error", err)
 		return
@@ -488,7 +500,7 @@ func (handler Workspace) HandleUpdateWorkspaceDocument(context *gin.Context) {
 		handler.writeDocumentMutationError(context, err)
 		return
 	}
-	state, err = handler.withProjectAssetsForDocuments(state)
+	state, err = handler.withProjectAssetsForDocuments(state, true)
 	if err != nil {
 		httpresponse.Fail(context, http.StatusInternalServerError, "internal error", err)
 		return
@@ -542,7 +554,7 @@ func (handler Workspace) HandleUpdateWorkspaceDocumentSectionMention(context *gi
 		httpresponse.ErrorFromStatus(context, http.StatusBadRequest, err)
 		return
 	}
-	state, err = handler.withProjectAssetsForDocuments(state)
+	state, err = handler.withProjectAssetsForDocuments(state, true)
 	if err != nil {
 		httpresponse.Fail(context, http.StatusInternalServerError, "internal error", err)
 		return
@@ -587,7 +599,7 @@ func (handler Workspace) HandleDeleteWorkspaceDocument(context *gin.Context) {
 		httpresponse.ErrorFromStatus(context, http.StatusBadRequest, err)
 		return
 	}
-	response.State, err = handler.withProjectAssetsForDocuments(response.State)
+	response.State, err = handler.withProjectAssetsForDocuments(response.State, true)
 	if err != nil {
 		httpresponse.Fail(context, http.StatusInternalServerError, "internal error", err)
 		return
@@ -740,7 +752,7 @@ func (handler Workspace) HandleRestoreDocumentHistoryVersion(context *gin.Contex
 		handler.writeDocumentHistoryError(context, err)
 		return
 	}
-	response.State, err = handler.withProjectAssetsForDocuments(response.State)
+	response.State, err = handler.withProjectAssetsForDocuments(response.State, true)
 	if err != nil {
 		httpresponse.Fail(context, http.StatusInternalServerError, "internal error", err)
 		return
@@ -893,8 +905,8 @@ func (handler Workspace) matchesVersionConflict(err error) bool {
 	return handler.isVersionConflict != nil && handler.isVersionConflict(err)
 }
 
-func (handler Workspace) withProjectAssetsForState(state service.WorkspaceStateResponse) (service.WorkspaceStateResponse, error) {
-	if handler.assets == nil || state.ProjectID == "" {
+func (handler Workspace) withProjectAssetsForState(state service.WorkspaceStateResponse, includeAssets bool) (service.WorkspaceStateResponse, error) {
+	if !includeAssets || handler.assets == nil || state.ProjectID == "" {
 		return state, nil
 	}
 	assets, err := handler.assets.List(state.ProjectID)
@@ -905,8 +917,8 @@ func (handler Workspace) withProjectAssetsForState(state service.WorkspaceStateR
 	return state, nil
 }
 
-func (handler Workspace) withProjectAssetsForDocuments(state service.WorkspaceDocumentsResponse) (service.WorkspaceDocumentsResponse, error) {
-	if handler.assets == nil || state.ProjectID == "" {
+func (handler Workspace) withProjectAssetsForDocuments(state service.WorkspaceDocumentsResponse, includeAssets bool) (service.WorkspaceDocumentsResponse, error) {
+	if !includeAssets || handler.assets == nil || state.ProjectID == "" {
 		return state, nil
 	}
 	assets, err := handler.assets.List(state.ProjectID)

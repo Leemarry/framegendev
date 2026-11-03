@@ -53,6 +53,12 @@ func (repo *DocumentSectionRepository) ListProjectSectionsByDocument(projectID s
 }
 
 // UpsertObservedSections inserts new section records and updates observation fields for existing records.
+// sectionWriteBatchSize caps how many section rows go into one statement. A
+// project with hundreds of documents easily produces thousands of headings, and
+// SQLite rejects a statement that binds more variables than its limit (seen in
+// the wild as "too many SQL variables" during a workspace sync).
+const sectionWriteBatchSize = 100
+
 func (repo *DocumentSectionRepository) UpsertObservedSections(rows []domain.DocumentSectionModel) error {
 	filtered := make([]domain.DocumentSectionModel, 0, len(rows))
 	for _, row := range rows {
@@ -72,24 +78,31 @@ func (repo *DocumentSectionRepository) UpsertObservedSections(rows []domain.Docu
 	if len(filtered) == 0 {
 		return nil
 	}
-	err := repo.db.Clauses(clause.OnConflict{
-		Columns: []clause.Column{{Name: "project_id"}, {Name: "section_id"}},
-		DoUpdates: clause.Assignments(map[string]any{
-			"document_id":    gorm.Expr("excluded.document_id"),
-			"title":          gorm.Expr("CASE WHEN title = '' THEN excluded.title ELSE title END"),
-			"status":         gorm.Expr("CASE WHEN status = 'deleted' THEN status ELSE excluded.status END"),
-			"observed_title": gorm.Expr("excluded.observed_title"),
-			"heading_level":  gorm.Expr("excluded.heading_level"),
-			"heading_path":   gorm.Expr("excluded.heading_path"),
-			"line_start":     gorm.Expr("excluded.line_start"),
-			"line_end":       gorm.Expr("excluded.line_end"),
-			"content_hash":   gorm.Expr("excluded.content_hash"),
-			"last_seen_at":   gorm.Expr("excluded.last_seen_at"),
-			"updated_at":     gorm.Expr("excluded.updated_at"),
-		}),
-	}).Create(&filtered).Error
-	if err != nil {
-		return fmt.Errorf("upserting observed document sections: %w", err)
+	for start := 0; start < len(filtered); start += sectionWriteBatchSize {
+		end := start + sectionWriteBatchSize
+		if end > len(filtered) {
+			end = len(filtered)
+		}
+		batch := filtered[start:end]
+		err := repo.db.Clauses(clause.OnConflict{
+			Columns: []clause.Column{{Name: "project_id"}, {Name: "section_id"}},
+			DoUpdates: clause.Assignments(map[string]any{
+				"document_id":    gorm.Expr("excluded.document_id"),
+				"title":          gorm.Expr("CASE WHEN title = '' THEN excluded.title ELSE title END"),
+				"status":         gorm.Expr("CASE WHEN status = 'deleted' THEN status ELSE excluded.status END"),
+				"observed_title": gorm.Expr("excluded.observed_title"),
+				"heading_level":  gorm.Expr("excluded.heading_level"),
+				"heading_path":   gorm.Expr("excluded.heading_path"),
+				"line_start":     gorm.Expr("excluded.line_start"),
+				"line_end":       gorm.Expr("excluded.line_end"),
+				"content_hash":   gorm.Expr("excluded.content_hash"),
+				"last_seen_at":   gorm.Expr("excluded.last_seen_at"),
+				"updated_at":     gorm.Expr("excluded.updated_at"),
+			}),
+		}).Create(&batch).Error
+		if err != nil {
+			return fmt.Errorf("upserting observed document sections: %w", err)
+		}
 	}
 	return nil
 }
@@ -101,19 +114,44 @@ func (repo *DocumentSectionRepository) MarkProjectSectionsMissing(projectID stri
 		return 0, nil
 	}
 	seen := compactStrings(seenSectionIDs)
-	query := repo.db.Model(&domain.DocumentSectionModel{}).
-		Where("project_id = ? AND status <> ?", projectID, "deleted")
-	if len(seen) > 0 {
-		query = query.Where("section_id NOT IN ?", seen)
+	seenSet := make(map[string]struct{}, len(seen))
+	for _, sectionID := range seen {
+		seenSet[sectionID] = struct{}{}
 	}
-	result := query.Updates(map[string]any{
-		"status":     "missing",
-		"updated_at": domain.TimeFromString(updatedAt),
-	})
-	if result.Error != nil {
-		return 0, fmt.Errorf("marking document sections missing: %w", result.Error)
+
+	// Diff in memory instead of a NOT IN list: the identifier list is as long as
+	// the project's section count, which overruns SQLite's variable limit.
+	var existing []string
+	if err := repo.db.Model(&domain.DocumentSectionModel{}).
+		Where("project_id = ? AND status <> ?", projectID, "deleted").
+		Pluck("section_id", &existing).Error; err != nil {
+		return 0, fmt.Errorf("listing document sections to mark missing: %w", err)
 	}
-	return result.RowsAffected, nil
+	missing := make([]string, 0, len(existing))
+	for _, sectionID := range existing {
+		if _, ok := seenSet[sectionID]; !ok {
+			missing = append(missing, sectionID)
+		}
+	}
+
+	var updated int64
+	for start := 0; start < len(missing); start += sectionWriteBatchSize {
+		end := start + sectionWriteBatchSize
+		if end > len(missing) {
+			end = len(missing)
+		}
+		result := repo.db.Model(&domain.DocumentSectionModel{}).
+			Where("project_id = ? AND section_id IN ?", projectID, missing[start:end]).
+			Updates(map[string]any{
+				"status":     "missing",
+				"updated_at": domain.TimeFromString(updatedAt),
+			})
+		if result.Error != nil {
+			return updated, fmt.Errorf("marking document sections missing: %w", result.Error)
+		}
+		updated += result.RowsAffected
+	}
+	return updated, nil
 }
 
 // UpdateSectionMetadata updates user-owned metadata fields for one section.

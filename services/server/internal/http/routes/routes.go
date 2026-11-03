@@ -357,6 +357,7 @@ func registerGenerationRoutes(apiRoutes *gin.RouterGroup, handlers Handlers) {
 		handlers.GenerationTasks.HandlePromptOptimizedGenerationMessage,
 	)
 	apiRoutes.POST("/generation/batches", handlers.GenerationTasks.HandleCreateGenerationBatch)
+	apiRoutes.POST("/generation/batches/:batchId/resume", handlers.GenerationTasks.HandleResumeGenerationBatch)
 	apiRoutes.GET(
 		"/generation/batches/:batchId/tasks",
 		handlers.GenerationTasks.HandleGenerationBatchTasks,

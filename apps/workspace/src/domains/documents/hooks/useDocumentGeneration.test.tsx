@@ -185,13 +185,24 @@ it("opens settings only for empty memory and reports invalid memory inline", asy
 	expect(result.current.state.error).toContain("失效");
 	expect(mocks.submit).not.toHaveBeenCalled();
 });
-it("rechecks unsaved changes immediately before submitting", async () => {
+it("refuses to submit while the document still has unsaved edits", async () => {
 	const { result } = mount();
 	await waitFor(() => expect(result.current.eligible).toHaveLength(1));
 	useDocumentsStore.setState({ documents: [{ ...document, isDirty: true }] });
 	act(() => result.current.start(["section_a"]));
-	await waitFor(() => expect(result.current.state.error).toContain("正文已变化"));
+	await waitFor(() => expect(result.current.state.error).toContain("尚未保存成功"));
 	expect(mocks.submit).not.toHaveBeenCalled();
+});
+it("keeps sections eligible while autosave is still in flight", async () => {
+	const { result } = mount();
+	await waitFor(() => expect(result.current.eligible).toHaveLength(1));
+
+	// 自动保存落盘前 isDirty 为 true。它不能参与 eligibility，否则打字时整列卡片的
+	// 勾选和按钮会一起失效再恢复，右侧资源栏每敲一个字就闪一次。
+	useDocumentsStore.setState({ documents: [{ ...document, isDirty: true }] });
+
+	expect(result.current.eligible).toEqual(["section_a"]);
+	expect(result.current.diagnostics.get("section_a")).toBe("");
 });
 it("retains the original all-rejected receipt and blocks automatic retries after an uncertain POST", async () => {
 	const rejected = {

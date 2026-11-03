@@ -7,6 +7,11 @@ import (
 )
 
 func (store *Service) load(projectID string) (workspaceStateResponse, error) {
+	return store.loadWithContent(projectID, true)
+}
+
+// loadWithContent loads the workspace state, optionally without document bodies.
+func (store *Service) loadWithContent(projectID string, includeContent bool) (workspaceStateResponse, error) {
 	if store.initErr != nil {
 		return workspaceStateResponse{}, store.initErr
 	}
@@ -14,7 +19,7 @@ func (store *Service) load(projectID string) (workspaceStateResponse, error) {
 	store.mu.Lock()
 	defer store.mu.Unlock()
 
-	state, err := store.loadUnlocked(projectID)
+	state, err := store.loadUnlockedWithContent(projectID, includeContent)
 	if err != nil {
 		return workspaceStateResponse{}, err
 	}
@@ -24,6 +29,11 @@ func (store *Service) load(projectID string) (workspaceStateResponse, error) {
 // LoadWorkspaceState returns complete workspace state for HTTP handlers.
 func (store *Service) LoadWorkspaceState(projectID string) (workspaceStateResponse, error) {
 	return store.load(projectID)
+}
+
+// LoadWorkspaceStateMetadata returns workspace state without document bodies.
+func (store *Service) LoadWorkspaceStateMetadata(projectID string) (workspaceStateResponse, error) {
+	return store.loadWithContent(projectID, false)
 }
 
 func (store *Service) save(projectID string, request workspaceStateRequest) (workspaceStateResponse, error) {
@@ -62,9 +72,13 @@ func (store *Service) SaveWorkspaceState(projectID string, request workspaceStat
 }
 
 func (store *Service) loadUnlocked(projectID string) (workspaceStateResponse, error) {
+	return store.loadUnlockedWithContent(projectID, true)
+}
+
+func (store *Service) loadUnlockedWithContent(projectID string, includeContent bool) (workspaceStateResponse, error) {
 	projectID = domain.CleanProjectID(projectID)
 
-	documents, folders, err := store.loadLocalMarkdownWorkspaceUnlocked(projectID)
+	documents, folders, err := store.loadLocalMarkdownWorkspaceWithContentUnlocked(projectID, includeContent)
 	if err != nil {
 		return workspaceStateResponse{}, err
 	}

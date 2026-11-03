@@ -166,6 +166,10 @@ func (store *Service) documentHistoryContext(projectID string) (string, string, 
 	if projectID == "" {
 		return "", "", "", repository.ErrRecordNotFound
 	}
+	// Workspace syncs commit in the background, so history reads commit anything
+	// still queued for this project first: the panel must show the version the
+	// user just wrote, not the one before it.
+	store.flushDocumentHistory(projectID)
 	projectDir := store.projectDir(projectID)
 	workDir := store.documentsDir(projectID)
 	if projectDir == "" || workDir == "" {

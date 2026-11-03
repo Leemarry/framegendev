@@ -1,7 +1,7 @@
 {
   "name": "drama-plus",
   "title": "短剧全流程包（drama-plus）",
-  "version": "1.11.7",
+  "version": "1.11.15",
   "description": "短剧全流程技能包：三种交互模式与关键项卡片、剧本、三册、视频段、人物与空间连续性、角色音色与声画表演；包含离线校验 CLI。",
   "license": "MIT",
   "homepage": "https://github.com/mediago-dev/mediago-drama",
@@ -153,6 +153,8 @@
       "prop-writer": "drama-prop-writer"
     },
     "dependsOn": [
+      "builtin/sop",
+      "builtin/creation-kernel",
       "builtin/auto-mention-resolver",
       "builtin/image-generation",
       "builtin/video-generation"

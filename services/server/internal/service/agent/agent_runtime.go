@@ -595,6 +595,11 @@ func (runtime *AgentRuntime) runAgent(
 		return
 	}
 
+	var sopBefore map[string]string
+	var sopSnapshotErr error
+	if strings.TrimSpace(payload.ProjectID) != "" {
+		sopBefore, sopSnapshotErr = snapshotSOP(workingDir)
+	}
 	nativeThread, nativeFingerprint := runtime.sessions.CodexSessionState(payload.SessionID)
 	result, err := runtime.runner.Run(ctx, AgentRunRequest{
 		CodexThreadID: nativeThread, CodexFingerprint: nativeFingerprint,
@@ -627,7 +632,17 @@ func (runtime *AgentRuntime) runAgent(
 		Permission:            payload.Permission,
 		Speed:                 payload.Speed,
 	}, publish)
+	checkSOP := func() {
+		if strings.TrimSpace(payload.ProjectID) == "" {
+			return
+		}
+		message := reconcileSOPRun(workingDir, sopBefore, sopSnapshotErr, payload.Prompt)
+		if message != "" {
+			publish(AgentEvent{Type: "agent.message.completed", Message: message, Content: message, ItemID: runID + "-sop-check", Phase: AgentMessagePhaseFinalAnswer})
+		}
+	}
 	if err != nil && ctx.Err() == context.Canceled {
+		checkSOP()
 		_ = finishRun("cancelled", "Agent 运行已中断。")
 		slog.Info("agent run cancelled", "session_id", payload.SessionID, "run_id", runID)
 		publish(AgentEvent{
@@ -637,6 +652,7 @@ func (runtime *AgentRuntime) runAgent(
 		return
 	}
 	if err != nil {
+		checkSOP()
 		runtime.sessions.ClearACPSessionID(payload.SessionID)
 		_ = finishRun("failed", err.Error())
 		slog.Error("agent run failed", "session_id", payload.SessionID, "run_id", runID, "error", err)
@@ -672,6 +688,7 @@ func (runtime *AgentRuntime) runAgent(
 			Phase:   AgentMessagePhaseFinalAnswer,
 		})
 	}
+	checkSOP()
 	terminal := finishRun("completed", "Agent 运行已完成。")
 	slog.Info("agent run completed", "session_id", payload.SessionID, "run_id", runID)
 	if terminal {

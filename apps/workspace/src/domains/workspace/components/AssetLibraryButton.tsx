@@ -90,7 +90,10 @@ import {
 import { saveDownloadedFile } from "@/domains/workspace/lib/downloads";
 import { revealNativePath } from "@/shared/desktop/actions";
 import { isElectronRuntime } from "@/shared/desktop/runtime";
-import { getWorkspaceDocuments, workspaceDocumentsKey } from "@/domains/workspace/api/workspace";
+import {
+	getWorkspaceDocumentMetadata,
+	workspaceDocumentMetadataKey,
+} from "@/domains/workspace/api/workspace";
 import { getRouteProjectId } from "@/domains/workspace/lib/workbench-route";
 import { useToast } from "@/hooks/useToast";
 import { Button } from "@/shared/components/ui/button";
@@ -369,7 +372,9 @@ export const AssetLibraryWorkspace: React.FC<{
 				: [mediaAssetsKey, mediaProjectId]
 		: null;
 	const documentsQueryKey =
-		open && selectedProjectId && !trashMode ? workspaceDocumentsKey(selectedProjectId) : null;
+		open && selectedProjectId && !trashMode
+			? workspaceDocumentMetadataKey(selectedProjectId)
+			: null;
 	const selectedQueryKey =
 		open && selectedProjectId && !trashMode
 			? selectedGenerationAssetsQueryKey(selectedProjectId)
@@ -397,7 +402,7 @@ export const AssetLibraryWorkspace: React.FC<{
 		error: documentsError,
 		isLoading: isDocumentsLoading,
 		mutate: mutateDocuments,
-	} = useSWR(documentsQueryKey, () => getWorkspaceDocuments(selectedProjectId));
+	} = useSWR(documentsQueryKey, () => getWorkspaceDocumentMetadata(selectedProjectId));
 	const projects = useMemo(() => projectsData?.projects ?? [], [projectsData?.projects]);
 	const selectedProject = useMemo(
 		() => projects.find((project) => project.id === selectedProjectId) ?? null,
@@ -1239,7 +1244,7 @@ export const AssetLibraryWorkspace: React.FC<{
 								aria-label={entry.filename}
 								max={100}
 								value={entry.progress}
-								className="w-20"
+								className="w-20 accent-primary"
 							/>
 						) : null}
 						<span
@@ -1276,7 +1281,7 @@ export const AssetLibraryWorkspace: React.FC<{
 					...(includeUsage ? { includeUsage: true } : {}),
 				}),
 				projectMode ? getSelectedGenerationAssets(selectedProjectId) : undefined,
-				projectMode ? getWorkspaceDocuments(selectedProjectId) : undefined,
+				projectMode ? getWorkspaceDocumentMetadata(selectedProjectId) : undefined,
 				...(folderControls ? [folderControls.onRefresh()] : []),
 			]);
 			await Promise.all([

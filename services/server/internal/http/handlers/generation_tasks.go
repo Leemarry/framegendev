@@ -224,6 +224,27 @@ func (handler GenerationTasks) HandleCancelGenerationBatch(context *gin.Context)
 	httpresponse.OK(context, response)
 }
 
+// HandleResumeGenerationBatch resumes a batch paused after server restart.
+func (handler GenerationTasks) HandleResumeGenerationBatch(context *gin.Context) {
+	service, ok := handler.service.(interface {
+		ResumeGenerationBatch(string) (dto.GenerationBatchTasksResponse, bool, error)
+	})
+	if !ok {
+		httpresponse.Error(context, http.StatusNotImplemented, "batch resume is unavailable")
+		return
+	}
+	response, found, err := service.ResumeGenerationBatch(pathParam(context, "batchId"))
+	if err != nil {
+		httpresponse.Fail(context, http.StatusInternalServerError, "internal error", err)
+		return
+	}
+	if !found {
+		httpresponse.Error(context, http.StatusNotFound, "generation batch not found")
+		return
+	}
+	httpresponse.OK(context, response)
+}
+
 // HandlePromptOptimizedGenerationMessage godoc
 // @Summary 优化提示词并提交生成
 // @Description 先通过文本路由优化当前 prompt，再用优化后的 prompt 提交媒体生成，并记录两段生成历史。

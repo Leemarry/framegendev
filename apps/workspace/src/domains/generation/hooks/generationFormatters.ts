@@ -259,7 +259,10 @@ export const routeProviderLabel = (
 ) => {
 	if (route.provider === "mediago") return `${providerLabel(route.provider)} · 统一接口`;
 
-	return `${providerLabel(route.provider)} · ${providerTypeLabel(providerTypeOf(route.provider, providers))}`;
+	const label =
+		providers?.find((provider) => provider.id === route.provider)?.label ||
+		providerLabel(route.provider);
+	return `${label} · ${providerTypeLabel(providerTypeOf(route.provider, providers))}`;
 };
 
 // 词汇统一取自 lib/generation-kind-copy.ts；这里只做类型适配，不再维护第二份映射。

@@ -106,6 +106,7 @@ import {
 import { useGenerationCountControl } from "@/domains/generation/components/useGenerationCountControl";
 import { useGenerationWorkspace } from "@/domains/generation/hooks/useGenerationWorkspace";
 import { usePromptOptimize } from "@/domains/generation/hooks/usePromptOptimize";
+import { usePromptDraftBridge } from "@/domains/generation/hooks/usePromptDraftBridge";
 import { usePromptOptimizeSetup } from "@/domains/generation/hooks/usePromptOptimizeSetup";
 import {
 	appendPromptOptimizeText,
@@ -503,19 +504,13 @@ export const MediaGenerationWorkspace: React.FC<MediaGenerationWorkspaceProps> =
 		uploadIdPrefix,
 		useRawPrompt: true,
 	});
-	useEffect(() => {
-		onPromptDraftChange?.(ws.prompt);
-	}, [onPromptDraftChange, ws.prompt]);
-	/*
-	 * 草稿是角色自己的事实源：切到别的角色时后台跑完的优化结果也写在这里。
-	 * 正常输入时 promptDraft 就是 ws.prompt 的回写值，不会重复 set；只有外部写入才生效，
-	 * 于是「切回这个角色」能直接看到上一次的优化结果。
-	 */
-	useEffect(() => {
-		if (promptDraft === undefined) return;
-		if (promptDraft === ws.prompt) return;
-		ws.setPrompt(promptDraft);
-	}, [promptDraft, ws.prompt, ws.setPrompt]);
+	// 输入框 ↔ 角色草稿只有一个写入口，规则见 hook 的注释。
+	const commitPrompt = usePromptDraftBridge({
+		draft: promptDraft,
+		onDraftChange: onPromptDraftChange,
+		prompt: ws.prompt,
+		setPrompt: ws.setPrompt,
+	});
 	const rejectInvalidPrompt = useCallback(
 		(prompt: string) => {
 			const message = validatePrompt?.(prompt)?.trim();
@@ -661,7 +656,7 @@ export const MediaGenerationWorkspace: React.FC<MediaGenerationWorkspaceProps> =
 		promptKind: kind,
 		referencePreviousShot: canReferencePreviousShot ? referencePreviousShot : undefined,
 		route: selectedPromptOptimizeModel?.route,
-		onOptimized: ws.setPrompt,
+		onOptimized: commitPrompt,
 	});
 	useEffect(() => {
 		if (!promptOptimizeError) return;
@@ -740,7 +735,7 @@ export const MediaGenerationWorkspace: React.FC<MediaGenerationWorkspaceProps> =
 					});
 					return;
 				}
-				ws.setPrompt(appendPromptOptimizeText(appendPrompt, fallbackReference));
+				commitPrompt(appendPromptOptimizeText(appendPrompt, fallbackReference));
 				toast.success(custom ? "已填入自定义参考" : "已填入技能包", {
 					description: custom ? "可以直接点优化，或先补当前提示词。" : item.name,
 				});
@@ -754,7 +749,7 @@ export const MediaGenerationWorkspace: React.FC<MediaGenerationWorkspaceProps> =
 					});
 					return;
 				}
-				ws.setPrompt((currentPrompt) =>
+				commitPrompt((currentPrompt) =>
 					appendPromptOptimizeText(
 						appendPrompt,
 						appendPromptOptimizeReference(currentPrompt, fallbackReference),
@@ -817,7 +812,7 @@ export const MediaGenerationWorkspace: React.FC<MediaGenerationWorkspaceProps> =
 					return;
 				}
 				const fallbackPrompt = appendPromptOptimizeText(appendPrompt, fallbackReference);
-				ws.setPrompt(fallbackPrompt);
+				commitPrompt(fallbackPrompt);
 				if (rejectInvalidPrompt(fallbackPrompt)) return;
 				await ws.submitGeneration({ prompt: fallbackPrompt, sourceRefs, projectStyle });
 				return;
@@ -2018,10 +2013,10 @@ export const MediaGenerationWorkspace: React.FC<MediaGenerationWorkspaceProps> =
 		if (syncedPromptEntryIdRef.current === activeGenerationEntry.id) return;
 
 		syncedPromptEntryIdRef.current = activeGenerationEntry.id;
-		ws.setPrompt(
+		commitPrompt(
 			activeGenerationEntry.projectStyleBasePrompt ?? entryPromptText(activeGenerationEntry),
 		);
-	}, [activeGenerationEntry, tabbedView, ws.setPrompt]);
+	}, [activeGenerationEntry, commitPrompt, tabbedView]);
 
 	useEffect(() => {
 		if (!historyUnavailable) syncGenerationEntries(historyEntries);
@@ -2099,9 +2094,9 @@ export const MediaGenerationWorkspace: React.FC<MediaGenerationWorkspaceProps> =
 			}
 
 			syncedPromptEntryIdRef.current = entry.id;
-			ws.setPrompt(entry.projectStyleBasePrompt ?? entryPromptText(entry));
+			commitPrompt(entry.projectStyleBasePrompt ?? entryPromptText(entry));
 		},
-		[kind, onViewModeChange, tabbedView, ws.setActiveEntryId, ws.setPrompt],
+		[commitPrompt, kind, onViewModeChange, tabbedView, ws.setActiveEntryId],
 	);
 
 	const useHistoryPrompt = useCallback(
@@ -2116,11 +2111,11 @@ export const MediaGenerationWorkspace: React.FC<MediaGenerationWorkspaceProps> =
 			}
 			syncedPromptEntryIdRef.current = entry.id;
 			setInlineHistoryReferences(historyReferencePreviewAssetsFromEntry(entry));
-			ws.setPrompt(prompt);
+			commitPrompt(prompt);
 			if (!showTabbedHistory) onViewModeChange?.("edit");
 			window.requestAnimationFrame(() => focusGenerationPromptEditor(rightPaneRef.current));
 		},
-		[kind, onViewModeChange, showTabbedHistory, ws.setPrompt],
+		[commitPrompt, kind, onViewModeChange, showTabbedHistory],
 	);
 	const promptSlashItems = ws.promptInsertItems;
 	const promptEditorClassName = showTabbedHistory
@@ -2131,7 +2126,7 @@ export const MediaGenerationWorkspace: React.FC<MediaGenerationWorkspaceProps> =
 		renderPromptEditor({
 			value: ws.prompt,
 			placeholder: resolvedPromptPlaceholder,
-			onChange: ws.setPrompt,
+			onChange: commitPrompt,
 			onInsertItem: ws.addPromptSource,
 			className: promptEditorClassName,
 			slashItems: promptSlashItems,
@@ -2139,7 +2134,7 @@ export const MediaGenerationWorkspace: React.FC<MediaGenerationWorkspaceProps> =
 	) : (
 		<PromptEditor
 			value={ws.prompt}
-			onChange={ws.setPrompt}
+			onChange={commitPrompt}
 			onInsertItem={ws.addPromptSource}
 			placeholder={resolvedPromptPlaceholder}
 			className={promptEditorClassName}
@@ -2244,7 +2239,7 @@ export const MediaGenerationWorkspace: React.FC<MediaGenerationWorkspaceProps> =
 							scope={optimizationHistoryScope}
 							currentPrompt={ws.prompt}
 							initialPrompt={initialPrompt}
-							onApply={ws.setPrompt}
+							onApply={commitPrompt}
 						/>
 					) : null
 				}
@@ -2330,7 +2325,7 @@ export const MediaGenerationWorkspace: React.FC<MediaGenerationWorkspaceProps> =
 				onCopyPrompt={() => void resultActions.copyText(ws.fullPrompt, "没有可复制的完整提示词")}
 				onOpenReferenceDialog={() => setReferenceDialogOpen(true)}
 				promptLibraryButton={
-					<PromptLibraryTrigger onInsert={(text) => ws.setPrompt(appendPrompt(ws.prompt, text))} />
+					<PromptLibraryTrigger onInsert={(text) => commitPrompt(appendPrompt(ws.prompt, text))} />
 				}
 				onRemoveReferencePreview={removePreviewReferenceAsset}
 			/>

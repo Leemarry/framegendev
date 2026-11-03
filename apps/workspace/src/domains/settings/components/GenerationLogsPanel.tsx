@@ -60,6 +60,7 @@ const statusLabels: Record<string, string> = {
 	submitted: "已提交",
 	submitting: "提交中",
 	succeeded: "成功",
+	uncertain: "结果未知",
 };
 
 type LogStatusTone = "failed" | "neutral" | "running" | "success";

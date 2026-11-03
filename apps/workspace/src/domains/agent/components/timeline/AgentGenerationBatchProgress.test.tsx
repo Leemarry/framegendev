@@ -10,6 +10,7 @@ import {
 const mocks = vi.hoisted(() => ({
 	getGenerationBatchTasks: vi.fn(),
 	cancelGenerationBatch: vi.fn(),
+	resumeGenerationBatch: vi.fn(),
 }));
 
 vi.mock("@/domains/generation/api/generation", async (importOriginal) => {
@@ -18,6 +19,7 @@ vi.mock("@/domains/generation/api/generation", async (importOriginal) => {
 		...actual,
 		getGenerationBatchTasks: mocks.getGenerationBatchTasks,
 		cancelGenerationBatch: mocks.cancelGenerationBatch,
+		resumeGenerationBatch: mocks.resumeGenerationBatch,
 	};
 });
 
@@ -33,6 +35,7 @@ const message = (overrides: Partial<AgentMessage> = {}): AgentMessage =>
 beforeEach(() => {
 	mocks.getGenerationBatchTasks.mockReset();
 	mocks.cancelGenerationBatch.mockReset();
+	mocks.resumeGenerationBatch.mockReset();
 	mocks.getGenerationBatchTasks.mockResolvedValue({
 		id: "generation-batch-9a53455af308ee13",
 		status: "running",
@@ -158,6 +161,30 @@ describe("AgentGenerationBatchProgress", () => {
 
 		expect(mocks.cancelGenerationBatch).toHaveBeenCalledWith("generation-batch-queued");
 		expect(await screen.findAllByText("已取消")).not.toHaveLength(0);
+	});
+
+	it("lets the user resume a batch paused after restart", async () => {
+		const paused = {
+			id: "generation-batch-paused",
+			status: "paused",
+			total: 1,
+			queued: 1,
+			optimizing: 0,
+			active: 0,
+			completed: 0,
+			failed: 0,
+			items: [{ id: "scene-a", index: 0, status: "queued" }],
+			tasks: [],
+		};
+		mocks.getGenerationBatchTasks.mockResolvedValue(paused);
+		mocks.resumeGenerationBatch.mockResolvedValue({ ...paused, status: "running" });
+		render(
+			<SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+				<AgentGenerationBatchProgress batchId={paused.id} />
+			</SWRConfig>,
+		);
+		fireEvent.click(await screen.findByRole("button", { name: "继续生成" }));
+		expect(mocks.resumeGenerationBatch).toHaveBeenCalledWith(paused.id);
 	});
 
 	it("does not render another tool's output as a generation batch", () => {

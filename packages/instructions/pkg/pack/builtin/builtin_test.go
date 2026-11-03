@@ -19,7 +19,7 @@ func TestBuiltinPackParses(t *testing.T) {
 	}
 	if bundle.Manifest.ID != "builtin" ||
 		bundle.Manifest.Name != "默认技能包" ||
-		counts[pack.KindSkill] != 16 ||
+		counts[pack.KindSkill] != 17 ||
 		counts[pack.KindPrompt] != 14 {
 		t.Fatalf("builtin manifest=%#v counts=%#v", bundle.Manifest, counts)
 	}
@@ -33,7 +33,7 @@ func TestBuiltinPackParses(t *testing.T) {
 			foundAutoMentionResolver = true
 			continue
 		}
-		if entry.Slug == "image-generation" || entry.Slug == "video-generation" || entry.Slug == "image-prompt-standard" || entry.Slug == "document-automation" || entry.Slug == "style-unify" {
+		if entry.Slug == "image-generation" || entry.Slug == "video-generation" || entry.Slug == "image-prompt-standard" || entry.Slug == "document-automation" || entry.Slug == "style-unify" || entry.Slug == "sop" {
 			if hidden, _ := entry.Metadata["hidden"].(bool); hidden {
 				t.Fatalf("%s hidden = %#v, want visible so load_skill can resolve it", entry.Slug, entry.Metadata["hidden"])
 			}
@@ -61,6 +61,27 @@ func TestBuiltinPackParses(t *testing.T) {
 	}
 }
 
+func TestCreationKernelIsAvailableAsSharedSkill(t *testing.T) {
+	bundle, err := Builtin(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range bundle.Entries {
+		if entry.Kind == pack.KindSkill && entry.Slug == "creation-kernel" {
+			if hidden, _ := entry.Metadata["hidden"].(bool); hidden {
+				t.Fatal("creation-kernel must be available to load_skill")
+			}
+			for _, platform := range []string{"红果", "抖音", "快手"} {
+				if !strings.Contains(entry.Body, platform) {
+					t.Errorf("creation-kernel missing platform %s", platform)
+				}
+			}
+			return
+		}
+	}
+	t.Fatal("builtin skills missing creation-kernel")
+}
+
 func TestBuiltinScenePromptFormats(t *testing.T) {
 	bundle, err := Builtin(context.Background())
 	if err != nil {
@@ -74,9 +95,9 @@ func TestBuiltinScenePromptFormats(t *testing.T) {
 	}
 	for id, want := range map[string]string{
 		"image-scene-atmosphere": "不分格",
-		"scene-four-view":         "逐格机位",
-		"scene-panorama":          "2:1等距柱状投影",
-		"scene-overhead":          "垂直顶视",
+		"scene-four-view":        "逐格机位",
+		"scene-panorama":         "2:1等距柱状投影",
+		"scene-overhead":         "垂直顶视",
 	} {
 		if !strings.Contains(prompts[id], want) {
 			t.Errorf("prompt %s missing %q", id, want)

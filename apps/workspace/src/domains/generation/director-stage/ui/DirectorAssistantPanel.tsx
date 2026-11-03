@@ -402,7 +402,7 @@ export const DirectorAssistantPanel = ({
 						/>
 					) : null}
 					<details>
-						<summary>查看或编辑完整计划</summary>
+						<summary className="cursor-pointer text-xs">查看或编辑完整计划</summary>
 						<label htmlFor="director-plan">计划草稿（JSON，可编辑）</label>
 						<textarea
 							id="director-plan"

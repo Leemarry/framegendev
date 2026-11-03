@@ -37,6 +37,7 @@ const testState = vi.hoisted(() => ({
 	runtimeSWRConfig: undefined as { shouldRetryOnError?: boolean } | undefined,
 	setSettingsTab: vi.fn(),
 	livePlanProps: undefined as { isRunning: boolean; messages: Array<{ id: string }> } | undefined,
+	skillItems: [] as Array<{ name: string; title: string; description: string }>,
 }));
 
 const attachmentMock = vi.hoisted(() => ({ readAgentAttachment: vi.fn() }));
@@ -75,7 +76,7 @@ vi.mock("swr", () => ({
 			};
 		}
 		if (key === "/skills") {
-			return { data: [], error: null, isLoading: false };
+			return { data: testState.skillItems, error: null, isLoading: false };
 		}
 		return { data: undefined, error: null, isLoading: false };
 	},
@@ -95,11 +96,14 @@ vi.mock("@/domains/agent/components/chat/AgentChatComposerForm", () => ({
 		onOpenRuntimeSettings,
 		onRetryRuntimeConfig,
 		onRunPrompt,
+		onSopModeChange,
 		reasoningValue,
 		runtimeConfig,
 		runtimeConfigErrorMessage,
 		selectedModel,
 		speedValue,
+		sopMode,
+		sopAvailable,
 	}: {
 		composerRef: { current: unknown };
 		isRuntimeConfigLoading: boolean;
@@ -107,11 +111,14 @@ vi.mock("@/domains/agent/components/chat/AgentChatComposerForm", () => ({
 		onOpenRuntimeSettings: () => void;
 		onRetryRuntimeConfig: () => void;
 		onRunPrompt: () => void;
+		onSopModeChange: (enabled: boolean) => void;
 		reasoningValue: string;
 		runtimeConfig?: { reasoning?: unknown };
 		runtimeConfigErrorMessage: string;
 		selectedModel: string;
 		speedValue: string;
+		sopMode: boolean;
+		sopAvailable: boolean;
 	}) => {
 		composerRef.current = {
 			clear: vi.fn(),
@@ -133,12 +140,17 @@ vi.mock("@/domains/agent/components/chat/AgentChatComposerForm", () => ({
 				data-runtime-error={runtimeConfigErrorMessage}
 				data-selected-model={selectedModel}
 				data-speed-value={speedValue}
+				data-sop-mode={String(sopMode)}
+				data-sop-available={String(sopAvailable)}
 			>
 				<button type="button" onClick={() => onModelChange("opencode/big-pickle")}>
 					Select Big Pickle
 				</button>
 				<button type="button" onClick={onRunPrompt}>
 					Run Prompt
+				</button>
+				<button type="button" onClick={() => onSopModeChange(!sopMode)}>
+					Toggle SOP
 				</button>
 				{runtimeConfigErrorMessage ? (
 					<>
@@ -264,8 +276,83 @@ describe("AgentChat runtime config persistence", () => {
 		testState.runtimeSWRConfig = undefined;
 		testState.setSettingsTab.mockReset();
 		testState.livePlanProps = undefined;
+		testState.skillItems = [];
 		attachmentMock.readAgentAttachment.mockReset();
 		vi.resetModules();
+	});
+
+	it("keeps SOP mode scoped to the current session and sends the mode", async () => {
+		testState.skillItems = [{ name: "sop", title: "任务计划与验收", description: "SOP" }];
+		testState.runAgentPrompt.mockResolvedValue(undefined);
+		const { AgentChat } = await import("./AgentChat");
+		const { useAgentStore } = await import("@/domains/agent/stores");
+		useAgentStore.setState({ sessionId: "sop-session", runtimeMode: "remote" });
+		renderAgentChat(AgentChat);
+		expect(screen.getByTestId("composer-form").dataset.sopAvailable).toBe("true");
+		fireEvent.click(screen.getByText("Toggle SOP"));
+		expect(screen.getByTestId("composer-form").dataset.sopMode).toBe("true");
+		fireEvent.click(screen.getByText("Run Prompt"));
+		await waitFor(() =>
+			expect(testState.runAgentPrompt).toHaveBeenCalledWith(
+				"hello",
+				expect.objectContaining({ sopMode: true }),
+			),
+		);
+		useAgentStore.setState({ sessionId: "other-session" });
+		await waitFor(() => expect(screen.getByTestId("composer-form").dataset.sopMode).toBe("false"));
+		useAgentStore.setState({ sessionId: "sop-session" });
+		await waitFor(() => expect(screen.getByTestId("composer-form").dataset.sopMode).toBe("true"));
+		fireEvent.click(screen.getByText("Toggle SOP"));
+		expect(screen.getByTestId("composer-form").dataset.sopMode).toBe("false");
+	});
+
+	it("shows SOP after a successful automatic load and respects a later explicit disable", async () => {
+		testState.skillItems = [{ name: "sop", title: "任务计划与验收", description: "SOP" }];
+		const { AgentChat } = await import("./AgentChat");
+		const { useAgentStore } = await import("@/domains/agent/stores");
+		useAgentStore.getState().hydrateAgentChatState(
+			[
+				{
+					id: "tool-sop",
+					role: "assistant",
+					kind: "tool",
+					content: "",
+					status: "complete",
+					metadata: {
+						toolName: "mcp__drama__load_skill",
+						status: "completed",
+						outputJson: { name: "sop", content: "SOP rules" },
+					},
+				},
+			],
+			[],
+			{ sessionId: "auto-sop-session", running: false },
+		);
+		renderAgentChat(AgentChat);
+		await waitFor(() => expect(screen.getByTestId("composer-form").dataset.sopMode).toBe("true"));
+		fireEvent.click(screen.getByText("Toggle SOP"));
+		expect(screen.getByTestId("composer-form").dataset.sopMode).toBe("false");
+	});
+
+	it("blocks sending in SOP mode when the skill is unavailable and allows disabling it", async () => {
+		testState.runAgentPrompt.mockResolvedValue(undefined);
+		const { AgentChat } = await import("./AgentChat");
+		const { useAgentStore } = await import("@/domains/agent/stores");
+		const { useSopModeStore } = await import("@/domains/agent/lib/sop-mode");
+		useAgentStore.setState({ sessionId: "missing-sop", runtimeMode: "remote" });
+		useSopModeStore.getState().setMode("project-1:missing-sop", true);
+		renderAgentChat(AgentChat);
+		expect(screen.getByTestId("composer-form").dataset.sopAvailable).toBe("false");
+		fireEvent.click(screen.getByText("Run Prompt"));
+		expect(testState.runAgentPrompt).not.toHaveBeenCalled();
+		fireEvent.click(screen.getByText("Toggle SOP"));
+		fireEvent.click(screen.getByText("Run Prompt"));
+		await waitFor(() =>
+			expect(testState.runAgentPrompt).toHaveBeenCalledWith(
+				"hello",
+				expect.objectContaining({ sopMode: false }),
+			),
+		);
 	});
 
 	it("uses a separate runtime cache after switching Agent and hides mismatched models", async () => {
@@ -493,11 +580,9 @@ it("seeds the project starter without sending and hides starters for an existing
 	useAgentStore.getState().resetSession();
 	const view = renderAgentChat(AgentChat);
 	fireEvent.click(screen.getByRole("button", { name: /从灵感开始写剧本/ }));
-	// 起点文案已改成「先 load_skill 装载 screenplay-writer，再按流水线推进」，
-	// 这里断言语义锚点而不是整句原文，免得每次调文案都要改测试。
-	expect(useAgentStore.getState().composerSeed?.text).toContain("screenplay-writer");
-	expect(useAgentStore.getState().composerSeed?.text).toContain("立项书");
-	expect(useAgentStore.getState().composerSeed?.text).toContain("全季逐集总表");
+	expect(useAgentStore.getState().composerSeed?.text).toContain("完整要求");
+	expect(useAgentStore.getState().composerSeed?.text).toContain("当前启用的技能包");
+	expect(useAgentStore.getState().composerSeed?.text).not.toContain("screenplay-writer");
 	expect(testState.runAgentPrompt).not.toHaveBeenCalled();
 	view.unmount();
 	useAgentStore

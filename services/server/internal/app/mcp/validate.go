@@ -3,10 +3,14 @@ package mcp
 import (
 	"context"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 
 	docs "github.com/mediago-dev/mediago-drama/packages/mcp/pkg/documents"
 	mediamcp "github.com/mediago-dev/mediago-drama/packages/mcp/pkg/mcp"
+	"github.com/mediago-dev/mediago-drama/packages/mcp/pkg/sop"
+	"github.com/mediago-dev/mediago-drama/services/server/internal/service/shared"
 )
 
 // CheckDocument validates a document against the project-wide structure rules.
@@ -18,6 +22,29 @@ func (adapter *Adapter) CheckDocument(ctx context.Context, projectID string, inp
 	category := strings.TrimSpace(input.Category)
 	if category == "" {
 		category = "storyboard"
+	}
+	if category == "sop" {
+		server, err := adapter.documentServerForProject(projectID)
+		if err != nil {
+			return mediamcp.CheckDocumentOutput{}, err
+		}
+		if strings.TrimSpace(projectID) == "" {
+			return mediamcp.CheckDocumentOutput{}, fmt.Errorf("check_document: SOP 需要项目")
+		}
+		projectDir, err := server.store.StateService().Documents.ProjectDir(projectID)
+		if err != nil {
+			return mediamcp.CheckDocumentOutput{}, err
+		}
+		root, err := os.OpenRoot(filepath.Join(shared.ResolveWorkspaceDir(projectDir), "work"))
+		if err != nil {
+			return mediamcp.CheckDocumentOutput{}, err
+		}
+		defer root.Close()
+		var issues []checkIssue
+		for _, issue := range sop.Validate(root, input.SOPDir) {
+			issues = append(issues, checkIssue{Severity: "error", Code: issue.Code, Message: issue.Message})
+		}
+		return buildCheckDocumentOutput("", category, issues), nil
 	}
 
 	documentID := strings.TrimSpace(input.DocumentID)

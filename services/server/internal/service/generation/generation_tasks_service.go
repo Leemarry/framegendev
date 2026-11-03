@@ -295,6 +295,14 @@ func (service *GenerationTaskService) ListProjectSelectedAssets(projectID string
 	return assets, nil
 }
 
+// MarkInterruptedImageTasks marks old in-flight images whose result cannot be polled.
+func (service *GenerationTaskService) MarkInterruptedImageTasks(before time.Time) (int64, error) {
+	if service.initErr != nil {
+		return 0, service.initErr
+	}
+	return service.repo.MarkInterruptedImageTasks(before)
+}
+
 // ListPending returns pending video generation tasks.
 func (service *GenerationTaskService) ListPending(limit int) ([]GenerationTaskRecord, error) {
 	if service.initErr != nil {

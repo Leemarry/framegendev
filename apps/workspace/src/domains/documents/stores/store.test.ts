@@ -44,12 +44,15 @@ vi.mock("@/domains/workspace/api/workspace", () => ({
 	updateWorkspaceDocumentSectionMention: vi.fn(),
 	updateWorkspaceDocumentRecord: vi.fn(),
 	updateWorkspaceState: vi.fn(),
+	workspaceAssetsChangedEventType: "workspace.assets.changed",
 	workspaceDocumentsChangedEventType: "workspace.documents.changed",
 	workspaceStateKey: (projectId?: string | null) =>
 		projectId ? `/workspace/state?projectId=${encodeURIComponent(projectId)}` : "/workspace/state",
 }));
 
 vi.mock("@/domains/workspace/api/project-assets", () => ({
+	getProjectAssets: vi.fn(),
+	projectAssetsKey: (projectId: string) => `/projects/${encodeURIComponent(projectId)}/assets`,
 	updateProjectAsset: vi.fn(),
 }));
 
@@ -962,7 +965,7 @@ describe("documents store remote sync", () => {
 		await Promise.resolve();
 
 		expect(createWorkspaceEventSource).toHaveBeenCalledWith("project-a");
-		expect(getWorkspaceState).toHaveBeenCalledWith("project-a");
+		expect(getWorkspaceState).toHaveBeenCalledWith("project-a", { includeAssets: false });
 		const state = useDocumentsStore.getState();
 		expect(state.documents.map((document) => document.id)).toEqual(["doc-event"]);
 		expect(state.folders.map((folder) => folder.id)).toEqual(["folder-event"]);
@@ -1011,7 +1014,9 @@ describe("documents store remote sync", () => {
 				useDocumentsStore.getState().documents.find((document) => document.id === "doc-a")?.content,
 			).toBe("# updated a\n");
 		});
-		expect(getWorkspaceDocuments).toHaveBeenCalledWith("project-a", ["doc-a"]);
+		expect(getWorkspaceDocuments).toHaveBeenCalledWith("project-a", ["doc-a"], {
+			includeAssets: false,
+		});
 		expect(getWorkspaceState).not.toHaveBeenCalled();
 		// Untouched document stays intact.
 		expect(
@@ -1051,7 +1056,7 @@ describe("documents store remote sync", () => {
 		);
 
 		await waitFor(() => {
-			expect(getWorkspaceState).toHaveBeenCalledWith("project-a");
+			expect(getWorkspaceState).toHaveBeenCalledWith("project-a", { includeAssets: false });
 		});
 		expect(getWorkspaceDocuments).not.toHaveBeenCalled();
 		await waitFor(() => {

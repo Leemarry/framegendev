@@ -126,7 +126,9 @@ export const DocumentConflictNotice = () => {
 		setLoading(true);
 		setRecoveryError("");
 		try {
-			const payload = await getWorkspaceDocuments(projectId, [captured.document.id]);
+			const payload = await getWorkspaceDocuments(projectId, [captured.document.id], {
+				includeAssets: false,
+			});
 			const latest = context.get();
 			if (latest.projectId !== projectId || payload.projectId !== projectId) return;
 			if (
@@ -224,7 +226,7 @@ export const DocumentConflictNotice = () => {
 						aria-label="选择恢复草稿"
 						value={recovery ? JSON.stringify([recovery.key, recovery.document.id]) : ""}
 						disabled={loading}
-						className="w-full min-w-0 border border-input bg-background p-2 text-sm"
+						className="w-full min-w-0 rounded border border-input bg-background p-2 text-sm"
 						onChange={(event) => {
 							const selected = recoveries.find(
 								(entry) => JSON.stringify([entry.key, entry.document.id]) === event.target.value,
@@ -331,7 +333,7 @@ export const DocumentConflictNotice = () => {
 					{conflicted.length > 1 ? (
 						<select
 							aria-label="冲突文档"
-							className="border border-input bg-background p-2"
+							className="w-full rounded border border-input bg-background p-2"
 							value={documentId ?? ""}
 							onChange={(event) => {
 								const item = conflicted.find((document) => document.id === event.target.value);

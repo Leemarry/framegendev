@@ -104,7 +104,7 @@ export function AssetLibraryUseDialog({ assets, onChanged, onClose }: AssetLibra
 						选择目标项目
 						<select
 							aria-label="选择目标项目"
-							className="h-9 w-full rounded-sm border border-input bg-background px-3 text-xs"
+							className="h-9 w-full rounded-md border border-input bg-background px-3 text-xs"
 							value={projectId}
 							disabled={busy || locked}
 							onChange={(event) => {

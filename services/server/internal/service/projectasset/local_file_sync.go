@@ -26,36 +26,42 @@ type localWorkAssetFile struct {
 	UpdatedAt    string
 }
 
-func (store *ProjectAssets) syncProjectWorkAssetsUnlocked(projectID string) error {
+// syncProjectWorkAssetsUnlocked imports work-directory files into asset rows and
+// reports whether anything actually changed.
+func (store *ProjectAssets) syncProjectWorkAssetsUnlocked(projectID string) (bool, error) {
 	dir := store.projectAssetDir(projectID)
 	if dir == "" {
-		return nil
+		return false, nil
 	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return fmt.Errorf("creating project work directory for assets: %w", err)
+		return false, fmt.Errorf("creating project work directory for assets: %w", err)
 	}
 	files, err := scanProjectWorkAssetFiles(dir)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if len(files) == 0 {
-		return nil
+		return false, nil
 	}
 
 	folderIDByDir, err := store.syncProjectWorkAssetFolders(projectID, files)
 	if err != nil {
-		return err
+		return false, err
 	}
 
 	models, err := store.repo.ListProjectAssets(projectID)
 	if err != nil {
-		return err
+		return false, err
 	}
+	// One project lookup per sync, not per asset: resolving the directory hits
+	// the workspace database.
+	projectDir := store.projectDir(projectID)
+	changed := false
 	modelByPath := map[string]projectReferenceAssetModel{}
 	usedIDs := map[string]bool{}
 	nextSortOrder := 0
 	for _, model := range models {
-		modelByPath[filepath.Clean(store.projectReferenceAssetModelFilePath(model))] = model
+		modelByPath[filepath.Clean(projectAssetModelFilePath(model, projectDir))] = model
 		usedIDs[model.ID] = true
 		if model.SortOrder >= nextSortOrder {
 			nextSortOrder = model.SortOrder + 1
@@ -86,8 +92,9 @@ func (store *ProjectAssets) syncProjectWorkAssetsUnlocked(projectID string) erro
 			}
 			if len(updates) > 0 {
 				if _, err := store.repo.UpdateProjectAsset(projectID, existing.ID, updates); err != nil {
-					return err
+					return false, err
 				}
+				changed = true
 			}
 			continue
 		}
@@ -117,11 +124,12 @@ func (store *ProjectAssets) syncProjectWorkAssetsUnlocked(projectID string) erro
 				UpdatedAt:     domain.TimeFromString(file.UpdatedAt),
 			},
 		}); err != nil {
-			return err
+			return false, err
 		}
+		changed = true
 		nextSortOrder++
 	}
-	return nil
+	return changed, nil
 }
 
 func scanProjectWorkAssetFiles(root string) ([]localWorkAssetFile, error) {

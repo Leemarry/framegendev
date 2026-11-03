@@ -6,6 +6,7 @@ import { ErrorBoundary } from "./components/ErrorBoundary";
 import { SWRProvider } from "./providers/SWRProvider";
 import { ThemeProvider } from "./providers/ThemeProvider";
 import { DialogCallHost } from "@/shared/components/callable/DialogCallHost";
+import { DocumentSaveShortcut } from "@/domains/documents/components/DocumentSaveShortcut";
 import { analytics } from "@/shared/analytics";
 import { desktopRuntime } from "@/shared/desktop/runtime";
 import { isMacPlatform } from "@/lib/platform";
@@ -31,6 +32,7 @@ ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
 					<ErrorBoundary>
 						<App />
 						<DialogCallHost />
+						<DocumentSaveShortcut />
 					</ErrorBoundary>
 				</AppRouter>
 			</SWRProvider>

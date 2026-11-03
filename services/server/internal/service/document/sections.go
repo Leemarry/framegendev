@@ -109,25 +109,34 @@ func (store *Service) ReconcileProjectSections(projectID string) (DocumentSectio
 	if err != nil {
 		return DocumentSectionsResponse{}, err
 	}
-	return store.reconcileProjectSectionsUnlocked(projectID, state)
+	sections, _, err := store.reconcileProjectSectionsUnlocked(projectID, state)
+	return sections, err
 }
 
-func (store *Service) reconcileProjectSectionsUnlocked(projectID string, state workspaceStateResponse) (DocumentSectionsResponse, error) {
+// reconcileProjectSectionsUnlocked rebuilds the section projection.
+//
+// The returned flag reports whether document files were rewritten (section
+// anchors injected). Callers that compute a sync delta must rescan in that case
+// and can reuse their current documents otherwise.
+func (store *Service) reconcileProjectSectionsUnlocked(projectID string, state workspaceStateResponse) (DocumentSectionsResponse, bool, error) {
 	projectID = domain.CleanProjectID(projectID)
 	if store.sections == nil || projectID == "" {
-		return DocumentSectionsResponse{ProjectID: projectID}, nil
+		return DocumentSectionsResponse{ProjectID: projectID}, false, nil
 	}
 
 	now := timestamp.NowRFC3339Nano()
 	nextDocuments, changed := ensureWorkspaceSectionAnchors(state.Documents, now)
 	if changed {
 		state.Documents = nextDocuments
-		savedState, err := store.saveUnlocked(projectID, workspaceStateRequest{
+		// Anchor injection is projection maintenance, not a user edit: the sync
+		// that triggered it records the snapshot right after, so committing here
+		// would only add a duplicate commit.
+		savedState, err := store.saveUnlockedWithoutHistory(projectID, workspaceStateRequest{
 			Documents:    state.Documents,
 			OperationLog: state.OperationLog,
 		})
 		if err != nil {
-			return DocumentSectionsResponse{}, err
+			return DocumentSectionsResponse{}, false, err
 		}
 		state = savedState
 	}
@@ -140,16 +149,16 @@ func (store *Service) reconcileProjectSectionsUnlocked(projectID string, state w
 		seenSectionIDs = append(seenSectionIDs, section.model.SectionID)
 	}
 	if err := store.sections.UpsertObservedSections(rows); err != nil {
-		return DocumentSectionsResponse{}, err
+		return DocumentSectionsResponse{}, false, err
 	}
 	if _, err := store.sections.MarkProjectSectionsMissing(projectID, seenSectionIDs, now); err != nil {
-		return DocumentSectionsResponse{}, err
+		return DocumentSectionsResponse{}, false, err
 	}
 	models, err := store.sections.ListProjectSections(projectID)
 	if err != nil {
-		return DocumentSectionsResponse{}, err
+		return DocumentSectionsResponse{}, false, err
 	}
-	return DocumentSectionsResponse{ProjectID: projectID, Sections: documentSectionRecordsFromModels(models)}, nil
+	return DocumentSectionsResponse{ProjectID: projectID, Sections: documentSectionRecordsFromModels(models)}, changed, nil
 }
 
 func ensureWorkspaceSectionAnchors(documents []mediamcp.WorkspaceDocument, now string) ([]mediamcp.WorkspaceDocument, bool) {

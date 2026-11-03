@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/mediago-dev/mediago-drama/services/server/internal/domain"
 	"gorm.io/gorm"
@@ -97,6 +98,17 @@ func (repo *GenerationBatchRepository) UpdateGenerationBatch(model domain.Genera
 	return nil
 }
 
+// ResumeGenerationBatch claims a paused batch once, without reviving canceled work.
+func (repo *GenerationBatchRepository) ResumeGenerationBatch(batchID string) (bool, error) {
+	result := repo.db.Model(&domain.GenerationBatchModel{}).
+		Where("id = ? AND status = ? AND canceled_at IS NULL", strings.TrimSpace(batchID), "paused").
+		Updates(map[string]any{"status": "queued", "updated_at": time.Now().UTC()})
+	if result.Error != nil {
+		return false, fmt.Errorf("resuming generation batch: %w", result.Error)
+	}
+	return result.RowsAffected == 1, nil
+}
+
 // UpdateGenerationBatchItem writes the phase state of one batch item.
 func (repo *GenerationBatchRepository) UpdateGenerationBatchItem(model domain.GenerationBatchItemModel) error {
 	if strings.TrimSpace(model.BatchID) == "" || strings.TrimSpace(model.ItemID) == "" {
@@ -129,6 +141,22 @@ func (repo *GenerationBatchRepository) UpdateGenerationBatchItem(model domain.Ge
 	return nil
 }
 
+// TransitionGenerationBatchItem atomically advances an item only from the expected phase.
+func (repo *GenerationBatchRepository) TransitionGenerationBatchItem(batchID, itemID, from, to, message string, leaseUntil *time.Time) (bool, error) {
+	updates := map[string]any{"status": to, "message": message}
+	if from == "queued" {
+		updates["attempts"] = gorm.Expr("attempts + 1")
+		updates["lease_until"] = leaseUntil
+	}
+	result := repo.db.Model(&domain.GenerationBatchItemModel{}).
+		Where("batch_id = ? AND item_id = ? AND status = ?", batchID, itemID, from).
+		Updates(updates)
+	if result.Error != nil {
+		return false, fmt.Errorf("transitioning generation batch item: %w", result.Error)
+	}
+	return result.RowsAffected == 1, nil
+}
+
 // SetGenerationBatchItemGenerationTask binds an item to its submitted generation task.
 func (repo *GenerationBatchRepository) SetGenerationBatchItemGenerationTask(
 	batchID string,
@@ -152,14 +180,13 @@ func (repo *GenerationBatchRepository) SetGenerationBatchItemGenerationTask(
 // Startup recovery and cancellation both need the same definition of "unsettled".
 func (repo *GenerationBatchRepository) ListUnsettledGenerationBatches(limit int) ([]domain.GenerationBatchModel, error) {
 	models := []domain.GenerationBatchModel{}
-	if limit <= 0 {
-		limit = 50
-	}
-	if err := repo.db.
+	query := repo.db.
 		Where("status IN ?", []string{"queued", "running"}).
-		Order("updated_at ASC").
-		Limit(limit).
-		Find(&models).Error; err != nil {
+		Order("updated_at ASC")
+	if limit > 0 {
+		query = query.Limit(limit)
+	}
+	if err := query.Find(&models).Error; err != nil {
 		return nil, fmt.Errorf("listing unsettled generation batches: %w", err)
 	}
 	return models, nil
@@ -195,7 +222,7 @@ func (repo *GenerationBatchRepository) UpdateGenerationBatchItemsStatus(
 		updates["message"] = strings.TrimSpace(message)
 	}
 	result := repo.db.Model(&domain.GenerationBatchItemModel{}).
-		Where("batch_id = ? AND item_id IN ?", strings.TrimSpace(batchID), itemIDs).
+		Where("batch_id = ? AND item_id IN ? AND status IN ?", strings.TrimSpace(batchID), itemIDs, []string{"queued", "optimizing"}).
 		Updates(updates)
 	if result.Error != nil {
 		return fmt.Errorf("updating generation batch item statuses: %w", result.Error)

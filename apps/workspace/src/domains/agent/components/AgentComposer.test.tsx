@@ -29,6 +29,12 @@ const skillItems: AgentSkillSlashItem[] = [
 		description: "整理角色动机与人物关系。",
 		source: "user",
 	},
+	{
+		name: "sop",
+		title: "任务计划与验收",
+		description: "记录目标、任务和验收。",
+		source: "pack",
+	},
 ];
 
 describe("AgentComposer", () => {
@@ -114,6 +120,16 @@ describe("AgentComposer", () => {
 				"请先调用 MCP `load_skill` 装载 `character-writer`（角色小传），并使用该 Skill 完成以下需求：",
 			);
 		});
+	});
+
+	it("selects the SOP skill through its slash name", async () => {
+		const ref = createRef<AgentComposerHandle>();
+		render(<AgentComposer ref={ref} skillItems={skillItems} />);
+		await waitFor(() => {
+			if (!ref.current?.seed({ text: "/sop" })) throw new Error("editor is not ready");
+		});
+		fireEvent.pointerDown(await screen.findByRole("option", { name: /任务计划与验收/ }));
+		await waitFor(() => expect(ref.current?.getValue().text).toContain("`sop`"));
 	});
 
 	it("keeps the keyboard selection stable when hovering skill suggestions", async () => {

@@ -42,13 +42,14 @@ vi.mock("./GenerationModelRoutePicker", () => ({
 
 const onValueChange = vi.fn();
 
-const Harness: React.FC<{ defaultValue?: unknown; disabled?: boolean }> = ({
-	defaultValue,
-	disabled,
-}) => {
+const Harness: React.FC<{
+	defaultValue?: unknown;
+	disabled?: boolean;
+	kind?: "image" | "video";
+}> = ({ defaultValue, disabled, kind = "image" }) => {
 	const controller = useGenerationSettingsForm({
 		defaultValue,
-		kind: "image",
+		kind,
 		onValueChange,
 		persist: false,
 		projectId: "project-a",
@@ -93,6 +94,93 @@ describe("GenerationSettingsForm", () => {
 		expect(screen.queryByText(/已选 \d+ 项/)).toBeNull();
 		expect(screen.queryByRole("button", { name: "取消" })).toBeNull();
 		expect(screen.queryByRole("button", { name: "生成" })).toBeNull();
+	});
+
+	it("shows unconfigured imported models of the current kind without making them selectable", async () => {
+		const missingImage = {
+			...imageRoute("custom-imported-image", true),
+			familyId: "family-imported-image",
+			versionId: "version-imported-image",
+			label: "导入图片模型",
+			provider: "custom-imported",
+			configured: undefined,
+		};
+		const missingVideo = {
+			...missingImage,
+			id: "custom-imported-video",
+			familyId: "family-imported-video",
+			versionId: "version-imported-video",
+			label: "导入视频模型",
+			kind: "video" as const,
+		};
+		workspaceMock.current = {
+			...workspaceValue(),
+			catalog: {
+				...catalog,
+				families: [
+					...catalog.families,
+					{ id: "family-imported-image", kind: "image", label: "导入图片模型" },
+					{ id: "family-imported-video", kind: "video", label: "导入视频模型" },
+				],
+				routes: [...catalog.routes, missingImage, missingVideo],
+				providers: [
+					...catalog.providers,
+					{ id: "custom-imported", label: "导入供应商", providerType: "aggregator" },
+				],
+			},
+		};
+		render(<Harness />);
+		await screen.findByRole("combobox", { name: "模型名称" });
+		expect(screen.getByText("1 个导入模型暂不可用")).toBeTruthy();
+		expect(screen.getByText(/导入图片模型 · 导入供应商 · 第三方/)).toBeTruthy();
+		expect(screen.queryByText(/导入视频模型/)).toBeNull();
+		expect(screen.getByRole("combobox", { name: "模型名称" })).toHaveTextContent("图片模型");
+	});
+
+	it("explains which models need configuration when none are usable", async () => {
+		workspaceMock.current = {
+			...workspaceValue(),
+			catalog: {
+				...catalog,
+				routes: catalog.routes.map((route) =>
+					route.kind === "image"
+						? { ...route, id: `custom-imported-${route.id}`, configured: false }
+						: route,
+				),
+			},
+		};
+		render(<Harness />);
+		expect(await screen.findByText("2 个导入模型暂不可用")).toBeTruthy();
+		expect(screen.getByText("请到设置 → 模型接入检查供应商状态、密钥或授权。")).toBeTruthy();
+	});
+
+	it("shows unconfigured imported video models in video settings", async () => {
+		workspaceMock.current = {
+			...workspaceValue(),
+			catalog: {
+				...catalog,
+				routes: [
+					...catalog.routes,
+					{
+						...imageRoute("custom-video-route", true),
+						kind: "video",
+						label: "导入视频模型",
+						configured: undefined,
+					},
+					{
+						...imageRoute("custom-disabled-video-route", true),
+						kind: "video",
+						label: "停用的视频模型",
+						status: "gated",
+						statusReason: "供应商已停用",
+					},
+				],
+			},
+		};
+		render(<Harness kind="video" />);
+		expect(await screen.findByText("2 个导入模型暂不可用")).toBeTruthy();
+		expect(screen.getByText(/导入视频模型/)).toBeTruthy();
+		expect(screen.getByText(/供应商已停用/)).toBeTruthy();
 	});
 
 	it("renders_route_schema_controls_without_filtering_style_named_params", async () => {

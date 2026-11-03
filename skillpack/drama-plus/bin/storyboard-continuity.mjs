@@ -91,7 +91,7 @@ export function checkContinuity(segments, options, rules) {
       }
       axis={name:axisName,side};
     }
-    const line=field(body,'台词'), budgets=new Map();
+    const line=field(body,'台词'), budgets=new Map(), charCounts=new Map();
     const pieces=line==='见逐镜对白' ? cuts.flatMap(c=>c.body.map(s=>s.trim()).filter(s=>s.startsWith('对白：')).map(s=>'镜头'+c.no+' '+s.slice(3).trim())) : (line&&line!=='无台词'?line.split('｜'):[]);
     if(line==='见逐镜对白'&&!pieces.length) add('dialogue-shot','标记逐镜对白但未找到对白行',where);
     for(const piece of pieces){
@@ -107,9 +107,11 @@ export function checkContinuity(segments, options, rules) {
       if(controlled&&!['画外','画外声','OS','画外音','旁白','VO','内心独白'].includes(mode)&&speaker!=='旁白'&&!c.visible?.includes(speaker)) add('dialogue-visibility','同期说话者不在画内，需明确画外方式：'+speaker,where);
       const chars=[...m[3].replace(/[\s，。！？…、,.!?“”「」]/g,'')].length;
       budgets.set(c.no,(budgets.get(c.no)??0)+chars/rules.line.estimatedCharsPerSecond);
+      charCounts.set(c.no,(charCounts.get(c.no)??0)+chars);
     }
     for(const [no,seconds] of budgets){
       const c=cuts.find(c=>c.no===no);
+      if(options.newWork&&charCounts.get(no)>(c.end-c.start)*rules.line.newWorkMaxCharsPerSecond) add('new-work-dialogue-rate','镜头'+no+'台词 '+charCounts.get(no)+' 字，超过每秒 '+rules.line.newWorkMaxCharsPerSecond+' 字上限',where);
       const timing=field(c.body,'台词预算');
       if(!timing){
         if(seconds>c.end-c.start) add('dialogue-overflow','镜头'+no+'台词估算 '+seconds.toFixed(2)+' 秒，超过 '+(c.end-c.start)+' 秒',where);

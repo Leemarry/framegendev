@@ -39,7 +39,7 @@ export const PromptPackEntryEditor: React.FC<PromptPackEntryEditorProps> = ({
 		<section className="h-full overflow-y-auto">
 			<div className="mx-auto w-full max-w-4xl px-10 pb-8 pt-5 xl:px-14">
 				{entry.kind === "prompt" && isEditing ? (
-					<div className="flex justify-end">
+					<div className="mb-4 flex justify-end">
 						<span className="text-xs text-muted-foreground">技能包编辑中</span>
 					</div>
 				) : null}
@@ -50,7 +50,7 @@ export const PromptPackEntryEditor: React.FC<PromptPackEntryEditorProps> = ({
 						readOnly={!isEditing}
 						value={draft.name}
 						onChange={(event) => updateDraft({ name: event.target.value })}
-						className={`${entry.kind === "prompt" && isEditing ? "mt-4 " : ""}min-w-0 flex-1 border-0 bg-transparent p-0 text-3xl font-semibold text-foreground outline-none placeholder:text-muted-foreground read-only:cursor-default`}
+						className={`min-w-0 flex-1 border-0 bg-transparent p-0 text-3xl font-semibold text-foreground outline-none placeholder:text-muted-foreground read-only:cursor-default`}
 						placeholder={entry.kind === "skill" ? "未命名 Skill" : "未命名提示词"}
 					/>
 					{headerAction}

@@ -1366,6 +1366,7 @@ export function EpisodeNLEWorkbench({
 						</Dialog.Title>
 						<span className="nle-title">{episode.title}</span>
 						<select
+							className="h-8 rounded border border-border bg-background px-2 text-xs"
 							aria-label="画幅"
 							value={episode.aspectRatio}
 							disabled={saving}
@@ -1737,7 +1738,7 @@ export function EpisodeNLEWorkbench({
 												<span>字幕轨</span>
 												<select
 													aria-label="当前字幕轨"
-													className="min-w-0 flex-1 rounded border border-border bg-background px-2 py-1"
+													className="min-w-0 flex-1 h-8 rounded border border-border bg-background px-2 text-xs"
 													value={activeCaptionTrack?.id ?? ""}
 													onChange={(event) => {
 														const nextTrack = captionTracks.find(
@@ -1762,7 +1763,7 @@ export function EpisodeNLEWorkbench({
 												<span>语言</span>
 												<select
 													aria-label="字幕轨语言"
-													className="min-w-0 flex-1 rounded border border-border bg-background px-2 py-1"
+													className="min-w-0 flex-1 h-8 rounded border border-border bg-background px-2 text-xs"
 													value={activeCaptionTrack?.language ?? ""}
 													disabled={saving}
 													onChange={(event) =>
@@ -1787,7 +1788,7 @@ export function EpisodeNLEWorkbench({
 												<span>轨样式</span>
 												<select
 													aria-label="字幕轨默认样式"
-													className="min-w-0 flex-1 rounded border border-border bg-background px-2 py-1"
+													className="min-w-0 flex-1 h-8 rounded border border-border bg-background px-2 text-xs"
 													title="应用到本轨全部字幕，并作为新增或导入字幕的默认样式"
 													value={activeCaptionTrack?.captionStyle ? "custom" : ""}
 													disabled={saving}
@@ -1828,7 +1829,7 @@ export function EpisodeNLEWorkbench({
 												<span>译为</span>
 												<select
 													aria-label="字幕翻译目标语言"
-													className="min-w-0 flex-1 rounded border border-border bg-background px-2 py-1"
+													className="min-w-0 flex-1 h-8 rounded border border-border bg-background px-2 text-xs"
 													value={captionTranslationTarget}
 													disabled={saving || captionTranslationBusy}
 													onChange={(event) => setCaptionTranslationTarget(event.target.value)}
@@ -1847,7 +1848,7 @@ export function EpisodeNLEWorkbench({
 											<span>移动片段</span>
 											<select
 												aria-label="移动字幕到轨"
-												className="min-w-0 flex-1 rounded border border-border bg-background px-2 py-1"
+												className="min-w-0 flex-1 h-8 rounded border border-border bg-background px-2 text-xs"
 												value={selectedTrack.id}
 												onChange={(event) => moveSelectedCaptionToTrack(event.target.value)}
 											>
@@ -2108,6 +2109,7 @@ export function EpisodeNLEWorkbench({
 									<label className="nle-drami-shot">
 										<span>镜头</span>
 										<select
+											className="h-8 rounded border border-border bg-background px-2 text-xs"
 											aria-label="Drami 镜头节奏"
 											value={dramiMaxShotSeconds}
 											onChange={(event) => setDramiMaxShotSeconds(Number(event.target.value))}
@@ -2585,6 +2587,7 @@ export function EpisodeNLEWorkbench({
 					{inspectedAsset?.kind === "audio" && (
 						<div className="flex flex-wrap items-center justify-end gap-2 border-t border-border p-2">
 							<select
+								className="h-8 rounded border border-border bg-background px-2 text-xs"
 								aria-label="音频目标轨道"
 								value={audioTrack}
 								onChange={(event) =>

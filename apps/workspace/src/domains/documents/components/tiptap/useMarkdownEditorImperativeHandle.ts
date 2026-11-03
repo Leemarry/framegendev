@@ -18,6 +18,7 @@ interface MarkdownEditorImperativeHandleOptions {
 	documentId: string;
 	editor: Editor | null;
 	emittedMarkdownRef: React.MutableRefObject<string>;
+	flushPendingMarkdownChange: () => void;
 	isStreamingRef: React.MutableRefObject<boolean>;
 	onChangeRef: React.MutableRefObject<(value: string) => void>;
 	ref: React.ForwardedRef<MarkdownHybridEditorHandle>;
@@ -28,6 +29,7 @@ export const useMarkdownEditorImperativeHandle = ({
 	documentId,
 	editor,
 	emittedMarkdownRef,
+	flushPendingMarkdownChange,
 	isStreamingRef,
 	onChangeRef,
 	ref,
@@ -133,6 +135,7 @@ export const useMarkdownEditorImperativeHandle = ({
 		() => ({
 			documentId,
 			applyBlockDelta,
+			flushPendingChange: flushPendingMarkdownChange,
 			setSelection: setStructuredSelection,
 			selectTextMatch,
 			commitBlockDelta,
@@ -142,6 +145,7 @@ export const useMarkdownEditorImperativeHandle = ({
 			applyBlockDelta,
 			commitBlockDelta,
 			documentId,
+			flushPendingMarkdownChange,
 			hasPendingBlockDelta,
 			ref,
 			selectTextMatch,

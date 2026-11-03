@@ -307,6 +307,7 @@ export function WorkflowImageTools({
 							<label className="flex gap-2 text-xs">
 								<input
 									type="checkbox"
+									className="size-4 shrink-0 cursor-pointer rounded-sm border-border accent-primary"
 									checked={settings.rim}
 									onChange={(e) => setSettings({ ...settings, rim: e.target.checked })}
 								/>

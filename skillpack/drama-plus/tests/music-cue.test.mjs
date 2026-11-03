@@ -62,6 +62,13 @@ test('剧本的“音乐”字段不会把后续行误判成台词', () => {
   assert.ok(!report.issues.some((issue) => issue.code === 'script-line-length'));
 });
 
+test('opening narration remains valid in the existing screenplay dialogue field', () => {
+  const script = WITH_MUSIC.replace('台词：陆执：这单我不接。', '台词：旁白：他拒绝签字，代价是全家被赶出城。');
+  const {status, report} = checkScript(script);
+  assert.equal(status, 0, JSON.stringify(report.issues ?? report));
+  assert.equal(report.errors, 0);
+});
+
 test('超长台词仍然报错，音乐字段没有放宽台词检查', () => {
   const long = '这单我不接因为签下去死的人是我不是他你们谁都别想让我按这个手印我宁可现在就被带走';
   const {status, report} = checkScript(WITH_MUSIC.replace('台词：陆执：这单我不接。', `台词：陆执：${long}。`));

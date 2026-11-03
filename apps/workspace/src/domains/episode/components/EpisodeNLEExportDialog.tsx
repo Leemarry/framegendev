@@ -120,6 +120,7 @@ export function EpisodeNLEExportDialog({
 						<label className="flex items-center gap-2 text-xs">
 							<input
 								type="checkbox"
+								className="size-4 shrink-0 cursor-pointer rounded-sm border-border accent-primary"
 								checked={replaceExisting}
 								disabled={busy}
 								onChange={(event) => setReplaceExisting(event.target.checked)}

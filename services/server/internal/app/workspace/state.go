@@ -151,6 +151,11 @@ func (store *WorkspaceStateService) LoadWorkspaceState(projectID string) (worksp
 	return store.load(projectID)
 }
 
+// LoadWorkspaceStateMetadata returns workspace state without document bodies.
+func (store *WorkspaceStateService) LoadWorkspaceStateMetadata(projectID string) (workspaceStateResponse, error) {
+	return store.StateService().Documents.LoadWorkspaceStateMetadata(projectID)
+}
+
 func (store *WorkspaceStateService) load(projectID string) (workspaceStateResponse, error) {
 	return store.StateService().Documents.LoadWorkspaceState(projectID)
 }
@@ -298,6 +303,11 @@ func (store *WorkspaceStateService) PermanentlyDeleteProject(projectID string) (
 // ListWorkspaceDocuments lists project documents.
 func (store *WorkspaceStateService) ListWorkspaceDocuments(projectID string) (workspaceDocumentsResponse, error) {
 	return store.listDocuments(projectID)
+}
+
+// ListWorkspaceDocumentMetadata lists documents without their bodies.
+func (store *WorkspaceStateService) ListWorkspaceDocumentMetadata(projectID string) (workspaceDocumentsResponse, error) {
+	return store.StateService().Documents.ListWorkspaceDocumentMetadata(projectID)
 }
 
 func (store *WorkspaceStateService) listDocuments(projectID string) (workspaceDocumentsResponse, error) {

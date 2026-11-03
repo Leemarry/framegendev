@@ -24,6 +24,7 @@ import { DialogDismissButton } from "@/shared/components/ui/dialog-dismiss";
 import { GenerationSettingsForm } from "./GenerationSettingsForm";
 
 export interface BatchGenerationSettings {
+	concurrency?: number;
 	family: GenerationFamily;
 	params: Record<string, unknown>;
 	promptOptimization?: GenerationPromptOptimizationRequest;
@@ -137,6 +138,8 @@ const BatchGenerationSettingsDialogContent: React.FC<{
 		controller.togglePromptSupplementItem(imageSpecPromptId);
 	}, [controller, hadStoredSettings, imageSpecPromptId]);
 	const optimizePrompt = controller.value.promptOptimization.enabled;
+	const concurrency = useBatchGenerationSettingsPreferenceStore((state) => state.concurrency);
+	const setConcurrency = useBatchGenerationSettingsPreferenceStore((state) => state.setConcurrency);
 	const confirmDisabled =
 		(!settingsOnly && selectedCount === 0) || controller.isBusy || !controller.isValid;
 
@@ -149,7 +152,7 @@ const BatchGenerationSettingsDialogContent: React.FC<{
 		if (!value || !controller.isValid) return;
 
 		const settings = batchGenerationSettingsFromValue(controller.catalog, value);
-		if (settings) onConfirm(settings);
+		if (settings) onConfirm({ ...settings, concurrency });
 	};
 
 	return (
@@ -159,11 +162,26 @@ const BatchGenerationSettingsDialogContent: React.FC<{
 			</div>
 
 			<footer className="flex shrink-0 flex-col gap-2 border-t border-border bg-card px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
-				<p className="text-xs text-muted-foreground">
-					{settingsOnly
-						? "保存设置，供下次批量生成使用。"
-						: `将按顺序对 ${selectedCount} 项各提交一次生成任务。`}
-				</p>
+				<div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+					{settingsOnly ? (
+						<p className="text-xs text-muted-foreground">保存设置，供下次批量生成使用。</p>
+					) : null}
+					<label
+						className="flex items-center gap-2 text-xs text-muted-foreground"
+						title="每个批次同时处理的任务上限"
+					>
+						批次并发
+						<input
+							aria-label="最大并发数"
+							className="h-8 w-16 rounded-sm border border-input bg-background px-2 text-sm text-foreground"
+							type="number"
+							min={1}
+							max={50}
+							value={concurrency}
+							onChange={(event) => setConcurrency(Number(event.target.value))}
+						/>
+					</label>
+				</div>
 				<div className="flex justify-end gap-2">
 					<DialogDismissButton
 						type="button"

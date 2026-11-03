@@ -1,6 +1,11 @@
 import type React from "react";
-import { useEffect, useLayoutEffect } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import useSWR from "swr";
+import {
+	getProjectAssets,
+	projectAssetsKey,
+	type ProjectAsset,
+} from "@/domains/workspace/api/project-assets";
 import {
 	createWorkspaceEventSource,
 	getWorkspaceDocuments,
@@ -8,6 +13,7 @@ import {
 	getWorkspaceState,
 	type WorkspaceEventPayload,
 	type WorkspaceStatePayload,
+	workspaceAssetsChangedEventType,
 	workspaceDocumentsChangedEventType,
 	workspaceStateKey,
 } from "@/domains/workspace/api/workspace";
@@ -24,9 +30,30 @@ export const workspaceStateFallbackRefreshIntervalMs = 60000;
 
 export const DocumentStateSync: React.FC<DocumentStateSyncProps> = ({ projectId }) => {
 	const swrKey = projectId ? workspaceStateKey(projectId) : null;
-	const { data, error, isLoading } = useSWR(swrKey, () => getWorkspaceState(projectId), {
-		refreshInterval: workspaceStateFallbackRefreshIntervalMs,
+	// 资产列表单独取：它随 work 目录文件数线性增长，塞在状态包里会让每次自愈轮询
+	// 多背几百 KB；变化改由 workspace.assets.changed 事件触发刷新。
+	const assetsKey = projectId ? projectAssetsKey(projectId) : null;
+	const { data, error, isLoading } = useSWR(
+		swrKey,
+		() => getWorkspaceState(projectId, { includeAssets: false }),
+		{
+			refreshInterval: workspaceStateFallbackRefreshIntervalMs,
+		},
+	);
+	const {
+		data: assetsData,
+		error: assetsError,
+		mutate: mutateAssets,
+	} = useSWR(assetsKey, () => getProjectAssets(projectId as string));
+
+	// 事件回调里要用最新的资产列表，但不想因为资产变化重建 EventSource；
+	// 带上 projectId，切项目时旧项目的资产不会被当成新项目的。
+	const assetsRef = useRef<{ projectId: string | null; assets?: ProjectAsset[] }>({
+		projectId: null,
 	});
+	useEffect(() => {
+		assetsRef.current = { projectId: projectId ?? null, assets: assetsData?.assets };
+	}, [assetsData, projectId]);
 
 	useEffect(() => {
 		if (!projectId) {
@@ -45,8 +72,11 @@ export const DocumentStateSync: React.FC<DocumentStateSyncProps> = ({ projectId 
 
 	useLayoutEffect(() => {
 		if (!data) return;
-		hydrateWorkspaceStateFromPayload(data, projectId);
-	}, [data, projectId]);
+		// 首次进入（或切换项目）时资产请求还没回来，先不灌库，避免树先清空再填回。
+		// 请求失败则照常继续：文档比资产重要。
+		if (!assetsData && !assetsError) return;
+		hydrateWorkspaceStateFromPayload(data, projectId, assetsData?.assets);
+	}, [data, assetsData, assetsError, projectId]);
 
 	useEffect(() => {
 		if (!error) return;
@@ -60,11 +90,14 @@ export const DocumentStateSync: React.FC<DocumentStateSyncProps> = ({ projectId 
 		const eventSource = createWorkspaceEventSource(projectId);
 		const isStale = () => closed || useDocumentsStore.getState().projectId !== projectId;
 
+		const currentAssets = () =>
+			assetsRef.current.projectId === (projectId ?? null) ? assetsRef.current.assets : undefined;
+
 		const refreshFullState = () => {
-			void getWorkspaceState(projectId)
+			void getWorkspaceState(projectId, { includeAssets: false })
 				.then((payload) => {
 					if (closed) return;
-					hydrateWorkspaceStateFromPayload(payload, projectId);
+					hydrateWorkspaceStateFromPayload(payload, projectId, currentAssets());
 				})
 				.catch(() => {
 					if (!closed) {
@@ -82,9 +115,10 @@ export const DocumentStateSync: React.FC<DocumentStateSyncProps> = ({ projectId 
 				let changedDocuments: MarkdownDocument[] = [];
 				let folders: DocumentFolder[] | undefined;
 				if (changedIds.length > 0) {
-					// One batched request loads the changed documents and the full
-					// folder/asset envelope in a single backend scan.
-					const payload = await getWorkspaceDocuments(projectId, changedIds);
+					// 增量刷新只用到文档和文件夹，资产列表由独立请求维护。
+					const payload = await getWorkspaceDocuments(projectId, changedIds, {
+						includeAssets: false,
+					});
 					if (isStale()) return;
 					changedDocuments = payload.documents;
 					if (structureChanged) folders = payload.folders;
@@ -119,13 +153,21 @@ export const DocumentStateSync: React.FC<DocumentStateSyncProps> = ({ projectId 
 			void applyDelta(event);
 		};
 
+		const handleAssetsChanged = (message: MessageEvent) => {
+			const event = parseWorkspaceEvent(message.data);
+			if (event?.projectId && event.projectId !== projectId) return;
+			void mutateAssets();
+		};
+
 		eventSource.addEventListener(workspaceDocumentsChangedEventType, handleDocumentsChanged);
+		eventSource.addEventListener(workspaceAssetsChangedEventType, handleAssetsChanged);
 		return () => {
 			closed = true;
 			eventSource.removeEventListener(workspaceDocumentsChangedEventType, handleDocumentsChanged);
+			eventSource.removeEventListener(workspaceAssetsChangedEventType, handleAssetsChanged);
 			eventSource.close();
 		};
-	}, [projectId]);
+	}, [projectId, mutateAssets]);
 
 	return null;
 };
@@ -142,18 +184,18 @@ const parseWorkspaceEvent = (raw: unknown): WorkspaceEventPayload | null => {
 const hydrateWorkspaceStateFromPayload = (
 	payload: WorkspaceStatePayload,
 	projectId?: string | null,
+	assets?: ProjectAsset[],
 ) => {
 	if (projectId && payload.projectId && payload.projectId !== projectId) return;
 	// Dirty documents are preserved per-document inside hydrateWorkspaceState,
 	// so the reconcile no longer needs to skip whole payloads while editing.
-	useDocumentsStore
-		.getState()
-		.hydrateWorkspaceState(
-			payload.documents,
-			payload.operationLog,
-			payload.workspaceDir,
-			payload.projectId ?? projectId,
-			payload.assets,
-			payload.folders,
-		);
+	useDocumentsStore.getState().hydrateWorkspaceState(
+		payload.documents,
+		payload.operationLog,
+		payload.workspaceDir,
+		payload.projectId ?? projectId,
+		// 状态包现在默认不带资产，资产由独立请求提供。
+		assets ?? payload.assets,
+		payload.folders,
+	);
 };

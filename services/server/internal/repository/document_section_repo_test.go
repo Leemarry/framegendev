@@ -2,6 +2,7 @@ package repository
 
 import (
 	"path/filepath"
+	"strconv"
 	"testing"
 
 	"github.com/mediago-dev/mediago-drama/services/server/internal/domain"
@@ -168,5 +169,50 @@ func TestDocumentSectionRepositoryUpsertPreservesDeletedStatus(t *testing.T) {
 	}
 	if sections[0].ObservedTitle != "仍在文档中" || sections[0].ContentHash != "hash-b" {
 		t.Fatalf("observation = %#v, want observation fields updated while deleted", sections[0])
+	}
+}
+
+func TestDocumentSectionRepositoryHandlesSectionsBeyondVariableLimit(t *testing.T) {
+	db, err := OpenWorkspaceDB(filepath.Join(t.TempDir(), "workspace.db"))
+	testutil.CloseDB(t, db)
+	if err != nil {
+		t.Fatalf("OpenWorkspaceDB() error = %v", err)
+	}
+	seedRepositoryProject(t, db, "project-big")
+	repo := NewDocumentSectionRepositoryFromDB(db)
+
+	const total = 1500
+	rows := make([]domain.DocumentSectionModel, 0, total)
+	seen := make([]string, 0, total)
+	for i := 0; i < total; i++ {
+		sectionID := "section-" + strconv.Itoa(i)
+		seen = append(seen, sectionID)
+		rows = append(rows, domain.DocumentSectionModel{
+			ProjectID:     "project-big",
+			SectionID:     sectionID,
+			DocumentID:    "doc-" + strconv.Itoa(i/10),
+			Type:          "shot",
+			Title:         "镜头 " + strconv.Itoa(i),
+			ObservedTitle: "镜头 " + strconv.Itoa(i),
+			Status:        "active",
+			UpdatedAt:     domain.TimeFromString("2026-06-22T00:00:00Z"),
+		})
+	}
+	if err := repo.UpsertObservedSections(rows); err != nil {
+		t.Fatalf("UpsertObservedSections() error = %v", err)
+	}
+
+	// 少报一半：剩下的一半应该被标记 missing，且不能撞上 SQLite 变量上限。
+	if _, err := repo.MarkProjectSectionsMissing("project-big", seen[:total/2], "2026-06-23T00:00:00Z"); err != nil {
+		t.Fatalf("MarkProjectSectionsMissing() error = %v", err)
+	}
+	var missing int64
+	if err := db.Model(&domain.DocumentSectionModel{}).
+		Where("project_id = ? AND status = ?", "project-big", "missing").
+		Count(&missing).Error; err != nil {
+		t.Fatalf("counting missing sections: %v", err)
+	}
+	if missing != total/2 {
+		t.Fatalf("missing sections = %d, want %d", missing, total/2)
 	}
 }

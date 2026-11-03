@@ -192,7 +192,7 @@ export const DirectorCameraPanel = ({
 
 									{camera.targetMode === "manual" ? (
 										<details className="ds-camera-target">
-											<summary>手动注视点</summary>
+											<summary className="cursor-pointer">手动注视点</summary>
 											<DirectorAxisInput
 												label="注视点"
 												ariaLabel={camera.id + " 注视点"}

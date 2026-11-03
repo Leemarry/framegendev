@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	mediamcp "github.com/mediago-dev/mediago-drama/packages/mcp/pkg/mcp"
@@ -84,4 +85,43 @@ func restoreDefaultLogger(t *testing.T, logs *bytes.Buffer) {
 	t.Cleanup(func() {
 		slog.SetDefault(previous)
 	})
+}
+
+func TestRequestLoggerReportsSlowSuccessfulRequests(t *testing.T) {
+	var logs bytes.Buffer
+	restoreDefaultLogger(t, &logs)
+
+	router := gin.New()
+	router.Use(RequestLogger())
+	router.GET("/api/v1/slow", func(context *gin.Context) {
+		time.Sleep(slowRequestThreshold + 100*time.Millisecond)
+		context.Status(http.StatusOK)
+	})
+
+	request := httptest.NewRequest(http.MethodGet, "/api/v1/slow", nil)
+	router.ServeHTTP(httptest.NewRecorder(), request)
+
+	output := logs.String()
+	if !strings.Contains(output, "http slow request") || !strings.Contains(output, "level=WARN") {
+		t.Fatalf("log output = %q, want a WARN slow request entry", output)
+	}
+}
+
+func TestRequestLoggerKeepsFastSuccessfulRequestsAtDebug(t *testing.T) {
+	var logs bytes.Buffer
+	restoreDefaultLogger(t, &logs)
+
+	router := gin.New()
+	router.Use(RequestLogger())
+	router.GET("/api/v1/fast", func(context *gin.Context) {
+		context.Status(http.StatusOK)
+	})
+
+	request := httptest.NewRequest(http.MethodGet, "/api/v1/fast", nil)
+	router.ServeHTTP(httptest.NewRecorder(), request)
+
+	output := logs.String()
+	if strings.Contains(output, "level=WARN") {
+		t.Fatalf("log output = %q, fast requests should stay at DEBUG", output)
+	}
 }

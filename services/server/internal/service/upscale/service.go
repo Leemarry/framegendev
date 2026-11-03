@@ -324,6 +324,11 @@ func (service *Service) Cancel(ctx context.Context, projectID, jobID string) (Jo
 //
 // 返回本轮推进成功的任务数；单个任务失败只记日志式的忽略，不影响其他任务。
 func (service *Service) ResumeUnfinished(ctx context.Context, limit int) int {
+	if service == nil || service.repo == nil {
+		// 工作区数据库打开失败时服务会被构造出来但仓库为空；这里静默降级，
+		// 否则后台 worker 会在空指针上崩掉整个进程。
+		return 0
+	}
 	jobs, err := service.repo.ListUnfinishedUpscaleJobs(service.now().Add(-service.config.JobTimeout), limit)
 	if err != nil {
 		return 0

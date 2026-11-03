@@ -111,10 +111,10 @@ func (store *MediaAssets) projectDir(projectID string) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		if strings.TrimSpace(project.ProjectDir) == "" {
+		if strings.TrimSpace(project.ProjectDir) == "" && strings.TrimSpace(project.RelativeDir) == "" {
 			return "", fmt.Errorf("project %s has no project directory", projectID)
 		}
-		return shared.ResolveWorkspaceDir(project.ProjectDir), nil
+		return shared.ResolveProjectDir(store.workspaceRoot, project.ProjectDir, project.RelativeDir), nil
 	}
 	if strings.TrimSpace(store.workspaceRoot) == "" {
 		return "", errors.New("workspace root is required for project media")

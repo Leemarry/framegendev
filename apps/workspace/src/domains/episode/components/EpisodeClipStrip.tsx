@@ -260,7 +260,7 @@ export const EpisodeClipStrip: React.FC<EpisodeClipStripProps> = ({
 					{onZoomChange ? (
 						<select
 							aria-label="片段条缩放"
-							className="h-7 shrink-0 rounded border border-border bg-background px-1.5 text-xs text-foreground"
+							className="h-7 shrink-0 rounded-sm border border-border bg-background px-1.5 text-xs text-foreground"
 							value={zoom}
 							onChange={(event) => onZoomChange(event.target.value as TimelineZoom)}
 						>

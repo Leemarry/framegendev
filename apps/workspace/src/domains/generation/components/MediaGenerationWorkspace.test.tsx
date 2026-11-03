@@ -2881,11 +2881,11 @@ describe("MediaGenerationWorkspace", () => {
 		fireEvent.click(screen.getByRole("button", { name: /电影质感/ }));
 		fireEvent.click(screen.getByRole("button", { name: "优化" }));
 
-		const updater = setPrompt.mock.calls.find(([value]) => typeof value === "function")?.[0];
-		expect(typeof updater).toBe("function");
-		expect(updater("原始角色提示词")).toBe(
-			"原始角色提示词\n\ncinematic lighting, detailed composition",
-		);
+		// 追加结果既可以是函数式更新，也可以是直接给出的字符串：只要最终值对得上。
+		const appended = setPrompt.mock.calls
+			.map(([value]) => (typeof value === "function" ? value("原始角色提示词") : value))
+			.at(-1);
+		expect(appended).toBe("原始角色提示词\n\ncinematic lighting, detailed composition");
 		expect(toastMocks.warning).toHaveBeenCalledWith("没有可用文本模型", {
 			description: "已追加参考内容。",
 		});

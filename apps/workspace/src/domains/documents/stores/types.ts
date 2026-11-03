@@ -235,6 +235,11 @@ export interface DocumentsState {
 	renameDocument: (id: string, title: string) => void;
 	renameFolder: (id: string, name: string) => void;
 	resolveComment: (documentId: string, commentId: string) => void;
+	/**
+	 * Push the active document to the backend right now instead of waiting for the
+	 * autosave debounce. Returns `true` when there was unsaved content to send.
+	 */
+	saveActiveDocumentNow: () => boolean;
 	selectDocument: (id: string) => void;
 	selectAsset: (id: string) => void;
 	setDocumentCategory: (id: string, category: DocumentCategory) => void;

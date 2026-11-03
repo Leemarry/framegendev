@@ -32,6 +32,7 @@ type DocumentMutationActions = Pick<
 	| "deleteDocument"
 	| "moveDocument"
 	| "renameDocument"
+	| "saveActiveDocumentNow"
 	| "setDocumentCategory"
 	| "toggleSectionMention"
 	| "updateDocumentContent"
@@ -425,6 +426,14 @@ export const createDocumentMutationActions = ({
 		});
 		runDeferredMutation(persistMutation);
 		return applied;
+	},
+	saveActiveDocumentNow: () => {
+		const state = get();
+		const document = state.documents.find((item) => item.id === state.activeDocumentId);
+		if (!document || !document.isDirty || !state.projectId || document.saveConflict) return false;
+
+		scheduleDocumentSave({ get, set }, document.id);
+		return true;
 	},
 	updateDocumentContent: (id, content) => {
 		let shouldSchedule = false;

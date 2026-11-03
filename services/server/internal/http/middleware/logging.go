@@ -16,6 +16,11 @@ import (
 // ErrorWriter writes a structured error response for middleware failures.
 type ErrorWriter func(context *gin.Context, status int, message string)
 
+// slowRequestThreshold marks the point where a successful request is reported at
+// warn level. Successful requests are otherwise debug-only, which left the
+// "why is this slow" question unanswerable on a normal info-level run.
+const slowRequestThreshold = 500 * time.Millisecond
+
 // RequestLogger logs API requests and failed non-API requests.
 func RequestLogger() gin.HandlerFunc {
 	return func(context *gin.Context) {
@@ -24,6 +29,7 @@ func RequestLogger() gin.HandlerFunc {
 
 		path := context.Request.URL.Path
 		status := context.Writer.Status()
+		duration := time.Since(start)
 		if !strings.HasPrefix(path, "/api/") && status < http.StatusBadRequest {
 			return
 		}
@@ -32,7 +38,7 @@ func RequestLogger() gin.HandlerFunc {
 			"method", context.Request.Method,
 			"path", path,
 			"status", status,
-			"duration_ms", time.Since(start).Milliseconds(),
+			"duration_ms", duration.Milliseconds(),
 			"client_ip", context.ClientIP(),
 		}
 		if requestID := firstNonEmpty(requestIDFromContext(context), requestIDFromHeader(context.Request)); requestID != "" {
@@ -54,6 +60,8 @@ func RequestLogger() gin.HandlerFunc {
 			slog.Debug("http request", args...)
 		case status >= http.StatusBadRequest:
 			slog.Warn("http request", args...)
+		case duration >= slowRequestThreshold:
+			slog.Warn("http slow request", args...)
 		default:
 			slog.Debug("http request", args...)
 		}

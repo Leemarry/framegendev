@@ -112,6 +112,7 @@ export const listPromptOptimizationHistory = async (scope: PromptOptimizationHis
 	return response.data.snapshots;
 };
 export interface GenerationBatchRequest {
+	concurrency?: number;
 	kind?: GenerationKind;
 	sessionId?: string;
 	conversationTitle?: string;
@@ -695,7 +696,7 @@ export const getGenerationBatchTasks = async (batchId: string) => {
 	};
 };
 
-/** 取消批次中尚未提交的子项；已提交的子项仍按各自任务取消流程处理。 */
+/** 取消批次中尚未提交的子项，已提交的任务继续接收结果。 */
 export const cancelGenerationBatch = async (batchId: string) => {
 	const response = await httpClient.post<GenerationBatchTasksResponse>(
 		`${generationBatchesKey}/${encodeURIComponent(batchId)}/cancel`,
@@ -704,6 +705,13 @@ export const cancelGenerationBatch = async (batchId: string) => {
 		...response.data,
 		tasks: response.data.tasks.map(normalizeGenerationTask),
 	};
+};
+
+export const resumeGenerationBatch = async (batchId: string) => {
+	const response = await httpClient.post<GenerationBatchTasksResponse>(
+		`${generationBatchesKey}/${encodeURIComponent(batchId)}/resume`,
+	);
+	return { ...response.data, tasks: response.data.tasks.map(normalizeGenerationTask) };
 };
 
 export const sendPromptOptimizedGenerationMessage = async (request: GenerationMessageRequest) => {

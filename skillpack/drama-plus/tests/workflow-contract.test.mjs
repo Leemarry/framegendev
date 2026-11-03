@@ -6,10 +6,39 @@ const read=p=>readFileSync(new URL(p,root),'utf8');
 test('runtime overlay retains builtin reference capability without bundling it',()=>{
  const m=JSON.parse(read('manifest.json'));
  assert.ok(m.runtime.dependsOn.includes('builtin/auto-mention-resolver'));
+ assert.ok(m.runtime.dependsOn.includes('builtin/sop'));
+ assert.ok(m.runtime.dependsOn.includes('builtin/creation-kernel'));
+ assert.ok(read('skills/drama-pipeline/SKILL.md').includes('`sop`'));
  assert.equal(m.runtime.overrides['storyboard-writer'],'drama-storyboard-shot');
  assert.equal(m.runtime.overrides['screenplay-writer'],'drama-screenplay-writer');
  assert.ok(!m.skills.some(s=>s.name==='auto-mention-resolver'));
  for(const target of Object.values(m.runtime.overrides))assert.ok(m.skills.some(s=>s.name===target),target);
+});
+test('platform choice connects the card to the shared kernel and continuation',()=>{
+ const modes=read('references/interaction-modes.md');
+ const pipeline=read('skills/drama-pipeline/SKILL.md');
+ const continuation=read('references/workflow-continuation.md');
+ for(const option of ['红果','抖音','快手','allowCustom: true'])assert.ok(modes.includes(option),option);
+ assert.ok(modes.includes('`creation-kernel`'));
+ assert.ok(pipeline.includes('`creation-kernel`'));
+ assert.ok(continuation.includes('`creation-kernel`'));
+ assert.ok(!JSON.parse(read('manifest.json')).skills.some(s=>s.name==='creation-kernel'));
+});
+test('new projects default to landscape and selected text deliverables enter SOP',()=>{
+ const format=read('references/format-contract.md');
+ const modes=read('references/interaction-modes.md');
+ const pipeline=read('skills/drama-pipeline/SKILL.md');
+ assert.ok(format.includes('默认原生横屏 16:9、无黑边'));
+ assert.ok(format.includes('结构不许丢'));
+ assert.ok(modes.includes('文本交付范围'));
+ assert.ok(pipeline.includes('剧本、角色设定文本、分镜文本分别列为交付物'));
+});
+test('scene and prop design keeps the subject clear without a fixed aspect ratio',()=>{
+ const format=read('references/format-contract.md');
+ for(const phrase of ['场景单图建议横屏','道具设计优先建议横版 16:9','不强制横竖比例','组合板须突出本次主体','核对多视图与场景中的物件是否一致'])assert.ok(format.includes(phrase),phrase);
+ assert.ok(read('skills/drama-scene-prompt/SKILL.md').includes('场景可包含符合设定的道具'));
+ assert.ok(read('skills/drama-prop-prompt/SKILL.md').includes('场景与道具组合板'));
+ assert.ok(read('skills/drama-character-prompt/SKILL.md').includes('合成板固定**横版 16:9**'));
 });
 test('age variants are separately addressable resources with a real identity dependency',()=>{
  const text=read('skills/drama-character-prompt/SKILL.md');
@@ -82,4 +111,9 @@ test('three interaction modes own the key-item card and paid-action reminders',(
   for(const n of ['drama-pipeline','drama-bootstrap'])assert.ok(read('skills/'+n+'/SKILL.md').includes('../../references/interaction-modes.md'),n);
   assert.ok(read('references/format-contract.md').includes('interaction-modes.md'));
   assert.ok(read('skills/drama-character-prompt/SKILL.md').includes('interaction-modes.md'));
+});
+test('image batches follow purpose and dependencies without excluding scene and prop combinations',()=>{
+ const modes=read('references/interaction-modes.md');
+ for(const phrase of ['场景与道具可以结合','避免同时追加互相冲突的格式','参考依赖'])assert.ok(modes.includes(phrase),phrase);
+ assert.ok(!modes.includes('不得把场景与道具'));
 });

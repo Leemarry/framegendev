@@ -623,14 +623,11 @@ func (store *Service) loadProjectsUnlocked(status string) ([]workspaceProjectRec
 	}
 
 	for index := range projects {
+		// Listing stays read-only. Creating layout files belongs to create/open;
+		// doing it here made GET /projects fail with 500 whenever a project
+		// directory was read-only or lived on a drive that is not mounted.
 		if projects[index].Status != repository.ProjectStatusTrashed {
-			// Existing external projects are already validated at open time. Listing
-			// them must not create README/library files in a user-owned directory.
-			if !existingProjectLayout(projects[index]) {
-				if err := store.ensureProjectLayout(projects[index]); err != nil {
-					return nil, err
-				}
-			}
+			projects[index].ProjectDir = shared.ResolveProjectDir(store.dir, projects[index].ProjectDir, projects[index].RelativeDir)
 		}
 		count, err := store.countProjectDocumentsUnlocked(projects[index].ID)
 		if err != nil && projects[index].Status != repository.ProjectStatusTrashed {
@@ -645,26 +642,68 @@ func (store *Service) loadProjectsUnlocked(status string) ([]workspaceProjectRec
 	return NormalizeProjectRecords(projects), nil
 }
 
-func existingProjectLayout(project workspaceProjectRecord) bool {
-	dir := strings.TrimSpace(project.ProjectDir)
-	if dir == "" {
-		return false
-	}
-	manifest, manifestErr := os.Stat(filepath.Join(dir, "project.media.json"))
-	work, workErr := os.Stat(filepath.Join(dir, "work"))
-	return manifestErr == nil && manifest.IsDir() == false && workErr == nil && work.IsDir()
-}
-
+// countProjectDocumentsUnlocked reports how many documents a project holds
+// without loading their bodies.
+//
+// The project list used to call loadLocalMarkdownWorkspaceUnlocked for every
+// project, which read and parsed every markdown file just to produce one
+// integer: 65 MB and ~16s for a 300-document project on a cold start. Only the
+// overview document needs to be excluded, so each file is inspected by its
+// frontmatter head instead of being read end to end.
 func (store *Service) countProjectDocumentsUnlocked(projectID string) (int, error) {
 	projectID = domain.CleanProjectID(projectID)
 	if projectID == "" {
 		return 0, nil
 	}
-	documents, _, err := store.loadLocalMarkdownWorkspaceUnlocked(projectID)
-	if err != nil {
-		return 0, fmt.Errorf("counting project documents: %w", err)
+	docsDir := store.documentsDir(projectID)
+	if docsDir == "" {
+		return 0, nil
 	}
-	return CountRegularWorkspaceDocuments(documents), nil
+	if info, err := os.Stat(docsDir); err != nil || !info.IsDir() {
+		// A project whose work directory is gone simply has no documents; listing
+		// must not recreate it (that write is what turned a moved workspace into
+		// a 500 for the whole list).
+		return 0, nil
+	}
+	assetDocumentPaths, err := store.projectAssetDocumentRelativePaths(projectID, docsDir)
+	if err != nil {
+		return 0, err
+	}
+
+	count := 0
+	walkErr := filepath.WalkDir(docsDir, func(path string, entry os.DirEntry, err error) error {
+		if err != nil {
+			if os.IsNotExist(err) {
+				return nil
+			}
+			return fmt.Errorf("counting project documents: %w", err)
+		}
+		if path != docsDir && shouldIgnoreWorkEntry(entry.Name()) {
+			if entry.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if entry.IsDir() || !isLocalDocumentFile(entry.Name()) {
+			return nil
+		}
+		relative, err := filepath.Rel(docsDir, path)
+		if err != nil {
+			return fmt.Errorf("relativizing project document: %w", err)
+		}
+		relative = normalizeLocalMarkdownPath(relative)
+		if assetDocumentPaths[strings.ToLower(relative)] {
+			return nil
+		}
+		if !localMarkdownDeclaresOverviewID(path) {
+			count++
+		}
+		return nil
+	})
+	if walkErr != nil {
+		return 0, walkErr
+	}
+	return count, nil
 }
 
 func (store *Service) insertProjectUnlocked(project workspaceProjectRecord) error {

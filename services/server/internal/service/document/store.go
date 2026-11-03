@@ -15,6 +15,21 @@ import (
 )
 
 func (store *Service) saveUnlocked(projectID string, request workspaceStateRequest) (workspaceStateResponse, error) {
+	return store.saveUnlockedWithHistory(projectID, request, true)
+}
+
+// saveUnlockedWithoutHistory writes the projection without committing a history
+// snapshot.
+//
+// Projection maintenance (section anchor injection) uses it: those writes belong
+// to the same burst the background history writer records, so committing here
+// would both duplicate the snapshot and pay the cold-repository cost while the
+// store mutex is held.
+func (store *Service) saveUnlockedWithoutHistory(projectID string, request workspaceStateRequest) (workspaceStateResponse, error) {
+	return store.saveUnlockedWithHistory(projectID, request, false)
+}
+
+func (store *Service) saveUnlockedWithHistory(projectID string, request workspaceStateRequest, recordHistory bool) (workspaceStateResponse, error) {
 	projectID = domain.CleanProjectID(projectID)
 	rawDocuments := request.Documents
 	documents := NormalizeWorkspaceDocuments(request.Documents)
@@ -62,7 +77,9 @@ func (store *Service) saveUnlocked(projectID string, request workspaceStateReque
 	if err := store.writeDocumentMarkdownProjection(projectID, documents, documentFiles, folderPaths); err != nil {
 		return workspaceStateResponse{}, err
 	}
-	store.recordDocumentHistory(projectID)
+	if recordHistory {
+		store.recordDocumentHistory(projectID)
+	}
 	savedDocuments, savedFolders, err := store.loadLocalMarkdownWorkspaceUnlocked(projectID)
 	if err != nil {
 		return workspaceStateResponse{}, err
@@ -273,7 +290,7 @@ func (store *Service) writeDocumentMarkdownProjection(
 			return fmt.Errorf("creating document directory %s: %w", filename, err)
 		}
 		content := localMarkdownProjectionContent(document, filename)
-		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		if err := writeFileAtomic(path, []byte(content), 0o644); err != nil {
 			return fmt.Errorf("writing document %s: %w", document.ID, err)
 		}
 	}
@@ -355,8 +372,8 @@ func (store *Service) loadOperationLogFromDBUnlocked(projectID string) ([]docume
 	return DocumentOperationLogRecordsFromModels(models)
 }
 
-func (store *Service) listDocuments(projectID string) (workspaceDocumentsResponse, error) {
-	state, err := store.load(projectID)
+func (store *Service) listDocuments(projectID string, includeContent bool) (workspaceDocumentsResponse, error) {
+	state, err := store.loadWithContent(projectID, includeContent)
 	if err != nil {
 		return workspaceDocumentsResponse{}, err
 	}
@@ -367,14 +384,20 @@ func (store *Service) listDocuments(projectID string) (workspaceDocumentsRespons
 
 // ListWorkspaceDocuments returns documents for HTTP handlers.
 func (store *Service) ListWorkspaceDocuments(projectID string) (workspaceDocumentsResponse, error) {
-	return store.listDocuments(projectID)
+	return store.listDocuments(projectID, true)
+}
+
+// ListWorkspaceDocumentMetadata returns the document envelope without bodies.
+// It backs list views that only need titles, folders and counts.
+func (store *Service) ListWorkspaceDocumentMetadata(projectID string) (workspaceDocumentsResponse, error) {
+	return store.listDocuments(projectID, false)
 }
 
 // ListWorkspaceDocumentsByIDs returns only the requested documents while keeping
 // the same folders/assets envelope. The workspace is loaded once, so it stays a
 // single disk scan regardless of how many ids are requested.
 func (store *Service) ListWorkspaceDocumentsByIDs(projectID string, ids []string) (workspaceDocumentsResponse, error) {
-	response, err := store.listDocuments(projectID)
+	response, err := store.listDocuments(projectID, true)
 	if err != nil {
 		return workspaceDocumentsResponse{}, err
 	}

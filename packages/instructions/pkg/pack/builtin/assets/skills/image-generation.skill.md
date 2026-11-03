@@ -74,23 +74,21 @@ group: 提示词与生成
 - 当前 run 上下文缺失，或服务端报告 selection 已使用、过期、不匹配、无法核验时，必须失败关闭并停止；
   不得省略 `confirmationSelectionId`、改用旧 selection 或降级成无确认生成。
 - 从 `values.generation` 一次取得完整 `{kind, routeId, label, params, referenceAssetIds, promptSupplements, promptOptimization}`。不要再读取其他表单字段，也不要替换路由、增删参数、丢弃参考图或改写提示词设置。
-- 生成请求原样使用其中的 `routeId`、`params`、`referenceAssetIds` 和 `promptSupplements`；仅当 `promptOptimization.enabled: true` 时传入完整 `promptOptimization`，关闭时省略请求字段。
+- 单项生成使用其中的设置；启用优化时仅传生成接口支持的优化字段，不传 `enabled` 和 `label`。批量生成由服务端从确认快照恢复设置。
 - 若提交值与目录或用户预期冲突，不要在表单关闭后私自修正并继续；停止提交并重新发起一张新的统一设置表单让用户确认。
 
 ### 3. 构造并提交生成
 
 只有一个目标资源时调用 `generate_media`。多个独立目标资源使用同一套已确认模型与参数时，调用一次
-`generate_media_batch`，不要在 Agent 内循环调用 `generate_media`；批次 `items` 中每个目标放一个请求，
-`id` 使用能稳定对应目标资源的唯一值并与 create_batch intent 的 item 顺序、ID 和 prompt 对齐，
-`request` 字段与单次 `generate_media` 参数一致。
+`generate_media_batch`，不要在 Agent 内循环调用 `generate_media`。确认后只传 `confirmationSelectionId`，
+省略 `items` 和其他设置；服务端使用已确认的完整有序 intent 和设置构建批次。
 
 确认 ID 的位置固定：
 
 - 调用 `generate_media` 时，把表单返回的 `selectionId` 作为该单项请求的 `confirmationSelectionId`。
-- 调用 `generate_media_batch` 时，只在批次顶层传一次 `confirmationSelectionId`；
-  `items[].request` 不得重复传确认 ID。一个批次级确认授权整个有序批次，不是每个子项各自授权。
+- 调用 `generate_media_batch` 时只传一次 `confirmationSelectionId`。一个批次级确认授权整个有序批次。
 
-每个单次请求或批次子请求至少传入：
+每个单次请求至少传入：
 
 - `kind: "image"`
 - 表单返回的 `routeId`
@@ -102,7 +100,7 @@ group: 提示词与生成
 按需追加：
 
 - 将统一表单返回的 `promptSupplements` 和 `referenceAssetIds` 原样传递；不要在 Agent 里根据固定风格配置手工拼接 prompt，也不要在提交后再次合并、删减或覆盖。
-- 启用提示词优化时原样传入 `promptOptimization`。提交响应返回 `optimizedPrompt` 时，将它视为实际生成提示词，并在本轮提交结果回复中展示。
+- 单项启用提示词优化时仅传接口支持的 `promptOptimization` 字段，省略 `enabled` 和 `label`。
 - 为角色、场景、道具或分镜资源生成时必须传该子项自己的 `documentContext`：`documentId` 使用目标文档 ID，`sectionId` 使用目标资源的稳定 section ID；无需自报 `resourceType`，服务端会按文档类型推断。
 - 为项目资源生成时，每个子请求都同时传自己的 `notificationTarget`，指向目标文档及章节，以便任务在当前回合结束后仍能发送完成通知。
 - `params` 中的生成数量表示“每个目标产出几张”，不能代替批次子项。多个目标必须是多个 batch item；一个目标需要多张候选图才使用路由支持的数量参数。

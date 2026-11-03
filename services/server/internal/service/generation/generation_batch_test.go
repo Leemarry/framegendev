@@ -239,7 +239,7 @@ func TestGenerationBatchDegradesToOriginalPromptWhenOptimizationFails(t *testing
 	}
 }
 
-func TestRecoverGenerationBatchesRequeuesQueuedAndMarksInterruptedUncertain(t *testing.T) {
+func TestRecoverGenerationBatchesPausesQueuedAndMarksInterruptedUncertain(t *testing.T) {
 	workflow, store := newGenerationBatchTestWorkflow(t)
 
 	now := time.Now().UTC()
@@ -275,9 +275,12 @@ func TestRecoverGenerationBatchesRequeuesQueuedAndMarksInterruptedUncertain(t *t
 		t.Fatalf("CreateGenerationBatch() error = %v", err)
 	}
 
-	workflow.RecoverGenerationBatches(context.Background())
+	workflow.RecoverGenerationBatches(now.Add(time.Second))
 
-	settled := waitForGenerationBatchSettled(t, workflow, batch.ID)
+	settled, found, err := workflow.GetGenerationBatch(batch.ID)
+	if err != nil || !found || settled.Status != generationBatchStatusPaused {
+		t.Fatalf("recovered batch = %+v, found = %v, error = %v", settled, found, err)
+	}
 	var resumed *GenerationBatchItemRecord
 	var interrupted *GenerationBatchItemRecord
 	for index := range settled.Items {
@@ -291,22 +294,103 @@ func TestRecoverGenerationBatchesRequeuesQueuedAndMarksInterruptedUncertain(t *t
 	if resumed == nil || interrupted == nil {
 		t.Fatalf("items = %+v, want both recovered slots", settled.Items)
 	}
-	if resumed.TaskID == "" {
-		t.Fatalf("resumed item = %+v, want the queued item re-queued and submitted", resumed)
+	if resumed.TaskID != "" || resumed.Status != generationBatchItemQueued {
+		t.Fatalf("resumed item = %+v, want queued without submission", resumed)
 	}
 	// S1：中断项可能已在供应商侧生效，只能标记为结果未知，绝不自动重提。
 	if interrupted.Status != generationBatchItemUncertain {
 		t.Fatalf("interrupted item = %+v, want uncertain", interrupted)
 	}
-	if !interrupted.Retryable {
-		t.Fatalf("interrupted item = %+v, want retryable so the user can act", interrupted)
+	if interrupted.Retryable {
+		t.Fatalf("interrupted item = %+v, must not offer an automatic retry", interrupted)
 	}
 	tasks, err := store.ListByBatch(batch.ID)
 	if err != nil {
 		t.Fatalf("ListByBatch() error = %v", err)
 	}
-	if len(tasks) != 1 {
-		t.Fatalf("tasks = %+v, want the uncertain item to stay unsubmitted", tasks)
+	if len(tasks) != 0 {
+		t.Fatalf("tasks = %+v, want no automatic submission", tasks)
+	}
+	if _, found, err := workflow.ResumeGenerationBatch(batch.ID); err != nil || !found {
+		t.Fatalf("ResumeGenerationBatch() found = %v, error = %v", found, err)
+	}
+	settled = waitForGenerationBatchSettled(t, workflow, batch.ID)
+	if settled.Items[0].TaskID == "" || settled.Items[1].Status != generationBatchItemUncertain {
+		t.Fatalf("resumed items = %+v", settled.Items)
+	}
+}
+
+func TestRecoverGenerationBatchBindsExistingTask(t *testing.T) {
+	workflow, store := newGenerationBatchTestWorkflow(t)
+	now := time.Now().UTC()
+	batch := domain.GenerationBatchModel{ID: "recover-binding", Status: generationBatchStatusRunning, Total: 1, CreatedAt: now, UpdatedAt: now}
+	item := domain.GenerationBatchItemModel{BatchID: batch.ID, ItemID: "item", Status: generationBatchItemSubmitting, CreatedAt: now, UpdatedAt: now}
+	if err := workflow.generationBatches.CreateGenerationBatch(batch, []domain.GenerationBatchItemModel{item}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Upsert(GenerationTaskRecord{ID: "existing-task", BatchID: batch.ID, BatchItemID: item.ItemID, Kind: "image", Status: "submitted"}); err != nil {
+		t.Fatal(err)
+	}
+	workflow.RecoverGenerationBatches(now.Add(time.Second))
+	items, err := workflow.generationBatches.ListGenerationBatchItems(batch.ID)
+	if err != nil || len(items) != 1 || items[0].GenerationTaskID != "existing-task" || items[0].Status != generationBatchItemSubmitted {
+		t.Fatalf("recovered items = %+v, error = %v", items, err)
+	}
+}
+
+func TestBatchSlotWaitsUntilTaskFinishes(t *testing.T) {
+	workflow, store := newGenerationBatchTestWorkflow(t)
+	task := GenerationTaskRecord{ID: "slot-task", Kind: "image", Status: "submitted"}
+	if err := store.Upsert(task); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan struct{})
+	go func() { workflow.waitForGenerationBatchTask(ctx, task.ID); close(done) }()
+	select {
+	case <-done:
+		t.Fatal("slot released before completion")
+	case <-time.After(100 * time.Millisecond):
+	}
+	task.Status = "completed"
+	if err := store.Upsert(task); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("slot was not released after completion")
+	}
+}
+
+func TestBatchCancellationAndSubmissionClaimsAreExclusive(t *testing.T) {
+	workflow, _ := newGenerationBatchTestWorkflow(t)
+	batch := domain.GenerationBatchModel{ID: "claim-race", Status: generationBatchStatusRunning}
+	items := []domain.GenerationBatchItemModel{
+		{ItemID: "cancel-first", Status: generationBatchItemOptimizing},
+		{ItemID: "submit-first", Status: generationBatchItemOptimizing},
+	}
+	if err := workflow.generationBatches.CreateGenerationBatch(batch, items); err != nil {
+		t.Fatal(err)
+	}
+	if err := workflow.generationBatches.UpdateGenerationBatchItemsStatus(batch.ID, []string{"cancel-first"}, generationBatchItemCanceled, "取消"); err != nil {
+		t.Fatal(err)
+	}
+	claimed, err := workflow.generationBatches.TransitionGenerationBatchItem(batch.ID, "cancel-first", generationBatchItemOptimizing, generationBatchItemSubmitting, "提交", nil)
+	if err != nil || claimed {
+		t.Fatalf("canceled item claim = %v, error = %v", claimed, err)
+	}
+	claimed, err = workflow.generationBatches.TransitionGenerationBatchItem(batch.ID, "submit-first", generationBatchItemOptimizing, generationBatchItemSubmitting, "提交", nil)
+	if err != nil || !claimed {
+		t.Fatalf("submission claim = %v, error = %v", claimed, err)
+	}
+	if err := workflow.generationBatches.UpdateGenerationBatchItemsStatus(batch.ID, []string{"submit-first"}, generationBatchItemCanceled, "取消"); err != nil {
+		t.Fatal(err)
+	}
+	item, err := workflow.getGenerationBatchItem(batch.ID, "submit-first")
+	if err != nil || item.Status != generationBatchItemSubmitting {
+		t.Fatalf("submitted item = %+v, error = %v", item, err)
 	}
 }
 

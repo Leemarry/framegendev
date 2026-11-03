@@ -485,3 +485,15 @@ func asInvalid(err error, target *InvalidRequestError) bool {
 	}
 	return ok
 }
+
+func TestResumeUnfinishedWithoutRepositoryDoesNotPanic(t *testing.T) {
+	var nilService *Service
+	if got := nilService.ResumeUnfinished(context.Background(), 5); got != 0 {
+		t.Fatalf("nil service should resume nothing, got %d", got)
+	}
+	// 工作区数据库打不开时仓库为空，worker 仍会按周期调用；这里必须降级而不是崩溃。
+	broken := &Service{}
+	if got := broken.ResumeUnfinished(context.Background(), 5); got != 0 {
+		t.Fatalf("service without repository should resume nothing, got %d", got)
+	}
+}

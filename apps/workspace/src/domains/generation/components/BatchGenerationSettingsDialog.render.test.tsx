@@ -88,7 +88,7 @@ describe("BatchGenerationSettingsDialog shared form adapter", () => {
 		expect(mocks.renderSharedForm).toHaveBeenCalledWith(
 			mocks.useGenerationSettingsForm.mock.results[0]?.value,
 		);
-		expect(screen.getByText("将按顺序对 2 项各提交一次生成任务。")).toBeTruthy();
+		expect(screen.getByText("批次并发")).toBeTruthy();
 	});
 
 	it("maps the complete shared value to the existing batch confirm payload", () => {
@@ -103,9 +103,11 @@ describe("BatchGenerationSettingsDialog shared form adapter", () => {
 			/>,
 		);
 
+		fireEvent.change(screen.getByLabelText("最大并发数"), { target: { value: "5" } });
 		fireEvent.click(screen.getByRole("button", { name: "优化并生成" }));
 
 		expect(onConfirm).toHaveBeenCalledWith({
+			concurrency: 5,
 			family: expect.objectContaining({ id: "family-image" }),
 			params: { n: 2, ratio: "1:1" },
 			promptOptimization: {

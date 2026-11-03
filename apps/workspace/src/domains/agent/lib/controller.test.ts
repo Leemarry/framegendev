@@ -5,6 +5,7 @@ import {
 	type AgentRuntimeEvent,
 } from "@/domains/agent/api/agent";
 import { connectRemoteAgentRuntime } from "@/domains/agent/lib/remote-runtime";
+import { useSopModeStore } from "@/domains/agent/lib/sop-mode";
 import { selectAgentMessages, useAgentStore } from "@/domains/agent/stores";
 import { pendingRootRunId } from "@/domains/agent/stores/constants";
 import { useProjectStore } from "@/domains/projects/stores";
@@ -636,5 +637,47 @@ describe("agent controller", () => {
 				prompt: "@完美世界.txt 这个文档讲了什么",
 			}),
 		);
+	});
+
+	it("sends SOP instructions on later turns while preserving the user-facing text", async () => {
+		useProjectStore.setState({ activeProjectId: "project-sop" });
+		useDocumentsStore.setState({
+			activeDocumentId: testDocument.id,
+			documents: [testDocument],
+			projectId: "project-sop",
+		});
+		useAgentStore.setState({ runtimeMode: "remote" });
+		useSopModeStore.getState().setMode("project-sop:draft", true);
+		const send = vi.fn(async () => {
+			useAgentStore.getState().finishRun();
+			return { accepted: true };
+		});
+		vi.mocked(connectRemoteAgentRuntime).mockResolvedValue({
+			sessionId: "session-sop",
+			send,
+			isClosed: () => false,
+			close: vi.fn(),
+		});
+		await runAgentPrompt("写角色", { sopMode: true, displayPrompt: "写角色" });
+		expect(send).toHaveBeenLastCalledWith(
+			expect.objectContaining({
+				prompt: expect.stringContaining("`load_skill` 装载 `sop`"),
+				displayPrompt: "写角色",
+			}),
+		);
+		expect(useSopModeStore.getState().modes["project-sop:session-sop"]).toBe(true);
+		expect(useSopModeStore.getState().modes["project-sop:draft"]).toBeUndefined();
+		await runAgentPrompt("继续分镜", { sopMode: true, displayPrompt: "继续分镜" });
+		expect(send).toHaveBeenLastCalledWith(
+			expect.objectContaining({
+				prompt: expect.stringContaining("`load_skill` 装载 `sop`"),
+				displayPrompt: "继续分镜",
+			}),
+		);
+		await runAgentPrompt("普通问题", { sopMode: false, displayPrompt: "普通问题" });
+		expect(send).toHaveBeenLastCalledWith(
+			expect.objectContaining({ prompt: "普通问题", displayPrompt: "普通问题" }),
+		);
+		useSopModeStore.setState({ modes: {} });
 	});
 });

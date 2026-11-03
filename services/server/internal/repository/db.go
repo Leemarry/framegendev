@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/glebarez/sqlite"
 	"github.com/mediago-dev/mediago-drama/services/server/internal/domain"
@@ -42,23 +43,22 @@ func OpenGormSQLite(dbPath string) (*gorm.DB, error) {
 		return nil, err
 	}
 
-	db, err := gorm.Open(sqlite.Open(dbPath), &gorm.Config{
+	dsn, pragmasInDSN := sqliteDSN(dbPath)
+	db, err := gorm.Open(sqlite.Open(dsn), &gorm.Config{
 		Logger: logger.Default.LogMode(logger.Silent),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("opening sqlite database: %w", err)
 	}
-	if err := db.Exec("PRAGMA busy_timeout = 5000").Error; err != nil {
-		return nil, fmt.Errorf("configuring sqlite busy timeout: %w", err)
+	if !pragmasInDSN {
+		// Custom DSNs (file:..., :memory:) keep their own parameter list, so the
+		// pragmas can only be set on the connection that runs them.
+		if err := configureSQLitePragmas(db); err != nil {
+			return nil, err
+		}
 	}
-	if err := db.Exec("PRAGMA journal_mode = WAL").Error; err != nil {
-		return nil, fmt.Errorf("configuring sqlite journal mode: %w", err)
-	}
-	if err := db.Exec("PRAGMA synchronous = NORMAL").Error; err != nil {
-		return nil, fmt.Errorf("configuring sqlite synchronous mode: %w", err)
-	}
-	if err := db.Exec("PRAGMA foreign_keys = ON").Error; err != nil {
-		return nil, fmt.Errorf("configuring sqlite foreign keys: %w", err)
+	if err := configureSQLitePool(db); err != nil {
+		return nil, err
 	}
 	if err := tightenSQLiteFilePermissions(dbPath); err != nil {
 		return nil, err
@@ -74,6 +74,71 @@ func OpenGormSQLite(dbPath string) (*gorm.DB, error) {
 		}
 	}
 	return db, nil
+}
+
+// SQLite pool and pragma configuration.
+//
+// Pragma values live in the DSN so every pooled connection gets them. Running
+// them once through db.Exec only configured whichever connection served that
+// statement; connections created later fell back to SQLite defaults, which meant
+// no busy timeout and immediate SQLITE_BUSY under concurrent writes.
+const (
+	// sqliteMaxOpenConns bounds the open handles per database. Writers are
+	// serialised by SQLite anyway; a handful of readers on top of WAL is enough
+	// and stops the pool from opening one handle per concurrent request.
+	sqliteMaxOpenConns    = 8
+	sqliteMaxIdleConns    = 4
+	sqliteConnMaxIdleTime = 5 * time.Minute
+)
+
+type sqlitePragma struct {
+	name  string
+	value string
+}
+
+var sqlitePragmas = []sqlitePragma{
+	{name: "busy_timeout", value: "5000"},
+	{name: "journal_mode", value: "WAL"},
+	{name: "synchronous", value: "NORMAL"},
+	{name: "foreign_keys", value: "ON"},
+}
+
+// sqliteDSN appends the pragmas to a plain file path. It reports whether it did:
+// "file:" DSNs and in-memory databases keep their own parameter list.
+func sqliteDSN(dbPath string) (string, bool) {
+	path := strings.TrimSpace(dbPath)
+	if _, ok := sqliteFilesystemPath(path); !ok {
+		return path, false
+	}
+	params := make([]string, 0, len(sqlitePragmas))
+	for _, pragma := range sqlitePragmas {
+		params = append(params, fmt.Sprintf("_pragma=%s(%s)", pragma.name, pragma.value))
+	}
+	separator := "?"
+	if strings.Contains(path, "?") {
+		separator = "&"
+	}
+	return path + separator + strings.Join(params, "&"), true
+}
+
+func configureSQLitePragmas(db *gorm.DB) error {
+	for _, pragma := range sqlitePragmas {
+		if err := db.Exec("PRAGMA " + pragma.name + " = " + pragma.value).Error; err != nil {
+			return fmt.Errorf("configuring sqlite pragma %s: %w", pragma.name, err)
+		}
+	}
+	return nil
+}
+
+func configureSQLitePool(db *gorm.DB) error {
+	sqlDB, err := db.DB()
+	if err != nil {
+		return fmt.Errorf("accessing sqlite connection pool: %w", err)
+	}
+	sqlDB.SetMaxOpenConns(sqliteMaxOpenConns)
+	sqlDB.SetMaxIdleConns(sqliteMaxIdleConns)
+	sqlDB.SetConnMaxIdleTime(sqliteConnMaxIdleTime)
+	return nil
 }
 
 func tightenSQLiteDirectoryPermissions(dbPath string) error {
@@ -203,6 +268,10 @@ func EnsureWorkspaceSchema(db *gorm.DB) error {
 	if err := normalizeLegacyAgentSelectionOwnership(db); err != nil {
 		return err
 	}
+	legacyConversationTriggers, err := normalizeLegacyGenerationConversations(db)
+	if err != nil {
+		return err
+	}
 	if err := db.AutoMigrate(
 		&domain.WorkspaceProjectModel{},
 		&domain.WorkflowModel{},
@@ -247,6 +316,9 @@ func EnsureWorkspaceSchema(db *gorm.DB) error {
 		&domain.GenerationNotificationModel{},
 	); err != nil {
 		return fmt.Errorf("initializing workspace database: %w", err)
+	}
+	if err := restoreTableTriggers(db, legacyConversationTriggers); err != nil {
+		return err
 	}
 	if err := ensureAgentSessionProjectConstraints(db); err != nil {
 		return err
@@ -316,6 +388,169 @@ func normalizeLegacyAgentSelectionOwnership(db *gorm.DB) error {
 		}
 	}
 	return nil
+}
+
+// legacyConversationTable is the workspace table that used to declare scope_id
+// as a generated column.
+const legacyConversationTable = "generation_conversations"
+
+const legacyConversationColumns = "id, scope_kind, project_id, context, scope_id, kind, title, created_at, updated_at, owner_account_id"
+
+// legacyConversationCreate matches the shape GORM derives from
+// GenerationConversationModel: a plain scope_id column and no inline foreign
+// key, because an inline clause is what breaks GORM's own table rebuild.
+const legacyConversationCreate = "CREATE TABLE `generation_conversations` (" +
+	"`id` text NOT NULL," +
+	"`scope_kind` text NOT NULL DEFAULT 'workspace'," +
+	"`project_id` text," +
+	"`context` text NOT NULL DEFAULT 'studio'," +
+	"`scope_id` text NOT NULL DEFAULT 'studio'," +
+	"`kind` text NOT NULL," +
+	"`title` text NOT NULL," +
+	"`created_at` datetime NOT NULL," +
+	"`updated_at` datetime NOT NULL," +
+	"`owner_account_id` text NOT NULL DEFAULT ''," +
+	"PRIMARY KEY (`id`)," +
+	"CHECK ((scope_kind = 'workspace' AND project_id IS NULL AND length(trim(context)) > 0) OR " +
+	"(scope_kind = 'project' AND project_id IS NOT NULL AND length(trim(project_id)) > 0 AND context = 'studio')))"
+
+// normalizeLegacyGenerationConversations rebuilds the conversation table when it
+// still stores scope_id as a GENERATED column.
+//
+// GORM changes a SQLite table by parsing its DDL and copying rows through a
+// temporary table. The legacy DDL ends with an inline FOREIGN KEY clause, which
+// that parser reads as a column named "FOREIGN"; the copy then fails with
+// "table generation_conversations__temp has no column named FOREIGN" and the
+// whole workspace database stays unopened, leaving the server at 503 forever.
+//
+// The table is rebuilt here instead: rows are preserved, scope_id is materialised
+// with the expression the generated column used, and the ownership triggers
+// guarding the table are handed back to the caller. They must be restored after
+// AutoMigrate, because AutoMigrate rebuilds the table again and drops them.
+func normalizeLegacyGenerationConversations(db *gorm.DB) ([]tableTrigger, error) {
+	if !db.Migrator().HasTable(legacyConversationTable) {
+		return nil, nil
+	}
+	var ddl string
+	row := db.Raw("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?", legacyConversationTable).Row()
+	if err := row.Scan(&ddl); err != nil {
+		return nil, fmt.Errorf("reading %s schema: %w", legacyConversationTable, err)
+	}
+	if !strings.Contains(strings.ToUpper(ddl), "GENERATED ALWAYS") {
+		return nil, nil
+	}
+
+	present, err := tableColumnSet(db, legacyConversationTable)
+	if err != nil {
+		return nil, err
+	}
+	for _, required := range []string{"id", "scope_kind", "project_id", "context", "kind", "title", "created_at", "updated_at"} {
+		if !present[required] {
+			// Unrecognised shape: leave the table untouched rather than drop data.
+			return nil, nil
+		}
+	}
+
+	triggers, err := tableTriggers(db, legacyConversationTable)
+	if err != nil {
+		return nil, err
+	}
+
+	err = db.Connection(func(conn *gorm.DB) (err error) {
+		if err = conn.Exec("PRAGMA foreign_keys = OFF").Error; err != nil {
+			return fmt.Errorf("suspending foreign keys for %s rebuild: %w", legacyConversationTable, err)
+		}
+		defer func() { err = errors.Join(err, conn.Exec("PRAGMA foreign_keys = ON").Error) }()
+
+		rebuild := func(tx *gorm.DB) error {
+			for _, trigger := range triggers {
+				if dropErr := tx.Exec("DROP TRIGGER IF EXISTS `" + trigger.name + "`").Error; dropErr != nil {
+					return fmt.Errorf("dropping trigger %s: %w", trigger.name, dropErr)
+				}
+			}
+			if execErr := tx.Exec("DROP TABLE IF EXISTS `generation_conversations_legacy`").Error; execErr != nil {
+				return fmt.Errorf("clearing legacy %s backup: %w", legacyConversationTable, execErr)
+			}
+			if execErr := tx.Exec("ALTER TABLE `" + legacyConversationTable + "` RENAME TO `generation_conversations_legacy`").Error; execErr != nil {
+				return fmt.Errorf("renaming legacy %s: %w", legacyConversationTable, execErr)
+			}
+			if execErr := tx.Exec(legacyConversationCreate).Error; execErr != nil {
+				return fmt.Errorf("recreating %s: %w", legacyConversationTable, execErr)
+			}
+			if execErr := tx.Exec(conversationCopyStatement(present)).Error; execErr != nil {
+				return fmt.Errorf("copying %s rows: %w", legacyConversationTable, execErr)
+			}
+			if execErr := tx.Exec("DROP TABLE `generation_conversations_legacy`").Error; execErr != nil {
+				return fmt.Errorf("dropping legacy %s: %w", legacyConversationTable, execErr)
+			}
+			return nil
+		}
+		return conn.Transaction(rebuild)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return triggers, nil
+}
+
+// restoreTableTriggers recreates triggers captured before a table rebuild.
+func restoreTableTriggers(db *gorm.DB, triggers []tableTrigger) error {
+	for _, trigger := range triggers {
+		if err := db.Exec(trigger.sql).Error; err != nil {
+			return fmt.Errorf("restoring trigger %s: %w", trigger.name, err)
+		}
+	}
+	return nil
+}
+
+// conversationCopyStatement materialises scope_id with the same expression the
+// legacy generated column used, so existing scope values survive the rebuild.
+func conversationCopyStatement(present map[string]bool) string {
+	sources := make([]string, 0, 10)
+	for _, column := range strings.Split(legacyConversationColumns, ", ") {
+		switch {
+		case column == "scope_id":
+			sources = append(sources, "CASE WHEN scope_kind = 'project' THEN 'project-' || project_id ELSE context END")
+		case present[column]:
+			sources = append(sources, "`"+column+"`")
+		default:
+			sources = append(sources, "''")
+		}
+	}
+	return "INSERT INTO `" + legacyConversationTable + "` (" + legacyConversationColumns + ") SELECT " + strings.Join(sources, ", ") + " FROM `generation_conversations_legacy`"
+}
+
+func tableColumnSet(db *gorm.DB, table string) (map[string]bool, error) {
+	var columns []struct{ Name string }
+	if err := db.Raw("PRAGMA table_info(`" + table + "`)").Scan(&columns).Error; err != nil {
+		return nil, fmt.Errorf("reading columns of %s: %w", table, err)
+	}
+	present := make(map[string]bool, len(columns))
+	for _, column := range columns {
+		present[strings.ToLower(strings.TrimSpace(column.Name))] = true
+	}
+	return present, nil
+}
+
+// tableTrigger is a SQLite trigger captured before a table rebuild.
+type tableTrigger struct {
+	name string
+	sql  string
+}
+
+func tableTriggers(db *gorm.DB, table string) ([]tableTrigger, error) {
+	var rows []struct {
+		Name string
+		SQL  string
+	}
+	if err := db.Raw("SELECT name, sql FROM sqlite_master WHERE type = 'trigger' AND sql LIKE ?", "%"+table+"%").Scan(&rows).Error; err != nil {
+		return nil, fmt.Errorf("reading triggers of %s: %w", table, err)
+	}
+	triggers := make([]tableTrigger, 0, len(rows))
+	for _, row := range rows {
+		triggers = append(triggers, tableTrigger{name: row.Name, sql: row.SQL})
+	}
+	return triggers, nil
 }
 
 // EnsureSettingsSchema creates every global settings table.

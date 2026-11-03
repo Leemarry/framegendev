@@ -1,6 +1,8 @@
 package repository
 
 import (
+	"context"
+	"database/sql"
 	"errors"
 	"os"
 	"path/filepath"
@@ -589,4 +591,124 @@ func testColumnExists(t *testing.T, db *gorm.DB, table string, column string) bo
 		}
 	}
 	return false
+}
+
+func TestEnsureWorkspaceSchemaRebuildsLegacyConversationTable(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "conversations.sqlite")
+	db, err := OpenGormSQLite(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	testutil.CloseDB(t, db)
+
+	if err := db.AutoMigrate(&domain.WorkspaceProjectModel{}); err != nil {
+		t.Fatal(err)
+	}
+	seedRepositoryProject(t, db, "project-legacy")
+	for _, statement := range []string{
+		"CREATE TABLE `generation_conversations` (`id` text NOT NULL,`scope_kind` text NOT NULL DEFAULT 'workspace', `project_id` text, `context` text NOT NULL DEFAULT 'studio', `scope_id` text GENERATED ALWAYS AS (CASE WHEN scope_kind = 'project' THEN 'project-' || project_id ELSE context END) VIRTUAL,`kind` text NOT NULL,`title` text NOT NULL,`created_at` datetime NOT NULL,`updated_at` datetime NOT NULL, owner_account_id TEXT NOT NULL DEFAULT '',PRIMARY KEY (`id`),CHECK ((scope_kind = 'workspace' AND project_id IS NULL AND length(trim(context)) > 0) OR (scope_kind = 'project' AND project_id IS NOT NULL AND length(trim(project_id)) > 0 AND context = 'studio')),FOREIGN KEY(project_id) REFERENCES projects(id) ON DELETE CASCADE)",
+		"INSERT INTO `generation_conversations` (id, scope_kind, project_id, context, kind, title, created_at, updated_at) VALUES ('global-chat', 'workspace', NULL, 'studio', 'chat', 'global', '2026-10-18T00:00:00Z', '2026-10-18T00:00:00Z')",
+		"INSERT INTO `generation_conversations` (id, scope_kind, project_id, context, kind, title, created_at, updated_at) VALUES ('project-chat', 'project', 'project-legacy', 'studio', 'chat', 'project', '2026-10-18T00:00:00Z', '2026-10-18T00:00:00Z')",
+		"CREATE TRIGGER generation_conversation_owner_immutable BEFORE UPDATE ON `generation_conversations` BEGIN SELECT RAISE(ABORT, 'conversation owner is immutable'); END",
+	} {
+		if err := db.Exec(statement).Error; err != nil {
+			t.Fatalf("seeding legacy conversation table: %v", err)
+		}
+	}
+
+	if err := EnsureWorkspaceSchema(db); err != nil {
+		t.Fatalf("migrating legacy conversation table: %v", err)
+	}
+
+	var rows []struct {
+		ID      string
+		ScopeID string
+	}
+	if err := db.Raw("SELECT id, scope_id FROM `generation_conversations` ORDER BY id").Scan(&rows).Error; err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 2 {
+		t.Fatalf("expected both conversations preserved, got %#v", rows)
+	}
+	if rows[0].ID != "global-chat" || rows[0].ScopeID != "studio" {
+		t.Fatalf("workspace conversation scope not materialised: %#v", rows[0])
+	}
+	if rows[1].ID != "project-chat" || rows[1].ScopeID != "project-project-legacy" {
+		t.Fatalf("project conversation scope not materialised: %#v", rows[1])
+	}
+	if !testColumnExists(t, db, "generation_conversations", "scope_id") {
+		t.Fatal("scope_id should be a plain column after the rebuild")
+	}
+	if name, err := schemaObjectName(db, "table", "generation_conversations_legacy"); err != nil || name != "" {
+		t.Fatalf("legacy backup table should be dropped, got %q (%v)", name, err)
+	}
+	if name, err := schemaObjectName(db, "trigger", "generation_conversation_owner_immutable"); err != nil || name == "" {
+		t.Fatalf("ownership trigger should be restored, got %q (%v)", name, err)
+	}
+}
+
+func schemaObjectName(db *gorm.DB, kind string, name string) (string, error) {
+	var count int64
+	err := db.Raw("SELECT count(*) FROM sqlite_master WHERE type = ? AND name = ?", kind, name).Scan(&count).Error
+	if err != nil || count == 0 {
+		return "", err
+	}
+	return name, nil
+}
+
+func TestOpenGormSQLiteConfiguresEveryPooledConnection(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "pool.sqlite")
+	db, err := OpenGormSQLite(path)
+	if err != nil {
+		t.Fatalf("OpenGormSQLite() error = %v", err)
+	}
+	testutil.CloseDB(t, db)
+
+	sqlDB, err := db.DB()
+	if err != nil {
+		t.Fatalf("db.DB() error = %v", err)
+	}
+	if got := sqlDB.Stats().MaxOpenConnections; got != sqliteMaxOpenConns {
+		t.Fatalf("MaxOpenConnections = %d, want %d", got, sqliteMaxOpenConns)
+	}
+
+	// 每个连接都必须带上 pragma：只对「打开时那一条」生效的话，新连接会退回
+	// SQLite 默认值，并发写入立刻 SQLITE_BUSY。
+	ctx := context.Background()
+	conns := make([]*sql.Conn, 0, 3)
+	defer func() {
+		for _, conn := range conns {
+			conn.Close()
+		}
+	}()
+	for index := 0; index < 3; index++ {
+		conn, err := sqlDB.Conn(ctx)
+		if err != nil {
+			t.Fatalf("acquiring connection %d: %v", index, err)
+		}
+		conns = append(conns, conn)
+	}
+	for index, conn := range conns {
+		var busyTimeout int
+		if err := conn.QueryRowContext(ctx, "PRAGMA busy_timeout").Scan(&busyTimeout); err != nil {
+			t.Fatalf("reading busy_timeout on connection %d: %v", index, err)
+		}
+		if busyTimeout != 5000 {
+			t.Fatalf("connection %d busy_timeout = %d, want 5000", index, busyTimeout)
+		}
+		var foreignKeys int
+		if err := conn.QueryRowContext(ctx, "PRAGMA foreign_keys").Scan(&foreignKeys); err != nil {
+			t.Fatalf("reading foreign_keys on connection %d: %v", index, err)
+		}
+		if foreignKeys != 1 {
+			t.Fatalf("connection %d foreign_keys = %d, want 1", index, foreignKeys)
+		}
+		var journalMode string
+		if err := conn.QueryRowContext(ctx, "PRAGMA journal_mode").Scan(&journalMode); err != nil {
+			t.Fatalf("reading journal_mode on connection %d: %v", index, err)
+		}
+		if strings.ToLower(journalMode) != "wal" {
+			t.Fatalf("connection %d journal_mode = %q, want wal", index, journalMode)
+		}
+	}
 }

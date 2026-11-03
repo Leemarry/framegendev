@@ -124,6 +124,7 @@ type GenerationPromptSupplementRequest struct {
 
 // GenerationBatchRequest submits multiple normal generation requests as one tracked batch.
 type GenerationBatchRequest struct {
+	Concurrency       int                          `json:"concurrency,omitempty"`
 	Kind              string                       `json:"kind,omitempty" ts:"Kind"`
 	ConversationID    string                       `json:"sessionId,omitempty"`
 	ConversationTitle string                       `json:"conversationTitle,omitempty"`

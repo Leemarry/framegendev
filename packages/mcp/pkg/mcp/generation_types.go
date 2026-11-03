@@ -45,7 +45,7 @@ type GenerationBatchInput struct {
 	ConversationTitle       string                     `json:"conversationTitle,omitempty" jsonschema:"创建批次共用会话时使用的标题。"`
 	ProjectID               string                     `json:"projectId,omitempty" jsonschema:"项目 ID；项目级 MCP 可省略。"`
 	ScopeID                 string                     `json:"scopeId,omitempty" jsonschema:"批次内请求缺省使用的会话作用域。"`
-	Items                   []GenerationBatchItemInput `json:"items" jsonschema:"批次子请求，按输入顺序返回；最多 50 项。"`
+	Items                   []GenerationBatchItemInput `json:"items,omitempty" jsonschema:"批次子请求，按输入顺序返回；最多 50 项。Agent 已确认批次时省略此字段，服务端从确认快照构建完整批次。"`
 }
 
 // GenerationBatchItemInput is one ordered child request in a generation batch.

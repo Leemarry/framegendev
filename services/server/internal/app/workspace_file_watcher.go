@@ -158,9 +158,31 @@ func (watcher *workspaceFileWatcher) flushProjectSync(projectID string) {
 		delta.FullReload = true
 	}
 	watcher.api.publishWorkspaceDocumentsChanged(projectID, delta)
+	assetsChanged, err := watcher.syncProjectAssets(projectID)
+	if err != nil {
+		slog.Warn("workspace file watcher asset sync failed", "project_id", projectID, "error", err)
+	}
+	if assetsChanged {
+		// Clients no longer poll for assets, so the event has to say when the
+		// list changed — otherwise a dropped file stays invisible until the
+		// next full reload.
+		watcher.api.publishWorkspaceAssetsChanged(projectID)
+	}
 	if err := watcher.refreshProjectWatch(projectID); err != nil {
 		slog.Warn("workspace file watcher refresh failed", "project_id", projectID, "error", err)
 	}
+}
+
+// syncProjectAssets imports non-markdown files that changed under the project
+// work directory. It reports whether the asset list changed.
+//
+// Asset listings are read-only, so this is the only thing that makes a file
+// dropped into work/ show up without reopening the project.
+func (watcher *workspaceFileWatcher) syncProjectAssets(projectID string) (bool, error) {
+	if watcher.api == nil || watcher.api.projectAssets == nil {
+		return false, nil
+	}
+	return watcher.api.projectAssets.SyncFromDisk(projectID)
 }
 
 func (watcher *workspaceFileWatcher) refreshProjectWatches() {
@@ -335,6 +357,15 @@ func (handler *apiHandler) syncWorkspaceLocalFilesOnce(signatures map[string]str
 				delta.FullReload = true
 			}
 			handler.publishWorkspaceDocumentsChanged(projectID, delta)
+			if handler.projectAssets != nil {
+				assetsChanged, err := handler.projectAssets.SyncFromDisk(projectID)
+				if err != nil {
+					slog.Warn("workspace file polling asset sync failed", "project_id", projectID, "error", err)
+				}
+				if assetsChanged {
+					handler.publishWorkspaceAssetsChanged(projectID)
+				}
+			}
 		}
 		signatures[projectID] = signature
 	}

@@ -10,6 +10,7 @@ import (
 const (
 	ConnectedEventType        = "workspace.connected"
 	DocumentsChangedEventType = "workspace.documents.changed"
+	AssetsChangedEventType    = "workspace.assets.changed"
 )
 
 // BufferSize is the live event channel buffer size.

@@ -35,6 +35,8 @@ export const workspaceStateKey = (projectId?: string | null) =>
 	projectAPIPath(projectId, "/workspace/state");
 
 export const workspaceDocumentsChangedEventType = "workspace.documents.changed";
+/** 服务端确认项目资产列表（work 目录里的非 markdown 文件）发生变化。 */
+export const workspaceAssetsChangedEventType = "workspace.assets.changed";
 
 export interface WorkspaceEventPayload {
 	id?: string;
@@ -344,8 +346,25 @@ export type WorkspaceStateRequest = Omit<
 	expectedVersions?: Record<string, number>;
 };
 
-export const getWorkspaceState = async (projectId?: string | null) => {
-	const response = await httpClient.get<WorkspaceStatePayload>(workspaceStateKey(projectId));
+export interface WorkspaceReadOptions {
+	/**
+	 * 是否随响应返回项目资产列表（默认 true）。
+	 * 只取文档的调用点传 false：资产列表随 work 目录文件数线性增长，
+	 * 而增量刷新根本不会读它。
+	 */
+	includeAssets?: boolean;
+}
+
+const workspaceReadParams = (options?: WorkspaceReadOptions) =>
+	options?.includeAssets === false ? { includeAssets: "false" } : undefined;
+
+export const getWorkspaceState = async (
+	projectId?: string | null,
+	options?: WorkspaceReadOptions,
+) => {
+	const response = await httpClient.get<WorkspaceStatePayload>(workspaceStateKey(projectId), {
+		params: workspaceReadParams(options),
+	});
 	return response.data;
 };
 
@@ -365,11 +384,27 @@ export const updateWorkspaceState = async (
 	return response.data;
 };
 
-export const getWorkspaceDocuments = async (projectId?: string | null, ids?: string[]) => {
+export const getWorkspaceDocuments = async (
+	projectId?: string | null,
+	ids?: string[],
+	options?: WorkspaceReadOptions,
+) => {
 	const scopedIds = ids?.filter((id) => id.trim() !== "");
+	const params: Record<string, string> = {};
+	if (scopedIds && scopedIds.length > 0) params.ids = scopedIds.join(",");
+	if (options?.includeAssets === false) params.includeAssets = "false";
 	const response = await httpClient.get<WorkspaceDocumentsPayload>(
 		workspaceDocumentsKey(projectId),
-		scopedIds && scopedIds.length > 0 ? { params: { ids: scopedIds.join(",") } } : undefined,
+		Object.keys(params).length > 0 ? { params } : undefined,
+	);
+	return response.data;
+};
+
+// getWorkspaceDocumentMetadata 与 getWorkspaceDocuments 同源，但不返回正文。
+export const getWorkspaceDocumentMetadata = async (projectId?: string | null) => {
+	const response = await httpClient.get<WorkspaceDocumentsPayload>(
+		workspaceDocumentsKey(projectId),
+		{ params: { includeContent: false } },
 	);
 	return response.data;
 };
@@ -602,6 +637,12 @@ export const exportWorkspaceEpisodeVideo = async (
 
 export const workspaceDocumentsKey = (projectId?: string | null) =>
 	projectAPIPath(projectId, "/workspace/documents");
+
+// 只取标题/目录/资源等元数据的文档列表。正文会显著放大响应体
+// （实测 300 篇文档约 68MB），列表类界面一律走这个 key，避免和编辑器
+// 的整读共用同一份 SWR 缓存。
+export const workspaceDocumentMetadataKey = (projectId?: string | null) =>
+	`${workspaceDocumentsKey(projectId)}?includeContent=false`;
 
 export const workspaceDocumentResourcesKey = (projectId?: string | null) =>
 	projectAPIPath(projectId, "/workspace/resources");

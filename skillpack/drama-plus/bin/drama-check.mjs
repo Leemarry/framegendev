@@ -6,7 +6,7 @@
  * 只做离线文本校验，不自动拦截网页生成、不证明视频视觉合格。
  *
  * 用法：
- *   node bin/drama-check.mjs storyboard <分镜.md>
+ *   node bin/drama-check.mjs storyboard <分镜.md> [--new-work]
  *   node bin/drama-check.mjs entities <角色.md> <场景.md> <道具.md> [--text | --production --resources <索引.json>]
  *   node bin/drama-check.mjs script <剧本.md>
  *   node bin/drama-check.mjs outline <分集总表.md>
@@ -129,6 +129,9 @@ function checkStoryboard(path) {
       }
       if (value > RULES.segment.max) {
         push(issues, 'error', 'too-long', `${value} 秒超过硬上限 ${RULES.segment.max} 秒`, where);
+      }
+      if (options.newWork && Number.isInteger(value) && !RULES.segment.allowedNew.includes(value)) {
+        push(issues, 'error', 'new-work-duration', `新稿段时长须为 ${RULES.segment.allowedNew.join('、')} 秒之一，当前为 ${value} 秒`, where);
       }
     }
 
@@ -461,7 +464,7 @@ function checkOutline(path) {
 /* ---------------------------------- main --------------------------------- */
 
 const args = process.argv.slice(2);
-const options = { production: false, text: false };
+const options = { production: false, text: false, newWork: false };
 const files = [];
 let json = false;
 const target = args.shift();
@@ -469,6 +472,7 @@ for (let i=0; i<args.length; i++) {
   const arg=args[i];
   if (arg==='--json') json=true;
   else if (arg==='--production') options.production=true;
+  else if (arg==='--new-work') options.newWork=true;
   else if (arg==='--text') options.text=true;
   else if (arg==='--resources' || arg==='--request') {
     const file=args[++i];
@@ -482,6 +486,7 @@ for (let i=0; i<args.length; i++) {
 if (!target || files.length === 0) {
   fail('用法：node bin/drama-check.mjs <storyboard|entities|script|outline> <文件...> [--json]');
 }
+if (options.newWork && target !== 'storyboard') fail('--new-work 只用于 storyboard');
 
 let result;
 switch (target) {

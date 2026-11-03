@@ -35,6 +35,14 @@ export interface MarkdownHybridEditorHandle {
 		content: string,
 		options?: MarkdownBlockDeltaOptions,
 	) => boolean;
+	/**
+	 * Immediately serialize the editor's pending markdown and hand it to `onChange`.
+	 *
+	 * Typing is debounced (`useMarkdownEditorPerformance`), so at Ctrl/⌘+S time the
+	 * last keystrokes may still be editor-only. Saving without flushing first would
+	 * persist a stale document.
+	 */
+	flushPendingChange: () => void;
 	setSelection: (selection: DocumentRangeSelection) => boolean;
 	selectTextMatch: (query: string, index: number) => number;
 	commitBlockDelta: () => boolean;

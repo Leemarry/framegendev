@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -40,6 +40,7 @@ function check(markdown, options = {}) {
     writeFileSync(file, markdown);
     const args = [cli, options.target ?? 'storyboard', file, '--json'];
     if (options.production !== false && !options.target) args.push('--production');
+    if (options.newWork) args.push('--new-work');
     if (options.index !== false && !options.target) {
       const p = join(dir, 'resources.json');
       writeFileSync(p, JSON.stringify(options.index ?? resources)); args.push('--resources', p);
@@ -54,6 +55,24 @@ function check(markdown, options = {}) {
   } finally { rmSync(dir, { recursive: true, force: true }); }
 }
 const has = (r, code) => r.issues.some(x => x.code === code && x.severity === 'error');
+
+test('same-format detail examples preserve the old segment and pass continuity validation', () => {
+  const doc = readFileSync(new URL('../skills/drama-storyboard-shot/references/continuity-example.md', import.meta.url), 'utf8');
+  const original = doc.slice(doc.indexOf('# 连续性测试'), doc.indexOf('### 同格式细化对照')).trim();
+  const candidates = [...doc.matchAll(/^> (镜头\d+（[^）]+）.*)$/gm)].map(match => match[1]);
+  assert.equal(candidates.length, 2);
+  let detailed = original;
+  for (const line of candidates) {
+    const prefix = line.slice(0, line.indexOf('）') + 1);
+    const old = original.split('\n').find(value => value.startsWith(prefix));
+    assert.ok(old, 'existing shot number, time and framing must match');
+    detailed = detailed.replace(old, line);
+  }
+  const protectedLines = text => text.split('\n').filter(line => !line.startsWith('镜头'));
+  assert.deepEqual(protectedLines(detailed), protectedLines(original));
+  assert.equal(check(original).errors, 0);
+  assert.equal(check(detailed).errors, 0);
+});
 
 test('low spoken self-talk keeps a visible speaker and is not narration', () => {
   assert.equal(check(good.replace('镜头1 乙：你说。','镜头1 乙（低声自语）：你说。')).errors,0);
@@ -114,6 +133,22 @@ test('unreferenced cast is flagged for review without forcing an unnecessary ref
 test('rejects fractional total but permits fractional internal timing', () => {
   assert.ok(has(check(good.replaceAll('8s', '8.5s').replace('时长：8秒', '时长：8.5秒')), 'duration-integer'));
   assert.equal(check(good.replace('0–4秒', '0–3.5秒').replace('4–8秒', '3.5–8秒')).errors, 0);
+});
+test('new-work duration uses the allowed list without invalidating legacy six-second segments', () => {
+  const legacy = good.replaceAll('8s', '6s').replace('时长：8秒', '时长：6秒').replace('4–8秒', '4–6秒');
+  assert.ok(!has(check(legacy), 'new-work-duration'));
+  assert.ok(has(check(legacy, {newWork:true}), 'new-work-duration'));
+  for(const duration of [4,5,8,10,12]) {
+    const draft=good.replaceAll('8s', duration+'s').replace('时长：8秒', '时长：'+duration+'秒');
+    assert.ok(!has(check(draft, {newWork:true}), 'new-work-duration'), String(duration));
+  }
+});
+test('new-work enforces three characters per second even with measured audio', () => {
+  const text=good.replace('你说。','一二三四五六七八九十甲乙丙。').replace('画外：丙','画外：丙\n台词预算：实测3秒｜停顿：0秒｜独占动作：0秒｜依据：录音');
+  assert.ok(!has(check(text), 'new-work-dialogue-rate'));
+  assert.ok(has(check(text, {newWork:true}), 'new-work-dialogue-rate'));
+  const boundary=text.replace('一二三四五六七八九十甲乙丙。','一二三四五六七八九十甲乙。');
+  assert.ok(!has(check(boundary, {newWork:true}), 'new-work-dialogue-rate'));
 });
 test('single stable take needs no artificial cuts', () => {
   const start=good.indexOf('镜头2'); const end=good.indexOf('台词：');

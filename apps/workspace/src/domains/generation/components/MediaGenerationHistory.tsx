@@ -818,9 +818,11 @@ const HistoryImagePlaceholder: React.FC<{ record: HistoryImagePlaceholderRecord 
 	record,
 }) => {
 	const failed = record.kind === "failed";
+	const uncertain = record.entry.status?.trim().toLowerCase() === "uncertain";
 	const queued = ["queued", "waiting"].includes(record.entry.status?.trim().toLowerCase() ?? "");
 	const unit = historyAssetUnit(record.entry.kind);
-	const label = `第 ${record.displayIndex + 1} ${unit}${failed ? "生成失败" : queued ? "排队中" : "生成中"}`;
+	const stateLabel = uncertain ? "结果未知" : failed ? "生成失败" : queued ? "排队中" : "生成中";
+	const label = `第 ${record.displayIndex + 1} ${unit}${stateLabel}`;
 	const errorMessage = failed ? entryErrorText(record.entry) : "";
 	const Icon = record.entry.kind === "audio" ? AudioLines : ImageIcon;
 	const content = (
@@ -836,7 +838,7 @@ const HistoryImagePlaceholder: React.FC<{ record: HistoryImagePlaceholderRecord 
 			)}
 		>
 			{failed ? <Icon className="size-5" /> : <Loader2 className="size-5 animate-spin" />}
-			<span>{failed ? "生成失败" : queued ? "排队中" : "生成中"}</span>
+			<span>{stateLabel}</span>
 			{failed && errorMessage !== "生成失败" ? (
 				<span className="line-clamp-3 max-w-full break-words px-3 text-center text-2xs leading-4">
 					{errorMessage}
@@ -937,7 +939,8 @@ const imageRecordsFromEntries = (
 		);
 		const loading = isPendingGenerationStatus(entry.status);
 		const failed =
-			isFailedGenerationStatus(entry.status) && !isCanceledGenerationStatus(entry.status);
+			(isFailedGenerationStatus(entry.status) && !isCanceledGenerationStatus(entry.status)) ||
+			entry.status?.trim().toLowerCase() === "uncertain";
 		const placeholderKind = failed ? "failed" : loading ? "pending" : null;
 		if (!placeholderKind) return imageRecords;
 

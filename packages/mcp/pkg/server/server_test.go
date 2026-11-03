@@ -115,6 +115,13 @@ func TestGenerationServerPublishesAuthorizationInputSchemas(t *testing.T) {
 	toolSchemas := listMCPToolInputSchemas(t, server)
 	assertMCPToolProperties(t, toolSchemas, "generate_media", "confirmationSelectionId", "prompt")
 	assertMCPToolProperties(t, toolSchemas, "generate_media_batch", "confirmationSelectionId", "items")
+	documents := listMCPToolInputSchemaDocuments(t, server)
+	required, _ := documents["generate_media_batch"]["required"].([]any)
+	for _, name := range required {
+		if name == "items" {
+			t.Fatal("confirmation-only batch must not require items")
+		}
+	}
 	for _, toolName := range []string{
 		"list_generation_models",
 		"get_generation_task",

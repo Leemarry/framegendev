@@ -54,7 +54,7 @@ export const PromptOptimizePicker: React.FC<PromptOptimizePickerProps> = ({
 					aria-label="搜索技能包"
 					onChange={(event) => setQuery(event.target.value)}
 					placeholder="搜索技能包"
-					className="h-[var(--generation-control-height)] w-full rounded-[var(--generation-control-radius)] border border-input bg-background pl-8 pr-2 text-xs text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+					className="h-[var(--generation-control-height)] w-full rounded-[var(--generation-control-radius)] border-0 bg-muted pl-8 pr-2 text-xs text-foreground placeholder:text-muted-foreground shadow-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
 				/>
 			</div>
 			<div

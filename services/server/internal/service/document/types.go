@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
-	"strings"
 	"sync"
 	"time"
 
@@ -184,6 +183,10 @@ type Service struct {
 	history   *documenthistory.Service
 	initErr   error
 
+	// historyWriter commits workspace sync snapshots off the request path so the
+	// cold first commit of a project does not hold the store mutex for seconds.
+	historyWriter *documentHistoryWriter
+
 	// generatedAssetCounter is optional; nil disables the generated-asset count on resources.
 	generatedAssetCounter          GeneratedAssetCounter
 	projectStyleReferenceValidator func(projectID, assetID string) (mediamcp.ProjectStyleAssetReference, error)
@@ -237,6 +240,7 @@ func NewService(workspaceDir string, repo *repository.WorkspaceRepository, appro
 	if len(sectionRepos) > 0 {
 		store.sections = sectionRepos[0]
 	}
+	store.historyWriter = newDocumentHistoryWriter(store)
 	if store.initErr == nil && store.workspace == nil {
 		store.initErr = fmt.Errorf("workspace repository is nil")
 	}
@@ -320,10 +324,10 @@ func (store *Service) projectDir(projectID string) string {
 		return ""
 	}
 	model, err := store.workspace.GetProject(projectID)
-	if err == nil && strings.TrimSpace(model.ProjectDir) != "" {
-		return shared.ResolveWorkspaceDir(model.ProjectDir)
+	if err != nil {
+		return ""
 	}
-	return ""
+	return shared.ResolveProjectDir(store.dir, model.ProjectDir, model.RelativeDir)
 }
 
 // ProjectDir returns the external directory for a project record.

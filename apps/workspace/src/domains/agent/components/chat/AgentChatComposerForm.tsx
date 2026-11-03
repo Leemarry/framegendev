@@ -1,4 +1,4 @@
-import { Loader2, Paperclip, SendHorizontal, Square } from "lucide-react";
+import { ClipboardCheck, Loader2, Paperclip, SendHorizontal, Square } from "lucide-react";
 import type React from "react";
 import type { AgentRuntimeConfigPayload } from "@/domains/agent/api/agent";
 import {
@@ -16,6 +16,7 @@ import {
 	type AgentAttachment,
 } from "@/domains/agent/components/chat/AgentAttachments";
 import type { DocumentComment } from "@/domains/documents/stores";
+import { cn } from "@/lib/utils";
 
 const defaultComposerPlaceholder = "告诉智能体要在当前文档中插入或改写什么";
 const globalComposerPlaceholder = "向 Drami 提问，或让它创建和修改技能包内容";
@@ -45,6 +46,7 @@ export const AgentChatComposerForm: React.FC<{
 	onPermissionChange: (value: string) => void;
 	onReasoningChange: (value: string) => void;
 	onSpeedChange: (value: string) => void;
+	onSopModeChange: (enabled: boolean) => void;
 	onRemoveAttachment: (id: string) => void;
 	onRemoveComment: (id: string) => void;
 	onRetryRuntimeConfig: () => void;
@@ -58,6 +60,11 @@ export const AgentChatComposerForm: React.FC<{
 	runtimeConfigErrorMessage: string;
 	selectedModel: string;
 	skillItems: AgentSkillSlashItem[];
+	sopMode: boolean;
+	sopAvailable: boolean;
+	sopLoading: boolean;
+	sopLocked: boolean;
+	sopUsedThisTurn: boolean;
 	skillsErrorMessage: string;
 }> = ({
 	attachments,
@@ -80,6 +87,7 @@ export const AgentChatComposerForm: React.FC<{
 	onPermissionChange,
 	onReasoningChange,
 	onSpeedChange,
+	onSopModeChange,
 	onRemoveAttachment,
 	onRemoveComment,
 	onRetryRuntimeConfig,
@@ -93,6 +101,11 @@ export const AgentChatComposerForm: React.FC<{
 	runtimeConfigErrorMessage,
 	selectedModel,
 	skillItems,
+	sopMode,
+	sopAvailable,
+	sopLoading,
+	sopLocked,
+	sopUsedThisTurn,
 	skillsErrorMessage,
 }) => (
 	<form onSubmit={onSubmit} className="agent-composer-form">
@@ -176,6 +189,45 @@ export const AgentChatComposerForm: React.FC<{
 					onSpeedChange={onSpeedChange}
 					onRetry={onRetryRuntimeConfig}
 				/>
+				{!globalScope ? (
+					<Button
+						type="button"
+						variant="outline"
+						size="sm"
+						className={cn(
+							"h-7 gap-1.5 px-2 text-xs",
+							sopMode && sopAvailable && "border-primary bg-primary/10 text-primary",
+						)}
+						aria-label={sopMode ? "关闭 SOP 会话模式" : "开启 SOP 会话模式"}
+						aria-pressed={sopMode}
+						title={
+							sopLoading
+								? "正在读取 SOP 技能"
+								: !sopAvailable
+									? "SOP 技能不可用；请检查技能和 Agent 设置"
+									: sopMode
+										? "SOP 会话模式已开启；点击关闭"
+										: sopUsedThisTurn
+											? "本轮已加载 SOP；点击开启会话模式"
+											: "开启后，此会话的后续任务使用 SOP"
+						}
+						disabled={disabled || readOnly || sopLocked || (!sopAvailable && !sopMode)}
+						onClick={() => onSopModeChange(!sopMode)}
+					>
+						<ClipboardCheck />
+						<span>
+							{sopMode
+								? sopLoading
+									? "SOP 读取中"
+									: sopAvailable
+										? "SOP 已开启"
+										: "SOP 不可用"
+								: sopUsedThisTurn
+									? "SOP 已使用"
+									: "SOP"}
+						</span>
+					</Button>
+				) : null}
 			</div>
 			<div className="agent-composer-actions">
 				<span className="agent-composer-hint">
@@ -187,7 +239,7 @@ export const AgentChatComposerForm: React.FC<{
 						type="button"
 						size="sm"
 						variant="destructive"
-						className="agent-stop-button h-8 px-2.5"
+						className="agent-stop-button h-7 px-2.5"
 						aria-label="终止运行"
 						disabled={isStopping || readOnly}
 						onClick={onStopRun}
@@ -199,7 +251,7 @@ export const AgentChatComposerForm: React.FC<{
 					<Button
 						type="submit"
 						size="sm"
-						className="agent-send-button h-8 px-2.5"
+						className="agent-send-button h-7 px-2.5"
 						aria-label="发送消息"
 						disabled={!canSubmit || readOnly}
 					>

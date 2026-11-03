@@ -7,6 +7,7 @@ import {
 	type GenerationBatchTasksResponse,
 	generationBatchTasksKey,
 	getGenerationBatchTasks,
+	resumeGenerationBatch,
 } from "@/domains/generation/api/generation";
 import { useToast } from "@/hooks/useToast";
 import { cn } from "@/shared/lib/utils";
@@ -33,7 +34,7 @@ export const AgentGenerationBatchProgress = ({
 
 	useEffect(() => {
 		if (!data) return;
-		if (previousStatus.current === "running" && data.status !== "running") {
+		if (previousStatus.current === "running" && !isRunningGenerationBatch(data.status)) {
 			if (data.failed > 0) {
 				toast.warning(`批量生成结束：${data.completed}/${data.total} 成功，${data.failed} 项失败`);
 			} else {
@@ -46,6 +47,7 @@ export const AgentGenerationBatchProgress = ({
 	if (!data) return null;
 
 	const active = isRunningGenerationBatch(data.status);
+	const paused = data.status === "paused";
 	const tasksById = new Map(data.tasks.map((task) => [task.id, task]));
 	return (
 		<section
@@ -66,17 +68,40 @@ export const AgentGenerationBatchProgress = ({
 								: "border-success-border bg-success-surface text-success-foreground",
 					)}
 				>
-					{active ? "生成中" : data.failed > 0 ? "部分失败" : "已完成"}
+					{paused ? "等待继续" : active ? "生成中" : data.failed > 0 ? "部分失败" : "已完成"}
 				</span>
 				<span className="text-muted-foreground">
-					{active
-						? generationBatchActiveSummary(data)
-						: `${data.completed} 项完成${data.failed > 0 ? `，${data.failed} 项失败` : ""}。`}
+					{paused
+						? `未提交 ${data.queued} 项，已提交的任务继续等待结果。`
+						: active
+							? generationBatchActiveSummary(data)
+							: `${data.completed} 项完成${data.failed > 0 ? `，${data.failed} 项失败` : ""}。`}
 				</span>
 			</header>
-			{active ? (
+			{active || paused ? (
 				<p className="flex flex-wrap items-center gap-2 text-2xs text-muted-foreground">
-					<span>后台继续生成，你可以继续安排其它任务；全部完成后会再汇总一次。</span>
+					{paused ? (
+						<button
+							type="button"
+							disabled={canceling}
+							className="rounded-sm border border-border px-1.5 py-0.5 text-foreground hover:bg-muted disabled:opacity-50"
+							onClick={() => {
+								setCanceling(true);
+								void resumeGenerationBatch(data.id)
+									.then((next) => mutate(next, { revalidate: false }))
+									.catch((error: unknown) => {
+										toast.error("继续失败", {
+											description: error instanceof Error ? error.message : "请稍后重试。",
+										});
+									})
+									.finally(() => setCanceling(false));
+							}}
+						>
+							继续生成
+						</button>
+					) : (
+						<span>后台继续生成，你可以继续安排其它任务；全部完成后会再汇总一次。</span>
+					)}
 					<button
 						type="button"
 						className="rounded-sm border border-border px-1.5 py-0.5 text-2xs text-foreground hover:bg-muted disabled:opacity-50"
@@ -128,8 +153,10 @@ export const AgentGenerationBatchProgress = ({
 							<span className="shrink-0 truncate text-2xs text-muted-foreground">
 								{documentTitle}
 							</span>
-							<span className="shrink-0 text-2xs text-muted-foreground">
-								{generationBatchItemStatusLabel(item.status)}
+							<span className="shrink-0 border-l border-border pl-2 text-2xs text-muted-foreground">
+								{paused && item.status === "queued"
+									? "等待继续"
+									: generationBatchItemStatusLabel(item.status)}
 							</span>
 						</li>
 					);
@@ -150,7 +177,7 @@ const generationBatchActiveSummary = (data: GenerationBatchTasksResponse) => {
 
 const isRunningGenerationBatch = (status?: string) => {
 	const normalized = status?.trim().toLowerCase() ?? "";
-	return normalized === "running" || normalized === "queued";
+	return normalized === "running" || normalized === "queued" || normalized === "paused";
 };
 
 // 阶段文案与状态枚举一一对应，避免各处自己拼一套。

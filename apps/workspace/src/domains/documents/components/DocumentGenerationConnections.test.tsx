@@ -174,7 +174,7 @@ it("does not attribute panel whitespace to the final empty section", async () =>
 	expect(container.querySelectorAll("svg path")[1]).toHaveAttribute("stroke-opacity", "0.62");
 });
 
-it("follows the paired anchors when either scroll container moves", async () => {
+it("follows the paired anchors when the user scrolls either container", async () => {
 	vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
 		function (this: HTMLElement) {
 			if (this.matches("[data-generation-results-scroll]")) return new DOMRect(700, 0, 300, 600);
@@ -223,10 +223,11 @@ it("follows the paired anchors when either scroll container moves", async () => 
 		scrollHeight: { configurable: true, value: 1800 },
 	});
 
+	// 「用户滚动」= 先有滚轮/拖拽手势，再出现 scroll 事件。
+	fireEvent.wheel(editor);
 	editor.scrollTop = 300;
 	fireEvent.scroll(editor);
 	await waitFor(() => expect(list.scrollTop).toBeGreaterThan(0));
-	list.scrollTop = 400;
 
 	vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
 		function (this: HTMLElement) {
@@ -245,14 +246,73 @@ it("follows the paired anchors when either scroll container moves", async () => 
 			return new DOMRect(0, 0, 1000, 800);
 		},
 	);
+	fireEvent.wheel(list);
+	list.scrollTop = 400;
 	fireEvent.scroll(list);
 	await waitFor(() => expect(editor.scrollTop).toBeGreaterThan(0));
 
+	fireEvent.wheel(editor);
 	editor.scrollTop = 1200;
 	fireEvent.scroll(editor);
 	await waitFor(() => expect(list.scrollTop).toBe(1200));
 
+	fireEvent.wheel(list);
 	list.scrollTop = 0;
 	fireEvent.scroll(list);
 	await waitFor(() => expect(editor.scrollTop).toBe(0));
+});
+
+it("does not drag the panel along with scroll events the editor produced itself", async () => {
+	vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
+		function (this: HTMLElement) {
+			if (this.matches("[data-generation-results-scroll]")) return new DOMRect(700, 0, 300, 600);
+			if (this.matches("[data-document-scroll-container]")) return new DOMRect(0, 0, 700, 600);
+			if (this.matches("h2"))
+				return new DOMRect(120, this.textContent === "A" ? 100 : 300, 420, 40);
+			if (this.matches("[data-generation-result]")) {
+				const index = [...document.querySelectorAll("[data-generation-result]")].indexOf(this);
+				return new DOMRect(720, index === 0 ? 100 : 900, 260, 220);
+			}
+			return new DOMRect(0, 0, 1000, 800);
+		},
+	);
+	const Fixture = () => {
+		const root = useRef<HTMLDivElement>(null);
+		return (
+			<div ref={root}>
+				<main data-document-scroll-container="">
+					<div className="tiptap-content">
+						<div data-section-id="section_a" data-section-id-anchor="" />
+						<h2>A</h2>
+						<p>正文 A</p>
+						<div data-section-id="section_b" data-section-id-anchor="" />
+						<h2>B</h2>
+					</div>
+				</main>
+				<aside data-generation-results-scroll="">
+					<article data-generation-result="section_a" />
+					<article data-generation-result="section_b" />
+				</aside>
+				<DocumentGenerationConnections root={root} />
+			</div>
+		);
+	};
+	const { container } = render(<Fixture />);
+	const editor = container.querySelector("[data-document-scroll-container]") as HTMLElement;
+	const list = container.querySelector("[data-generation-results-scroll]") as HTMLElement;
+	Object.defineProperties(editor, {
+		clientHeight: { configurable: true, value: 600 },
+		scrollHeight: { configurable: true, value: 1800 },
+	});
+	Object.defineProperties(list, {
+		clientHeight: { configurable: true, value: 600 },
+		scrollHeight: { configurable: true, value: 1800 },
+	});
+
+	// 打字时光标跟随、段落高度变化都会让正文自己滚一下：没有滚轮手势，
+	// 就不能把右侧面板一起拖着走（否则两边互相推，整页在闪）。
+	editor.scrollTop = 300;
+	fireEvent.scroll(editor);
+	await new Promise((resolve) => setTimeout(resolve, 30));
+	expect(list.scrollTop).toBe(0);
 });

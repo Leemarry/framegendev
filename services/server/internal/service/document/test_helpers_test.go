@@ -19,6 +19,9 @@ func newWorkspaceStateService(t *testing.T, workspaceDir string) *Service {
 	store := NewService(workspaceDir, repository.NewWorkspaceRepository(db), nil, nil, repository.NewDocumentSectionRepositoryFromDB(db))
 	store.SetProjectAssetRepository(repository.NewProjectAssetRepositoryFromDB(db))
 	store.SetEditStreamService(NewEditStreamService(repository.NewDocumentEditStreamRepository(db), nil))
+	// The history writer commits in the background; stop it before the test
+	// directories disappear so a late commit cannot recreate files mid-cleanup.
+	t.Cleanup(store.closeDocumentHistory)
 	return store
 }
 
@@ -43,5 +46,8 @@ func requireTestProject(t *testing.T, store *Service, projectID string) string {
 	}); err != nil {
 		t.Fatalf("creating project %s: %v", projectID, err)
 	}
+	// Registered after the project's temp dir, so it runs before that directory
+	// is removed (cleanups are LIFO).
+	t.Cleanup(store.closeDocumentHistory)
 	return projectDir
 }

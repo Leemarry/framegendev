@@ -13,6 +13,11 @@ import {
 	type AgentRuntimeConfigPayload,
 } from "@/domains/agent/api/agent";
 import { composerDraftKey } from "@/domains/agent/lib/composer-drafts";
+import {
+	hasLoadedSop,
+	hasLoadedSopInLatestTurn,
+	useSopModeStore,
+} from "@/domains/agent/lib/sop-mode";
 import { uploadProjectAsset, type ProjectAsset } from "@/domains/workspace/api/project-assets";
 import { getWorkspaceDocuments, workspaceDocumentsKey } from "@/domains/workspace/api/workspace";
 import {
@@ -89,6 +94,7 @@ export const AgentChat: React.FC<AgentChatProps> = ({
 	const dragDepth = useRef(0);
 	const messages = useAgentStore(selectAgentMessages);
 	const isRunning = useAgentStore(selectAgentIsRunning);
+	const runtimeMode = useAgentStore((state) => state.runtimeMode);
 	const isChatHydrating = useAgentStore((state) => state.isChatHydrating);
 	// 当前对话的会话 id 决定草稿归属：切换会话时各自的草稿互不影响。
 	const activeSessionId = useAgentStore((state) => state.sessionId);
@@ -107,6 +113,16 @@ export const AgentChat: React.FC<AgentChatProps> = ({
 	const deleteComment = useDocumentsStore((state) => state.deleteComment);
 	const storedProjectId = useProjectStore((state) => state.activeProjectId);
 	const projectId = globalScope ? null : (routeProjectId ?? storedProjectId);
+	const sopKey = projectId ? composerDraftKey(projectId, activeSessionId) : "";
+	const storedSopMode = useSopModeStore((state) => (sopKey ? state.modes[sopKey] : undefined));
+	const setSopMode = useSopModeStore((state) => state.setMode);
+	const detectedSop = Boolean(
+		!isChatHydrating && projectId && activeSessionId && hasLoadedSop(messages),
+	);
+	const sopUsedThisTurn = Boolean(
+		!isChatHydrating && projectId && activeSessionId && hasLoadedSopInLatestTurn(messages),
+	);
+	const sopMode = storedSopMode ?? detectedSop;
 	const persistedRuntimeConfig = useAgentPersistenceStore((state) =>
 		projectId ? state.runtimeConfigByProject[projectId] : undefined,
 	);
@@ -165,6 +181,16 @@ export const AgentChat: React.FC<AgentChatProps> = ({
 		() => filterDisabledDefaultAliases(resolvedSkillItems, skillPacks),
 		[resolvedSkillItems, skillPacks],
 	);
+	const sopAvailable = Boolean(
+		projectId &&
+		!isChatHydrating &&
+		runtimeMode === "remote" &&
+		!skillsError &&
+		!skillPacksError &&
+		!isSkillsLoading &&
+		!isSkillPacksLoading &&
+		skillItems.some((item) => item.name === "sop"),
+	);
 	const selectedModel = normalizeRuntimeConfigValue(
 		resolvedRuntimeConfig?.model,
 		persistedRuntimeConfig?.model ?? persistedRuntimeConfigDefaults.model ?? "",
@@ -193,7 +219,12 @@ export const AgentChat: React.FC<AgentChatProps> = ({
 			hasOpenComments,
 		) &&
 		!hasUploadingAttachment &&
-		!isSavingAttachments;
+		!isSavingAttachments &&
+		(!sopMode || sopAvailable);
+
+	useEffect(() => {
+		if (sopKey && detectedSop && storedSopMode === undefined) setSopMode(sopKey, true);
+	}, [detectedSop, setSopMode, sopKey, storedSopMode]);
 
 	useEffect(() => {
 		if (!composerSeed) return;
@@ -225,6 +256,12 @@ export const AgentChat: React.FC<AgentChatProps> = ({
 		};
 		const prompt = composerValue.text.trim();
 		const displayText = composerValue.displayText.trim();
+		const selectedSop = Boolean(
+			projectId &&
+			composerValue.displaySegments.some(
+				(segment) => segment.type === "skill" && segment.name === "sop",
+			),
+		);
 		if (
 			(!prompt &&
 				composerValue.references.length === 0 &&
@@ -232,10 +269,12 @@ export const AgentChat: React.FC<AgentChatProps> = ({
 				!hasOpenComments) ||
 			isRunning ||
 			hasUploadingAttachment ||
-			isSavingAttachments
+			isSavingAttachments ||
+			(sopMode && !sopAvailable)
 		) {
 			return;
 		}
+		if (selectedSop && sopKey) setSopMode(sopKey, true);
 
 		// The bubble shows exactly what the user composed: chips travel as
 		// displaySegments and uploads as attachment cards, so the display prompt
@@ -254,6 +293,7 @@ export const AgentChat: React.FC<AgentChatProps> = ({
 			),
 			speed: buildRuntimeConfigSelection(runtimeConfigForSelectedModel?.speed, selectedSpeed),
 			prompt,
+			sopMode: sopMode || selectedSop,
 			references: composerValue.references,
 			selection:
 				documentSelection && documentSelection.documentId === activeDocumentId
@@ -321,6 +361,7 @@ export const AgentChat: React.FC<AgentChatProps> = ({
 			reasoning: pendingSend.reasoning,
 			permission: pendingSend.permission,
 			speed: pendingSend.speed,
+			sopMode: pendingSend.sopMode,
 		});
 		composerRef.current?.clear();
 		setAttachments([]);
@@ -502,6 +543,14 @@ export const AgentChat: React.FC<AgentChatProps> = ({
 					}
 					selectedModel={selectedModel}
 					skillItems={skillItems}
+					sopMode={sopMode}
+					sopAvailable={sopAvailable}
+					sopLoading={isChatHydrating || isSkillsLoading || isSkillPacksLoading}
+					sopLocked={isChatHydrating}
+					sopUsedThisTurn={sopUsedThisTurn}
+					onSopModeChange={(enabled) => {
+						if (sopKey) setSopMode(sopKey, enabled);
+					}}
 					skillsErrorMessage={skillsError || skillPacksError ? "Skill 列表加载失败" : ""}
 					onAttachFiles={(event) => void attachFiles(event)}
 					onComposerChange={handleComposerChange}
@@ -585,6 +634,7 @@ interface PendingAttachmentSend {
 	model: RuntimeConfigSelection;
 	permission: RuntimeConfigSelection;
 	prompt: string;
+	sopMode: boolean;
 	reasoning: RuntimeConfigSelection;
 	speed: RuntimeConfigSelection;
 	references: AgentComposerValue["references"];

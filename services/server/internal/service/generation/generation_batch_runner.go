@@ -85,6 +85,19 @@ func (workflow *GenerationService) runGenerationBatch(ctx context.Context, batch
 	}
 	semaphore := make(chan struct{}, concurrency)
 	var waitGroup sync.WaitGroup
+	// Recovered submitted tasks occupy slots until their existing results settle.
+	for _, item := range items {
+		if item.Status != generationBatchItemSubmitted || strings.TrimSpace(item.GenerationTaskID) == "" {
+			continue
+		}
+		semaphore <- struct{}{}
+		waitGroup.Add(1)
+		go func(taskID string) {
+			defer waitGroup.Done()
+			defer func() { <-semaphore }()
+			workflow.waitForGenerationBatchTask(ctx, taskID)
+		}(item.GenerationTaskID)
+	}
 	for index := range items {
 		item := items[index]
 		if strings.TrimSpace(item.Status) != generationBatchItemQueued {
@@ -135,6 +148,16 @@ func (workflow *GenerationService) runGenerationBatchItem(
 	optimizedPrompt, optimizationTaskID, optimizationErr := workflow.optimizeGenerationBatchItemPrompt(
 		ctx, batch, request, optimization,
 	)
+	claimed, claimErr := workflow.generationBatches.TransitionGenerationBatchItem(
+		batch.ID, item.ItemID, generationBatchItemOptimizing, generationBatchItemSubmitting, "正在提交图片生成请求。", nil,
+	)
+	if claimErr != nil {
+		slog.Error("generation batch submission claim failed", "batch_id", batch.ID, "item_id", item.ItemID, "error", claimErr)
+		return
+	}
+	if !claimed {
+		return
+	}
 	// 分镜视频的优化失败必须停止；其他素材保留原有的未优化降级行为。
 	if optimizationErr != nil {
 		optimizationErrText := optimizationErr.Error()
@@ -187,6 +210,30 @@ func (workflow *GenerationService) runGenerationBatchItem(
 			batch.ID, item.ItemID, taskID, bindStatus,
 		); err != nil {
 			slog.Warn("generation batch item task binding failed", "batch_id", batch.ID, "item_id", item.ItemID, "error", err)
+			return
+		}
+		workflow.waitForGenerationBatchTask(ctx, taskID)
+	} else {
+		workflow.finishGenerationBatchItem(item, generationBatchItemUncertain, optimizedPrompt, "供应商未返回可跟踪的任务编号，结果未知。", "结果未知，请核对供应商后再决定是否重试。", false)
+	}
+}
+
+// waitForGenerationBatchTask keeps the batch concurrency slot until the task is terminal.
+func (workflow *GenerationService) waitForGenerationBatchTask(ctx context.Context, taskID string) {
+	ticker := time.NewTicker(time.Second)
+	defer ticker.Stop()
+	for {
+		task, found, err := workflow.generationTasks.Get(taskID)
+		if err == nil && (!found || (!IsActiveGenerationStatus(task.Status) && !strings.EqualFold(task.Status, "timeout"))) {
+			return
+		}
+		if err != nil {
+			slog.Warn("generation batch task lookup failed", "task_id", taskID, "error", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
 		}
 	}
 }
@@ -234,17 +281,10 @@ func (workflow *GenerationService) optimizeGenerationBatchItemPrompt(
 // it is still ours to run. A canceled item stays canceled.
 func (workflow *GenerationService) claimGenerationBatchItem(item domain.GenerationBatchItemModel) bool {
 	lease := time.Now().UTC().Add(generationBatchItemLease)
-	claimed := false
-	workflow.patchGenerationBatchItem(item, func(model *domain.GenerationBatchItemModel) {
-		if strings.TrimSpace(model.Status) != generationBatchItemQueued {
-			return
-		}
-		model.Status = generationBatchItemOptimizing
-		model.Message = "正在优化提示词并提交生成。"
-		model.Attempts = model.Attempts + 1
-		model.LeaseUntil = &lease
-		claimed = true
-	})
+	claimed, err := workflow.generationBatches.TransitionGenerationBatchItem(item.BatchID, item.ItemID, generationBatchItemQueued, generationBatchItemOptimizing, "正在优化提示词。", &lease)
+	if err != nil {
+		slog.Error("generation batch item claim failed", "batch_id", item.BatchID, "item_id", item.ItemID, "error", err)
+	}
 	return claimed
 }
 
@@ -348,11 +388,8 @@ func (workflow *GenerationService) mustGetGenerationBatch(batchID string) domain
 	return batch
 }
 
-// RecoverGenerationBatches re-queues batches interrupted by a restart.
-//
-// S1 策略：queued 项重新入队；optimizing / submitting 项可能已经在供应商侧
-// 生效，一律标记 uncertain 等待用户核对，绝不自动重提（避免重复扣费）。
-func (workflow *GenerationService) RecoverGenerationBatches(ctx context.Context) {
+// RecoverGenerationBatches pauses unsubmitted work from before server startup.
+func (workflow *GenerationService) RecoverGenerationBatches(startedAt time.Time) {
 	if workflow == nil || workflow.generationBatches == nil {
 		return
 	}
@@ -361,21 +398,45 @@ func (workflow *GenerationService) RecoverGenerationBatches(ctx context.Context)
 		slog.Warn("generation batch recovery could not list batches", "error", err)
 		return
 	}
-	now := time.Now().UTC()
 	for _, batch := range batches {
+		if !batch.CreatedAt.Before(startedAt) {
+			continue
+		}
 		items, listErr := workflow.generationBatches.ListGenerationBatchItems(batch.ID)
 		if listErr != nil {
 			slog.Warn("generation batch recovery could not list items", "batch_id", batch.ID, "error", listErr)
 			continue
 		}
-		resumable := false
+		tasks, taskErr := workflow.generationTasks.ListByBatch(batch.ID)
+		if taskErr != nil {
+			slog.Error("generation batch recovery could not list tasks", "batch_id", batch.ID, "error", taskErr)
+			continue
+		}
+		tasksByItem := make(map[string][]GenerationTaskRecord)
+		for _, task := range tasks {
+			if id := strings.TrimSpace(task.BatchItemID); id != "" {
+				tasksByItem[id] = append(tasksByItem[id], task)
+			}
+		}
+		paused := false
 		for _, item := range items {
+			if (item.Status == generationBatchItemSubmitting || item.Status == generationBatchItemSubmitted) && item.GenerationTaskID == "" && len(tasksByItem[item.ItemID]) == 1 {
+				if err := workflow.generationBatches.SetGenerationBatchItemGenerationTask(batch.ID, item.ItemID, tasksByItem[item.ItemID][0].ID, generationBatchItemSubmitted); err != nil {
+					slog.Error("generation batch recovery could not bind task", "batch_id", batch.ID, "item_id", item.ItemID, "error", err)
+				}
+				continue
+			}
 			switch strings.TrimSpace(item.Status) {
 			case generationBatchItemQueued:
-				resumable = true
-			case generationBatchItemOptimizing, generationBatchItemSubmitting:
-				if item.LeaseUntil != nil && item.LeaseUntil.After(now) {
-					// 还有租约：可能另一个执行器仍在跑（例如同进程内的重复启动），跳过。
+				paused = true
+			case generationBatchItemOptimizing:
+				changed, transitionErr := workflow.generationBatches.TransitionGenerationBatchItem(batch.ID, item.ItemID, generationBatchItemOptimizing, generationBatchItemQueued, "等待继续。", nil)
+				if transitionErr != nil {
+					slog.Error("generation batch recovery could not pause item", "batch_id", batch.ID, "item_id", item.ItemID, "error", transitionErr)
+				}
+				paused = paused || changed
+			case generationBatchItemSubmitting, generationBatchItemSubmitted:
+				if item.GenerationTaskID != "" {
 					continue
 				}
 				workflow.finishGenerationBatchItem(
@@ -384,16 +445,29 @@ func (workflow *GenerationService) RecoverGenerationBatches(ctx context.Context)
 					"",
 					"提交中断，请核对创作台任务后再决定是否重试。",
 					"提交中断，结果未知",
-					true,
+					false,
 				)
 			}
 		}
-		if resumable && !isSettledGenerationBatchStatus(batch.Status) {
-			workflow.startGenerationBatchRunner(batch.ID)
+		if paused {
+			batch.Status = generationBatchStatusPaused
+			batch.UpdatedAt = time.Now().UTC()
+			if err := workflow.generationBatches.UpdateGenerationBatch(batch); err != nil {
+				slog.Error("generation batch recovery could not pause batch", "batch_id", batch.ID, "error", err)
+			}
 			continue
 		}
 		workflow.settleGenerationBatch(batch.ID)
 	}
+}
+
+// RecoverInterruptedImageTasks marks pre-start image requests without a pollable ID.
+func (workflow *GenerationService) RecoverInterruptedImageTasks(startedAt time.Time) error {
+	if workflow == nil || workflow.generationTasks == nil {
+		return fmt.Errorf("generation task service is unavailable")
+	}
+	_, err := workflow.generationTasks.MarkInterruptedImageTasks(startedAt)
+	return err
 }
 
 func decodeGenerationBatchItemRequest(raw string) (GenerationMessageRequest, error) {

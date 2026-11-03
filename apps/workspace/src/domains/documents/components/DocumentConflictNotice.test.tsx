@@ -120,7 +120,9 @@ describe("prior-window recovery notice", () => {
 		);
 		expect(useDocumentsStore.getState().documents[0].content).toBe("retained draft B");
 		expect(useDocumentsStore.getState().documents[0].isDirty).toBe(true);
-		expect(getWorkspaceDocuments).toHaveBeenCalledWith("project-a", ["doc-a"]);
+		expect(getWorkspaceDocuments).toHaveBeenCalledWith("project-a", ["doc-a"], {
+			includeAssets: false,
+		});
 		expect(updateWorkspaceDocumentRecord).not.toHaveBeenCalled();
 		expect(localStorage.getItem(sourceKey)).toBe(JSON.stringify([draft]));
 	});

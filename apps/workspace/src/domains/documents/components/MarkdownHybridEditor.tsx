@@ -367,6 +367,7 @@ export const MarkdownHybridEditor = forwardRef<
 		documentId,
 		editor,
 		emittedMarkdownRef,
+		flushPendingMarkdownChange,
 		isStreamingRef,
 		onChangeRef,
 		ref,

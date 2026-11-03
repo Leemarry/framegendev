@@ -209,6 +209,7 @@ export function ProjectStylePicker({
 						type="checkbox"
 						checked={value.useReference === true}
 						onChange={(event) => onChange({ ...value, useReference: event.target.checked })}
+						className="size-4 shrink-0 cursor-pointer rounded-sm border-border accent-primary"
 					/>
 					使用风格参考图（{selected.referenceAssetIds.length} 张）
 					{!supportsReferences ? " · 当前模型未确认支持" : ""}

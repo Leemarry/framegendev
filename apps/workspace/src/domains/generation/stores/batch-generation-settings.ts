@@ -36,6 +36,8 @@ export type BatchGenerationStoredSettingsByCategory = Partial<
 >;
 
 interface BatchGenerationSettingsPreferenceState {
+	concurrency: number;
+	setConcurrency: (value: number) => void;
 	settingsByCategory: BatchGenerationStoredSettingsByCategory;
 	settingsByKind: BatchGenerationStoredSettingsMap;
 	setCategorySettings: (
@@ -69,6 +71,13 @@ export const useBatchGenerationSettingsPreferenceStore =
 	create<BatchGenerationSettingsPreferenceState>()(
 		persist(
 			immer((set) => ({
+				concurrency: 3,
+				setConcurrency: (value) =>
+					set((state) => {
+						state.concurrency = Number.isFinite(value)
+							? Math.max(1, Math.min(50, Math.floor(value)))
+							: 3;
+					}),
 				settingsByCategory: readLegacyBatchGenerationSettingsByCategory(),
 				settingsByKind: readLegacyBatchGenerationSettings(),
 				setCategorySettings: (category, kind, settings) =>
@@ -89,6 +98,7 @@ export const useBatchGenerationSettingsPreferenceStore =
 				version: 2,
 				migrate: (persisted) => persisted,
 				partialize: (state) => ({
+					concurrency: state.concurrency,
 					settingsByCategory: state.settingsByCategory,
 					settingsByKind: state.settingsByKind,
 				}),
@@ -98,7 +108,7 @@ export const useBatchGenerationSettingsPreferenceStore =
 							| Partial<
 									Pick<
 										BatchGenerationSettingsPreferenceState,
-										"settingsByCategory" | "settingsByKind"
+										"settingsByCategory" | "settingsByKind" | "concurrency"
 									>
 							  >
 							| undefined) ?? {};
@@ -112,6 +122,13 @@ export const useBatchGenerationSettingsPreferenceStore =
 					);
 					return {
 						...current,
+						concurrency:
+							typeof state.concurrency === "number" &&
+							Number.isInteger(state.concurrency) &&
+							state.concurrency >= 1 &&
+							state.concurrency <= 50
+								? state.concurrency
+								: 3,
 						settingsByCategory: hasBatchGenerationStoredSettingsByCategory(settingsByCategory)
 							? settingsByCategory
 							: current.settingsByCategory,

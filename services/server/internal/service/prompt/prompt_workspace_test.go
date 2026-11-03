@@ -32,19 +32,13 @@ func TestPromptBuilderUsesFixedAgentPrompt(t *testing.T) {
 	assertNoInlineToolUsageCatalog(t, prompt)
 }
 
-func TestPromptBuilderPreservesDetailedPlusOpeningCard(t *testing.T) {
+func TestPromptBuilderLeavesOpeningCardToSkillPack(t *testing.T) {
 	prompt := BuildWorkspaceACPPrompt(AgentRunRequest{ProjectID: "project-1"})
-	for _, phrase := range []string{
-		"三种模式新建创作都先用一次 `ask_user_form`",
-		"7 至 9 道选择题 + 一个补充输入框",
-		"人物、设定钩子、情绪、体量",
-		"自己填写或「你来定」",
-		"只出角色侧",
-		"已有项目续写和局部修改不重走立项",
-	} {
-		if !strings.Contains(prompt, phrase) {
-			t.Fatalf("opening card instruction missing %q", phrase)
-		}
+	if !strings.Contains(prompt, "交互方式和创作验收标准由本次使用的技能包决定") {
+		t.Fatal("prompt should defer interaction rules to the skill pack")
+	}
+	if strings.Contains(prompt, "7 至 9 道选择题") {
+		t.Fatal("Plus opening card should not be required for every skill pack")
 	}
 }
 

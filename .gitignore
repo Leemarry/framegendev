@@ -17,6 +17,7 @@ __pycache__/
 # local runtime artifacts
 .workbuddy/
 debug.log
+/services/server/*.log
 /deliverables/
 /services/upscale/pytest-of-*/
 

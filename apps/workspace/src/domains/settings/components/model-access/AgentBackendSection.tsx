@@ -157,9 +157,11 @@ export const AgentBackendSection: React.FC = () => {
 			{error || healthError ? (
 				<div
 					role="alert"
-					className="rounded-lg border border-destructive/40 px-3 py-2 text-xs text-destructive"
+					className="flex flex-wrap items-center gap-2 rounded-lg border border-destructive/40 px-3 py-2 text-xs text-destructive"
 				>
-					连接状态未知：{String((error || healthError)?.message || "无法连接应用后端")}
+					<span className="min-w-0 flex-1">
+						连接状态未知：{String((error || healthError)?.message || "无法连接应用后端")}
+					</span>
 					<Button variant="ghost" size="sm" onClick={() => void recheck()}>
 						重新检测
 					</Button>

@@ -326,3 +326,40 @@ func TestEnsureProjectLayoutNormalizesExistingProjectManifest(t *testing.T) {
 		t.Fatalf("manifest = %#v, want normalized manifest preserving createdAt", manifest)
 	}
 }
+
+func TestResolveProjectDirPrefersLiveWorkspaceCopy(t *testing.T) {
+	root := t.TempDir()
+	inside := filepath.Join(root, "projects", "p1")
+	if err := os.MkdirAll(inside, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := ResolveProjectDir(root, inside, "projects/p1"); got != inside {
+		t.Fatalf("stored path inside the workspace should win, got %q", got)
+	}
+
+	// 工作区被搬到新位置：旧绝对路径还在，但相对目录指向当前工作区。
+	oldRoot := t.TempDir()
+	oldDir := filepath.Join(oldRoot, "projects", "p1")
+	if err := os.MkdirAll(oldDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if got := ResolveProjectDir(root, oldDir, "projects/p1"); got != inside {
+		t.Fatalf("copied workspace should resolve to %q, got %q", inside, got)
+	}
+
+	// 旧路径彻底不存在时同样回退到当前工作区。
+	if got := ResolveProjectDir(root, filepath.Join(t.TempDir(), "gone"), "projects/p1"); got != inside {
+		t.Fatalf("missing stored path should resolve to %q, got %q", inside, got)
+	}
+
+	// 外部登记的项目（相对目录是绝对路径）保留绝对路径。
+	externalRoot := t.TempDir()
+	external := filepath.Join(externalRoot, "outside-project")
+	if err := os.MkdirAll(external, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if got := ResolveProjectDir(root, external, external); got != external {
+		t.Fatalf("external project should keep its absolute path, got %q", got)
+	}
+}

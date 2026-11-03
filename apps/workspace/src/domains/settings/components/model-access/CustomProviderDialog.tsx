@@ -209,6 +209,7 @@ export function CustomProviderDialog({
 						<label className="flex gap-2 text-sm">
 							<input
 								type="checkbox"
+								className="size-4 shrink-0 cursor-pointer rounded-sm border-border accent-primary"
 								checked={replace}
 								onChange={(event) => setReplace(event.target.checked)}
 							/>

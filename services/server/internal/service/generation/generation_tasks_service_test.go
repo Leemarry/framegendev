@@ -17,6 +17,37 @@ import (
 	"gorm.io/gorm/clause"
 )
 
+func TestRecoverInterruptedImageTasksPreservesPollableAndNewTasks(t *testing.T) {
+	service := newTestGenerationTaskService(t, filepath.Join(t.TempDir(), "workspace.db"), nil)
+	for _, task := range []GenerationTaskRecord{
+		{ID: "orphan", Kind: "image", Status: "submitted", Prompt: "keep prompt"},
+		{ID: "pollable", Kind: "image", Status: "submitted", ProviderTaskID: "provider-1"},
+		{ID: "legacy:provider-2", Kind: "image", Status: "submitted"},
+		{ID: "done", Kind: "image", Status: "completed"},
+	} {
+		if err := service.Upsert(task); err != nil {
+			t.Fatal(err)
+		}
+	}
+	startedAt := time.Now().UTC().Add(time.Second)
+	if err := service.Upsert(GenerationTaskRecord{ID: "new", Kind: "image", Status: "submitted", CreatedAt: startedAt.Add(time.Second).Format(time.RFC3339Nano)}); err != nil {
+		t.Fatal(err)
+	}
+	count, err := service.MarkInterruptedImageTasks(startedAt)
+	if err != nil || count != 1 {
+		t.Fatalf("updated = %d, error = %v", count, err)
+	}
+	for _, tc := range []struct{ id, status string }{{"orphan", "uncertain"}, {"pollable", "submitted"}, {"legacy:provider-2", "submitted"}, {"done", "completed"}, {"new", "submitted"}} {
+		task, ok, err := service.Get(tc.id)
+		if err != nil || !ok || task.Status != tc.status {
+			t.Fatalf("task %s = %+v, found %v, error %v", tc.id, task, ok, err)
+		}
+		if tc.id == "orphan" && (task.Prompt != "keep prompt" || !strings.Contains(task.Message, "结果未知")) {
+			t.Fatalf("orphan fields = %+v", task)
+		}
+	}
+}
+
 func TestGenerationTaskServicePersistToSQLite(t *testing.T) {
 	dbPath := filepath.Join(t.TempDir(), "settings.db")
 	taskID := "official.seedance-2.0-fast:task-persisted"

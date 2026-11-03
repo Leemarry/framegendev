@@ -150,7 +150,7 @@ func (store *Service) previewProjectDirectoryUnlocked(ctx context.Context, direc
 		preview.Project = WorkspaceProjectRecordsFromModels([]workspaceProjectModel{model})[0]
 		preview.Registered = true
 	}
-	tree, err := scanLocalMarkdownTree(work, newMarkdownFileCache(), nil)
+	tree, err := scanLocalMarkdownTree(work, newMarkdownFileCache(), nil, false)
 	if err != nil {
 		return ProjectDirectoryPreview{}, err
 	}

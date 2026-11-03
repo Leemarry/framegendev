@@ -21,7 +21,7 @@ import {
 } from "@/domains/workspace/api/media";
 import {
 	getWorkspaceDocumentResources,
-	getWorkspaceDocuments,
+	getWorkspaceDocumentMetadata,
 } from "@/domains/workspace/api/workspace";
 import { useLibraryPreferencesStore } from "@/lib/stores/library-preferences";
 import { AssetLibraryButton } from "./AssetLibraryButton";
@@ -154,11 +154,13 @@ vi.mock("@/domains/workspace/api/project-assets", () => ({
 
 vi.mock("@/domains/workspace/api/workspace", () => ({
 	getWorkspaceDocumentResources: vi.fn(),
-	getWorkspaceDocuments: vi.fn(),
+	getWorkspaceDocumentMetadata: vi.fn(),
 	workspaceDocumentResourcesKey: (projectId?: string | null) =>
 		`/projects/${projectId ?? ""}/workspace/resources`,
 	workspaceDocumentsKey: (projectId?: string | null) =>
 		`/projects/${projectId ?? ""}/workspace/documents`,
+	workspaceDocumentMetadataKey: (projectId?: string | null) =>
+		`/projects/${projectId ?? ""}/workspace/documents?includeContent=false`,
 }));
 
 vi.mock("@/domains/generation/api/generation", () => ({
@@ -185,7 +187,7 @@ describe("AssetLibraryButton", () => {
 			],
 			workspaceDir: "/tmp",
 		});
-		vi.mocked(getWorkspaceDocuments).mockResolvedValue(workspaceDocuments());
+		vi.mocked(getWorkspaceDocumentMetadata).mockResolvedValue(workspaceDocuments());
 		vi.mocked(getMediaAssetReferences).mockResolvedValue({ references: [] });
 		vi.mocked(getWorkspaceDocumentResources).mockResolvedValue({
 			projectId: "project-a",
@@ -260,7 +262,7 @@ describe("AssetLibraryButton", () => {
 		expect((await screen.findAllByText("global-still.png")).length).toBeGreaterThan(0);
 		expect(screen.queryByRole("combobox", { name: "资源记录" })).not.toBeInTheDocument();
 		expect(getMediaAssets).toHaveBeenCalledWith({ projectId: undefined });
-		expect(getWorkspaceDocuments).not.toHaveBeenCalled();
+		expect(getWorkspaceDocumentMetadata).not.toHaveBeenCalled();
 		expect(getSelectedGenerationAssets).not.toHaveBeenCalled();
 	});
 
@@ -313,7 +315,7 @@ describe("AssetLibraryButton", () => {
 		expect(screen.queryByRole("button", { name: "取消选入" })).not.toBeInTheDocument();
 		expect(screen.getAllByRole("button", { name: /重命名/ })).toHaveLength(1);
 		expect(getMediaAssets).toHaveBeenCalledWith({ projectId: "project-a" });
-		expect(getWorkspaceDocuments).toHaveBeenCalledWith("project-a");
+		expect(getWorkspaceDocumentMetadata).toHaveBeenCalledWith("project-a");
 		expect(getSelectedGenerationAssets).toHaveBeenCalledWith("project-a");
 		expect(deleteSelectedGenerationAsset).not.toHaveBeenCalled();
 	});
@@ -336,7 +338,7 @@ describe("AssetLibraryButton", () => {
 	});
 
 	it("labels project media by source document category before it is selected", async () => {
-		vi.mocked(getWorkspaceDocuments).mockResolvedValue(
+		vi.mocked(getWorkspaceDocumentMetadata).mockResolvedValue(
 			workspaceDocuments({
 				documents: [
 					workspaceDocument({ category: "character", id: "doc-character", title: "角色设定" }),
@@ -518,7 +520,7 @@ describe("AssetLibraryButton", () => {
 		expect((await screen.findAllByText("project-b-media.png")).length).toBeGreaterThan(0);
 		expect(screen.queryByText("project-b-file.txt")).not.toBeInTheDocument();
 		expect(getMediaAssets).toHaveBeenCalledWith({ projectId: "project-b" });
-		expect(getWorkspaceDocuments).toHaveBeenCalledWith("project-b");
+		expect(getWorkspaceDocumentMetadata).toHaveBeenCalledWith("project-b");
 		expect(getSelectedGenerationAssets).toHaveBeenCalledWith("project-b");
 	});
 
@@ -1071,8 +1073,8 @@ const renderAssetLibraryButton = (initialEntry: string) => {
 };
 
 const workspaceDocuments = (
-	overrides: Partial<Awaited<ReturnType<typeof getWorkspaceDocuments>>> = {},
-): Awaited<ReturnType<typeof getWorkspaceDocuments>> => ({
+	overrides: Partial<Awaited<ReturnType<typeof getWorkspaceDocumentMetadata>>> = {},
+): Awaited<ReturnType<typeof getWorkspaceDocumentMetadata>> => ({
 	assets: [],
 	documents: [],
 	folders: [],
@@ -1082,8 +1084,10 @@ const workspaceDocuments = (
 });
 
 const workspaceDocument = (
-	overrides: Partial<Awaited<ReturnType<typeof getWorkspaceDocuments>>["documents"][number]> = {},
-): Awaited<ReturnType<typeof getWorkspaceDocuments>>["documents"][number] => ({
+	overrides: Partial<
+		Awaited<ReturnType<typeof getWorkspaceDocumentMetadata>>["documents"][number]
+	> = {},
+): Awaited<ReturnType<typeof getWorkspaceDocumentMetadata>>["documents"][number] => ({
 	category: "screenplay",
 	comments: [],
 	content: "",

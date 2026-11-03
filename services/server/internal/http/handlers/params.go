@@ -73,3 +73,33 @@ func firstNonEmptyParam(values ...string) string {
 	}
 	return ""
 }
+
+// includeDocumentContent reports whether a workspace read should carry document
+// bodies.
+//
+// Document bodies dominate the payload of a large project (68 MB for 300
+// documents), so list views pass includeContent=false and only the editor keeps
+// the default. Unknown values keep the historical behaviour.
+func includeDocumentContent(context *gin.Context) bool {
+	switch strings.ToLower(strings.TrimSpace(context.Query("includeContent"))) {
+	case "false", "0", "no", "off":
+		return false
+	default:
+		return true
+	}
+}
+
+// includeProjectAssets reports whether a workspace read should carry the project
+// asset list.
+//
+// The list is one row per non-markdown file in the project, so it grows with the
+// work directory. Delta reads (the SSE refresh path) never look at it and pass
+// includeAssets=false; the store keeps the assets it already has.
+func includeProjectAssets(context *gin.Context) bool {
+	switch strings.ToLower(strings.TrimSpace(context.Query("includeAssets"))) {
+	case "false", "0", "no", "off":
+		return false
+	default:
+		return true
+	}
+}

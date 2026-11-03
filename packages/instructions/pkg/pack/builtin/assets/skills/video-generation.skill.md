@@ -73,18 +73,16 @@ group: 提示词与生成
 ### 3. 构造并提交生成
 
 只有一个目标资源时调用 `generate_media`。多个独立镜头或资源使用同一套已确认模型与参数时，调用一次
-`generate_media_batch`，不要在 Agent 内循环调用 `generate_media`；批次 `items` 中每个目标放一个请求，
-`id` 使用能稳定对应目标资源的唯一值并与 create_batch intent 的 item 顺序、ID 和 prompt 对齐，
-`request` 字段与单次 `generate_media` 参数一致。
+`generate_media_batch`，不要在 Agent 内循环调用 `generate_media`。确认后只传 `confirmationSelectionId`，
+省略 `items` 和其他设置；服务端使用已确认的完整有序 intent 和设置构建批次。
 标准流程中的多个独立目标超过 50 个时，在提交前让用户确认本轮不超过 50 个目标的范围；一个批次提交成功后必须结束当前 run，剩余目标留到后续 run 重新确认生成参数后提交。不要提交超限批次，也不要在同一个 run 继续调用第二个批次。
 
 确认 ID 的位置固定：
 
 - 调用 `generate_media` 时，把表单返回的 `selectionId` 作为该单项请求的 `confirmationSelectionId`。
-- 调用 `generate_media_batch` 时，只在批次顶层传一次 `confirmationSelectionId`；
-  `items[].request` 不得重复传确认 ID。一个批次级确认授权整个有序批次，不是每个子项各自授权。
+- 调用 `generate_media_batch` 时只传一次 `confirmationSelectionId`。一个批次级确认授权整个有序批次。
 
-每个单次请求或批次子请求至少传入：
+每个单次请求至少传入：
 
 - `kind: "video"`
 - 表单返回的 `routeId`
@@ -143,13 +141,7 @@ group: 提示词与生成
   单个批次最多 50 个子项；目标镜头超过 50 个时，在提交前让用户确认本轮不超过 50 组的范围。
   一个批次提交成功后必须结束当前 run，剩余范围留到后续 run 重新确认参数后提交；不要在同一个 run
   继续调用第二个批次，也不要把超限集合塞进一次调用。
-- `items` 中每个镜头组一个请求：
-  - `id` 使用能稳定对应该镜头组的唯一值（例如其 section ID 或组号），便于后台任务与目标资源对号入座。
-  - `request` 与单次 `generate_media` 的媒体参数一致：`kind: "video"`、表单返回的 `routeId` 与完整
-    `params`、非空 `prompt`、可读 `assetTitle`，但不含 `confirmationSelectionId`。
-  - `prompt` 取该镜头组的画面与动作描述，并沿用整批统一的风格与一致性要求（人物、场景、镜头语言）。
-  - `documentContext` 用该镜头组自己的 `{documentId, sectionId}`；`notificationTarget` 指向该镜头组，确保回合结束后仍能逐条通知。
-  - 需要首帧衔接时，把该镜头的定稿关键帧或上一镜尾帧资产 ID 填入该子项的 `referenceAssetIds`。
+- 发起确认时在 intent 中逐项绑定镜头、提示词、文档位置和必要参考图。提交时省略 `items`，由服务端从已确认快照构建。
 
 ### B5. 批次提交即结束
 

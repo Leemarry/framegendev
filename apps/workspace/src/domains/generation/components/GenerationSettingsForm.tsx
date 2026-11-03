@@ -15,6 +15,7 @@ import {
 import type React from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { GenerationSettingsFormController } from "@/domains/generation/hooks/useGenerationSettingsForm";
+import { isCustomGenerationRouteId } from "@/domains/generation/hooks/generationCatalog";
 import {
 	kindLabel,
 	paramLabel,
@@ -68,8 +69,22 @@ export const GenerationSettingsForm: React.FC<GenerationSettingsFormProps> = ({
 	const { imageSpec, primaryParamGroups, secondaryRouteParams } = controller.routeParamControls;
 	const selectedFamilyLabel = displayGenerationLabelWithoutAlias(controller.selectedFamily.label);
 	const selectedFamilyBrand = generationFamilyBrand(controller.selectedFamily);
+	const unavailableRoutes = controller.hasLiveCatalog
+		? controller.catalog.routes.filter(
+				(route) =>
+					route.kind === controller.value.kind &&
+					isCustomGenerationRouteId(route.id) &&
+					(route.status !== "available" || route.configured !== true),
+			)
+		: [];
+	const unavailableFamilies = controller.catalog.families.filter(
+		(family) =>
+			family.kind === controller.value.kind &&
+			!controller.visibleFamilies.some((visible) => visible.id === family.id) &&
+			unavailableRoutes.some((route) => route.familyId === family.id),
+	);
 	const modelSummary = controller.hasAvailableRoute
-		? `${selectedFamilyLabel} / ${displayGenerationLabelWithoutAlias(controller.selectedVersion.label)} / ${routeProviderLabel(controller.selectedRoute)}`
+		? `${selectedFamilyLabel} / ${displayGenerationLabelWithoutAlias(controller.selectedVersion.label)} / ${routeProviderLabel(controller.selectedRoute, controller.catalog.providers)}`
 		: `暂无可用${kindLabel(controller.value.kind)}生成供应商`;
 	const promptSupplementReady =
 		controller.selectedPromptSupplementItems.length > 0 ||
@@ -115,18 +130,15 @@ export const GenerationSettingsForm: React.FC<GenerationSettingsFormProps> = ({
 				className="m-0 min-w-0 divide-y divide-border/70 border-0 p-0"
 			>
 				<section aria-label="模型设置" className={generationSettingsSectionClassName}>
-					<div className="flex min-w-0 items-center justify-between gap-3">
-						<div className="flex min-w-0 items-center gap-2.5">
+					<div className="flex min-w-0 items-center gap-2">
+						<div className="flex shrink-0 items-center gap-2.5" title={modelSummary}>
 							<div className={generationSettingsSectionIconClassName}>
 								<GenerationBrandMark
 									brand={selectedFamilyBrand}
 									className="size-4 border-0 bg-transparent p-0 text-[0.5rem] shadow-none"
 								/>
 							</div>
-							<div className="min-w-0">
-								<h3 className="text-sm font-semibold text-foreground">模型</h3>
-								<p className="truncate text-xs text-muted-foreground">{modelSummary}</p>
-							</div>
+							<h3 className="text-sm font-semibold text-foreground">模型</h3>
 						</div>
 						{controller.hasLiveCatalog ? null : (
 							<span className="flex shrink-0 items-center gap-1 text-xs text-muted-foreground">
@@ -134,70 +146,93 @@ export const GenerationSettingsForm: React.FC<GenerationSettingsFormProps> = ({
 								加载中
 							</span>
 						)}
-						<div className="flex shrink-0 items-center gap-2">
-							<GenerationPresetPicker
-								canSave={controller.canSaveGenerationPreset}
-								disabled={effectiveDisabled || !controller.hasConfiguredRoutesForKind}
-								presets={controller.generationPresets}
-								onApply={controller.applyGenerationPreset}
-								onDelete={controller.deleteGenerationPreset}
-								onSave={controller.saveGenerationPreset}
-							/>
-						</div>
-					</div>
-
-					{controller.hasConfiguredRoutesForKind ? (
-						<div className="grid gap-2 md:grid-cols-[minmax(0,14rem)_minmax(0,1fr)]">
-							<Select
-								value={controller.selectedFamily.id}
-								disabled={effectiveDisabled}
-								onValueChange={controller.updateFamily}
-							>
-								<SelectTrigger
-									aria-label="模型名称"
-									className="h-9 rounded-md border-0 bg-muted px-2.5 text-xs font-semibold shadow-none focus:ring-2 focus:ring-ring data-[state=open]:ring-2 data-[state=open]:ring-ring"
+						{controller.hasConfiguredRoutesForKind ? (
+							<div className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_minmax(0,2fr)] gap-2">
+								<Select
+									value={controller.selectedFamily.id}
+									disabled={effectiveDisabled}
+									onValueChange={controller.updateFamily}
 								>
-									<GenerationBrandMark
-										brand={selectedFamilyBrand}
-										className="size-4 text-[0.5rem]"
-									/>
-									<span className="min-w-0 truncate">{selectedFamilyLabel}</span>
-								</SelectTrigger>
-								<SelectContent align="start">
-									{controller.visibleFamilies.map((family) => (
-										<SelectItem
-											key={family.id}
-											value={family.id}
-											textValue={displayGenerationLabelWithoutAlias(family.label)}
-										>
-											<span className="flex min-w-0 items-center gap-2">
-												<GenerationBrandMark
-													brand={generationFamilyBrand(family)}
-													className="size-4 text-[0.5rem]"
-												/>
-												<span className="min-w-0 truncate">
-													{displayGenerationLabelWithoutAlias(family.label)}
+									<SelectTrigger
+										aria-label="模型名称"
+										className="h-9 rounded-md border-0 bg-muted px-2.5 text-xs font-semibold shadow-none focus:ring-2 focus:ring-ring data-[state=open]:ring-2 data-[state=open]:ring-ring"
+									>
+										<GenerationBrandMark
+											brand={selectedFamilyBrand}
+											className="size-4 text-[0.5rem]"
+										/>
+										<span className="min-w-0 truncate">{selectedFamilyLabel}</span>
+									</SelectTrigger>
+									<SelectContent align="start">
+										{controller.visibleFamilies.map((family) => (
+											<SelectItem
+												key={family.id}
+												value={family.id}
+												textValue={displayGenerationLabelWithoutAlias(family.label)}
+											>
+												<span className="flex min-w-0 items-center gap-2">
+													<GenerationBrandMark
+														brand={generationFamilyBrand(family)}
+														className="size-4 text-[0.5rem]"
+													/>
+													<span className="min-w-0 truncate">
+														{displayGenerationLabelWithoutAlias(family.label)}
+													</span>
 												</span>
-											</span>
-										</SelectItem>
-									))}
-								</SelectContent>
-							</Select>
-							<GenerationModelRoutePicker
-								className="h-9 max-w-none rounded-md bg-muted px-2.5 text-xs hover:bg-ide-list-hover"
-								disabled={effectiveDisabled}
-								routes={controller.visibleFamilyRoutes}
-								selectedRoute={controller.selectedRoute}
-								selectedVersion={controller.selectedVersion}
-								versions={controller.visibleVersions}
-								onSelect={controller.updateModelRoute}
-							/>
-						</div>
-					) : (
+											</SelectItem>
+										))}
+										{unavailableFamilies.map((family) => (
+											<SelectItem key={family.id} value={family.id} disabled>
+												{displayGenerationLabelWithoutAlias(family.label)} · 暂不可用
+											</SelectItem>
+										))}
+									</SelectContent>
+								</Select>
+								<GenerationModelRoutePicker
+									className="h-9 max-w-none rounded-md bg-muted px-2.5 text-xs hover:bg-ide-list-hover"
+									disabled={effectiveDisabled}
+									routes={controller.visibleFamilyRoutes}
+									selectedRoute={controller.selectedRoute}
+									selectedVersion={controller.selectedVersion}
+									versions={controller.visibleVersions}
+									onSelect={controller.updateModelRoute}
+								/>
+							</div>
+						) : (
+							<div className="min-w-0 flex-1" />
+						)}
+						<GenerationPresetPicker
+							canSave={controller.canSaveGenerationPreset}
+							disabled={effectiveDisabled || !controller.hasConfiguredRoutesForKind}
+							presets={controller.generationPresets}
+							onApply={controller.applyGenerationPreset}
+							onDelete={controller.deleteGenerationPreset}
+							onSave={controller.saveGenerationPreset}
+						/>
+					</div>
+					{!controller.hasConfiguredRoutesForKind ? (
 						<div className="rounded-sm border border-warning-border bg-warning-surface px-3 py-2 text-xs text-warning-foreground">
 							请先在模型设置里配置可用的{kindLabel(controller.value.kind)}生成供应商。
 						</div>
-					)}
+					) : null}
+					{unavailableRoutes.length > 0 ? (
+						<details className="text-xs text-muted-foreground">
+							<summary className="cursor-pointer">
+								{unavailableRoutes.length} 个导入模型暂不可用
+							</summary>
+							<p className="mt-1">请到设置 → 模型接入检查供应商状态、密钥或授权。</p>
+							<ul className="mt-1 space-y-1">
+								{unavailableRoutes.map((route) => (
+									<li key={route.id}>
+										{displayGenerationLabelWithoutAlias(route.label)} ·{" "}
+										{routeProviderLabel(route, controller.catalog.providers)}
+										{" · "}
+										{route.status !== "available" ? route.statusReason || "暂不可用" : "未配置"}
+									</li>
+								))}
+							</ul>
+						</details>
+					) : null}
 				</section>
 
 				<section aria-label="参数设置" className={generationSettingsSectionClassName}>

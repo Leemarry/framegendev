@@ -63,7 +63,7 @@ func TestWorkspaceStateServiceMoveDocumentAndMetadata(t *testing.T) {
 	if _, _, err := store.moveDocument(projectID, "doc-b", "doc-a", "inside", 1); err != nil {
 		t.Fatalf("moving doc-b inside doc-a: %v", err)
 	}
-	stateAfterFirstMove, err := store.listDocuments(projectID)
+	stateAfterFirstMove, err := store.listDocuments(projectID, true)
 	if err != nil {
 		t.Fatalf("listing after first move: %v", err)
 	}
@@ -71,7 +71,7 @@ func TestWorkspaceStateServiceMoveDocumentAndMetadata(t *testing.T) {
 	if _, _, err := store.moveDocument(projectID, "doc-c", "doc-b", "after", docCVersion); err != nil {
 		t.Fatalf("moving doc-c after doc-b: %v", err)
 	}
-	state, err := store.listDocuments(projectID)
+	state, err := store.listDocuments(projectID, true)
 	if err != nil {
 		t.Fatalf("listing documents: %v", err)
 	}
@@ -143,7 +143,7 @@ func TestWorkspaceStateServicePersistsDocumentCategory(t *testing.T) {
 		t.Fatalf("updated markdown projection = %q, want title frontmatter", string(projected))
 	}
 
-	state, err := store.listDocuments(projectID)
+	state, err := store.listDocuments(projectID, true)
 	if err != nil {
 		t.Fatalf("listing documents: %v", err)
 	}
@@ -638,7 +638,7 @@ func TestWorkspaceStateServiceMirrorsDocumentFoldersToMarkdownProjection(t *test
 	assertDocumentMarkdownExists(t, docsDir, filepath.Join("第一章", "开场.md"))
 	assertDocumentFolderExists(t, docsDir, "空文件夹")
 
-	state, err := store.listDocuments(projectID)
+	state, err := store.listDocuments(projectID, true)
 	if err != nil {
 		t.Fatalf("listing documents: %v", err)
 	}
@@ -754,7 +754,7 @@ func TestWorkspaceStateServiceLoadsDocumentContentFromLocalMarkdownBeforeDB(t *t
 		t.Fatalf("staling empty markdown: %v", err)
 	}
 
-	state, err := store.listDocuments(projectID)
+	state, err := store.listDocuments(projectID, true)
 	if err != nil {
 		t.Fatalf("listing documents: %v", err)
 	}
@@ -790,7 +790,7 @@ func TestWorkspaceStateServicePrunesDeletedProjectedMarkdownFiles(t *testing.T) 
 		t.Fatalf("removing projected markdown: %v", err)
 	}
 
-	state, err := store.listDocuments(projectID)
+	state, err := store.listDocuments(projectID, true)
 	if err != nil {
 		t.Fatalf("listing documents after local delete: %v", err)
 	}
@@ -833,7 +833,7 @@ func TestWorkspaceStateServiceSyncsExistingLocalMarkdownMetadata(t *testing.T) {
 		t.Fatalf("writing local markdown update: %v", err)
 	}
 
-	state, err := store.listDocuments(projectID)
+	state, err := store.listDocuments(projectID, true)
 	if err != nil {
 		t.Fatalf("listing documents after local update: %v", err)
 	}
@@ -866,7 +866,7 @@ func TestWorkspaceStateServiceImportsLocalMarkdownFilesFromWorkDir(t *testing.T)
 		t.Fatalf("writing local markdown: %v", err)
 	}
 
-	state, err := store.listDocuments(projectID)
+	state, err := store.listDocuments(projectID, true)
 	if err != nil {
 		t.Fatalf("listing documents: %v", err)
 	}
@@ -884,7 +884,7 @@ func TestWorkspaceStateServiceImportsLocalMarkdownFilesFromWorkDir(t *testing.T)
 	if err := os.Remove(filepath.Join(workDir, "大纲", "第一章.md")); err != nil {
 		t.Fatalf("removing local markdown: %v", err)
 	}
-	state, err = store.listDocuments(projectID)
+	state, err = store.listDocuments(projectID, true)
 	if err != nil {
 		t.Fatalf("listing documents after local delete: %v", err)
 	}
@@ -907,7 +907,7 @@ func TestWorkspaceStateServiceImportsLocalTextFilesFromWorkDir(t *testing.T) {
 		t.Fatalf("writing local text document: %v", err)
 	}
 
-	state, err := store.listDocuments(projectID)
+	state, err := store.listDocuments(projectID, true)
 	if err != nil {
 		t.Fatalf("listing documents: %v", err)
 	}
@@ -943,7 +943,7 @@ func TestWorkspaceStateServiceImportsLocalTextFilesFromWorkDir(t *testing.T) {
 		t.Fatalf("updated text projection = %q, want body without frontmatter", string(projected))
 	}
 
-	state, err = store.listDocuments(projectID)
+	state, err = store.listDocuments(projectID, true)
 	if err != nil {
 		t.Fatalf("listing documents after text update: %v", err)
 	}
@@ -991,7 +991,7 @@ func TestWorkspaceStateServiceSkipsProjectAssetTextFilesAsDocuments(t *testing.T
 		t.Fatalf("CreateProjectAsset() error = %v", err)
 	}
 
-	state, err := store.listDocuments(projectID)
+	state, err := store.listDocuments(projectID, true)
 	if err != nil {
 		t.Fatalf("listing documents: %v", err)
 	}
@@ -1040,7 +1040,7 @@ func TestWorkspaceStateServiceSyncsLocalMarkdownFoldersFromWorkDir(t *testing.T)
 		t.Fatalf("writing nested local markdown: %v", err)
 	}
 
-	state, err := store.listDocuments(projectID)
+	state, err := store.listDocuments(projectID, true)
 	if err != nil {
 		t.Fatalf("listing documents after local folders: %v", err)
 	}
@@ -1061,7 +1061,7 @@ func TestWorkspaceStateServiceSyncsLocalMarkdownFoldersFromWorkDir(t *testing.T)
 	if err := os.RemoveAll(emptyDir); err != nil {
 		t.Fatalf("removing empty local folder: %v", err)
 	}
-	state, err = store.listDocuments(projectID)
+	state, err = store.listDocuments(projectID, true)
 	if err != nil {
 		t.Fatalf("listing documents after folder delete: %v", err)
 	}
@@ -1088,7 +1088,7 @@ func TestWorkspaceStateServiceImportsLocalMarkdownCategoryMetadata(t *testing.T)
 		t.Fatalf("writing local screenplay markdown: %v", err)
 	}
 
-	state, err := store.listDocuments(projectID)
+	state, err := store.listDocuments(projectID, true)
 	if err != nil {
 		t.Fatalf("listing documents: %v", err)
 	}
@@ -1175,7 +1175,7 @@ func TestWorkspaceStateServiceInfersLocalMarkdownBusinessCategories(t *testing.T
 		}
 	}
 
-	state, err := store.listDocuments(projectID)
+	state, err := store.listDocuments(projectID, true)
 	if err != nil {
 		t.Fatalf("listing documents: %v", err)
 	}
@@ -1204,7 +1204,7 @@ func TestWorkspaceStateServiceImportsProjectOverviewMarkdownAsRegularDocument(t 
 		t.Fatalf("writing local overview markdown: %v", err)
 	}
 
-	state, err := store.listDocuments(projectID)
+	state, err := store.listDocuments(projectID, true)
 	if err != nil {
 		t.Fatalf("listing documents: %v", err)
 	}
@@ -1322,7 +1322,7 @@ func TestWorkspaceStateServiceCanDeleteLastDocument(t *testing.T) {
 	if _, err := store.deleteDocument(projectID, document.ID, &expected); err != nil {
 		t.Fatalf("deleting last document: %v", err)
 	}
-	state, err := store.listDocuments(projectID)
+	state, err := store.listDocuments(projectID, true)
 	if err != nil {
 		t.Fatalf("listing documents: %v", err)
 	}
@@ -1483,7 +1483,7 @@ func TestWorkspaceStateServiceOptimisticLockVersions(t *testing.T) {
 	if _, _, err := store.moveDocument(projectID, docB.ID, docA.ID, "inside", moveExpected); err != nil {
 		t.Fatalf("moving with expected version: %v", err)
 	}
-	state, err := store.listDocuments(projectID)
+	state, err := store.listDocuments(projectID, true)
 	if err != nil {
 		t.Fatalf("listing after move: %v", err)
 	}

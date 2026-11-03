@@ -7,7 +7,10 @@ import {
 	emptyDocumentGenerationSelection,
 	useDocumentGenerationStore,
 } from "@/domains/documents/stores/document-generation";
-import { documentGenerationPreflight } from "@/domains/documents/lib/document-generation-preflight";
+import {
+	documentGenerationPreflight,
+	documentResourceDrift,
+} from "@/domains/documents/lib/document-generation-preflight";
 import { createSectionGenerationPrompt } from "@/domains/documents/lib/section-generation-prompt";
 import {
 	getWorkspaceDocumentResources,
@@ -116,6 +119,9 @@ export const useDocumentGeneration = (projectId: string, document: MarkdownDocum
 			: server;
 	};
 	const waiting = (sectionId: string) => statusFor(sectionId)?.kind === "pending";
+	// 能不能生成只看「服务端数据和段落内容对不对得上」，不看 isDirty：
+	// 自动保存期间 isDirty 会为 true 几百毫秒，把它算进来会让整列卡片的勾选和按钮
+	// 在打字时反复变色。真正的正文漂移由 diagnostics 按段落比对负责。
 	const eligible = resources
 		.filter(
 			(resource) =>
@@ -126,7 +132,6 @@ export const useDocumentGeneration = (projectId: string, document: MarkdownDocum
 				!selected.isLoading &&
 				!sectionReferences.error &&
 				!sectionReferences.isLoading &&
-				!document.isDirty &&
 				!document.saveConflict &&
 				!diagnostics.get(resource.blockId) &&
 				!waiting(resource.blockId),
@@ -200,18 +205,22 @@ export const useDocumentGeneration = (projectId: string, document: MarkdownDocum
 			const current = useDocumentsStore
 				.getState()
 				.documents.find((item) => item.id === document.id);
-			if (
-				useDocumentsStore.getState().projectId !== projectId ||
-				!current ||
-				current.content !== snapshot ||
-				current.isDirty ||
-				current.saveConflict
-			)
-				throw new Error("正文已变化，请保存后重新选择生成");
+			if (useDocumentsStore.getState().projectId !== projectId || !current)
+				throw new Error("项目或文档已切换，请重新选择要生成的段落");
+			if (current.saveConflict) throw new Error("文档存在保存冲突，请先处理冲突");
+			// 生成读的是服务端的段落快照，所以这里必须等自动保存落盘；这是点击时的
+			// 一次性拒绝，不再参与 eligibility，否则整列按钮会随打字反复变色。
+			if (current.isDirty) throw new Error("正文尚未保存成功，请稍后重试或先处理保存失败");
+			if (current.content !== snapshot)
+				throw new Error("正文在提交前又改了，请重新选择要生成的段落");
 			const all = (fresh?.resources ?? []).filter(
 				(resource) => resource.documentId === document.id,
 			);
-			const checks = documentGenerationPreflight(current, all);
+			// 提交才是判定「正文与资源快照是否一致」的时机：资源栏本身不渲染它。
+			const checks = new Map([
+				...documentGenerationPreflight(current, all),
+				...documentResourceDrift(current, all),
+			]);
 			const targets = all.filter((resource) => ids.includes(resource.blockId));
 			if (!targets.length || targets.length !== new Set(ids).size || targets.length > 50)
 				throw new Error("所选章节已变化，请重新选择");
@@ -249,6 +258,7 @@ export const useDocumentGeneration = (projectId: string, document: MarkdownDocum
 			const conversation = projectGenerationConversation(projectId, "image");
 			sent = true;
 			const receipt = await sendGenerationBatch({
+				concurrency: settings.concurrency,
 				kind: "image",
 				projectId,
 				sessionId: conversation?.conversationId,

@@ -33,6 +33,10 @@ type ProjectAssets struct {
 	dir           string
 	workspaceRoot string
 	initErr       error
+	// syncedProjects records which projects already had their work directory
+	// imported during this process. Reads after that hit the database only; the
+	// file watcher and SyncFromDisk keep the rows current.
+	syncedProjects map[string]bool
 }
 
 // ProjectAsset is the API projection for one project asset.
@@ -66,11 +70,12 @@ func NewProjectAssetsFromRepository(repo *repository.ProjectAssetRepository, med
 	}
 
 	store := &ProjectAssets{
-		repo:          repo,
-		workspaceRepo: workspaceRepo,
-		dir:           mediaDir,
-		workspaceRoot: strings.TrimSpace(workspaceRoot),
-		initErr:       initErr,
+		repo:           repo,
+		workspaceRepo:  workspaceRepo,
+		dir:            mediaDir,
+		workspaceRoot:  strings.TrimSpace(workspaceRoot),
+		initErr:        initErr,
+		syncedProjects: map[string]bool{},
 	}
 	if store.initErr != nil {
 		return store
@@ -86,6 +91,13 @@ func NewProjectAssetsFromRepository(repo *repository.ProjectAssetRepository, med
 }
 
 // List returns assets for one project.
+//
+// Listing is read-only. The work directory is imported once per project per
+// process (and again from the file watcher), so a list request answers from the
+// database instead of walking every file: this used to run a full directory
+// scan, per-file metadata reads and a delete-on-missing pass on each call, which
+// made every /workspace/state hit — including the 60s self-heal poll — pay for
+// it.
 func (store *ProjectAssets) List(projectID string) ([]ProjectAsset, error) {
 	if store.initErr != nil {
 		return nil, store.initErr
@@ -95,21 +107,61 @@ func (store *ProjectAssets) List(projectID string) ([]ProjectAsset, error) {
 		return nil, err
 	}
 
-	store.mu.Lock()
-	if err := store.syncProjectWorkAssetsUnlocked(projectID); err != nil {
-		store.mu.Unlock()
+	if err := store.ensureWorkDirectoryImported(projectID); err != nil {
 		return nil, err
 	}
+
+	store.mu.RLock()
 	models, err := store.repo.ListProjectAssets(projectID)
-	store.mu.Unlock()
-	if err != nil {
-		return nil, err
-	}
-	models, err = store.pruneMissingProjectReferenceAssetModels(projectID, models)
+	store.mu.RUnlock()
 	if err != nil {
 		return nil, err
 	}
 	return store.recordsFromModels(models), nil
+}
+
+// SyncFromDisk imports files that appeared in the project work directory and
+// drops rows for files that vanished. It reports whether the asset list changed.
+//
+// The file watcher calls it when something changes under the project; List calls
+// it on the first read of a project so an imported workspace is observed without
+// waiting for an event.
+func (store *ProjectAssets) SyncFromDisk(projectID string) (bool, error) {
+	if store.initErr != nil {
+		return false, store.initErr
+	}
+	projectID, err := cleanRequiredProjectID(projectID)
+	if err != nil {
+		return false, err
+	}
+
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	changed, err := store.syncProjectWorkAssetsUnlocked(projectID)
+	if err != nil {
+		return false, err
+	}
+	models, err := store.repo.ListProjectAssets(projectID)
+	if err != nil {
+		return false, err
+	}
+	pruned, err := store.pruneMissingProjectReferenceAssetModelsUnlocked(projectID, models)
+	if err != nil {
+		return false, err
+	}
+	store.syncedProjects[projectID] = true
+	return changed || pruned > 0, nil
+}
+
+func (store *ProjectAssets) ensureWorkDirectoryImported(projectID string) error {
+	store.mu.RLock()
+	imported := store.syncedProjects[projectID]
+	store.mu.RUnlock()
+	if imported {
+		return nil
+	}
+	_, err := store.SyncFromDisk(projectID)
+	return err
 }
 
 // Get returns one project asset.
@@ -564,33 +616,40 @@ func (store *ProjectAssets) Delete(projectID string, id string) (bool, error) {
 }
 
 func (store *ProjectAssets) recordsFromModels(models []projectReferenceAssetModel) []ProjectAsset {
+	// Resolving the project directory is a database lookup, so it happens once
+	// per project instead of twice per asset: a 800-file project used to issue
+	// 1600 project reads just to build the list payload.
+	projectDirs := make(map[string]string, 1)
 	assets := make([]ProjectAsset, 0, len(models))
 	for _, model := range models {
-		assets = append(assets, store.recordFromModel(model))
+		projectDir, seen := projectDirs[model.ProjectID]
+		if !seen {
+			projectDir = store.projectDir(model.ProjectID)
+			projectDirs[model.ProjectID] = projectDir
+		}
+		assets = append(assets, store.recordFromModelWithDir(model, projectDir))
 	}
 	return assets
 }
 
-func (store *ProjectAssets) pruneMissingProjectReferenceAssetModels(projectID string, models []projectReferenceAssetModel) ([]projectReferenceAssetModel, error) {
+// pruneMissingProjectReferenceAssetModelsUnlocked drops rows whose file is gone
+// and returns how many were removed. The store mutex must be held by the caller.
+func (store *ProjectAssets) pruneMissingProjectReferenceAssetModelsUnlocked(projectID string, models []projectReferenceAssetModel) (int, error) {
+	projectDir := store.projectDir(projectID)
 	missingIDs := []string{}
-	kept := make([]projectReferenceAssetModel, 0, len(models))
 	for _, model := range models {
-		if projectAssetFileMissing(store.projectReferenceAssetModelFilePath(model)) {
+		if projectAssetFileMissing(projectAssetModelFilePath(model, projectDir)) {
 			missingIDs = append(missingIDs, model.ID)
-			continue
 		}
-		kept = append(kept, model)
 	}
 	if len(missingIDs) == 0 {
-		return models, nil
+		return 0, nil
 	}
 
-	store.mu.Lock()
-	defer store.mu.Unlock()
 	if _, err := store.repo.DeleteProjectAssets(projectID, missingIDs); err != nil {
-		return nil, err
+		return 0, err
 	}
-	return kept, nil
+	return len(missingIDs), nil
 }
 
 func projectAssetFileMissing(path string) bool {
@@ -603,6 +662,11 @@ func projectAssetFileMissing(path string) bool {
 }
 
 func (store *ProjectAssets) recordFromModel(model projectReferenceAssetModel) ProjectAsset {
+	return store.recordFromModelWithDir(model, store.projectDir(model.ProjectID))
+}
+
+func (store *ProjectAssets) recordFromModelWithDir(model projectReferenceAssetModel, projectDir string) ProjectAsset {
+	filePath := projectAssetModelFilePath(model, projectDir)
 	return ProjectAsset{
 		ID:           model.ID,
 		ProjectID:    model.ProjectID,
@@ -616,17 +680,21 @@ func (store *ProjectAssets) recordFromModel(model projectReferenceAssetModel) Pr
 		SortOrder:    model.SortOrder,
 		CreatedAt:    domain.StringFromTime(model.CreatedAt),
 		UpdatedAt:    domain.StringFromTime(model.UpdatedAt),
-		DownloadPath: store.projectReferenceAssetModelFilePath(model),
-		FilePath:     store.projectReferenceAssetModelFilePath(model),
+		DownloadPath: filePath,
+		FilePath:     filePath,
 	}
 }
 
 func (store *ProjectAssets) projectReferenceAssetModelFilePath(model projectReferenceAssetModel) string {
+	return projectAssetModelFilePath(model, store.projectDir(model.ProjectID))
+}
+
+func projectAssetModelFilePath(model projectReferenceAssetModel, projectDir string) string {
 	relPath := strings.TrimSpace(model.Asset.RelPath)
 	if relPath == "" || filepath.IsAbs(relPath) {
 		return relPath
 	}
-	if projectDir := store.projectDir(model.ProjectID); projectDir != "" {
+	if projectDir != "" {
 		return filepath.Join(projectDir, filepath.FromSlash(relPath))
 	}
 	return relPath
@@ -695,8 +763,10 @@ func (store *ProjectAssets) projectDir(projectID string) string {
 	}
 	if store.workspaceRepo != nil {
 		project, err := store.workspaceRepo.GetProject(projectID)
-		if err == nil && strings.TrimSpace(project.ProjectDir) != "" {
-			return shared.ResolveWorkspaceDir(project.ProjectDir)
+		if err == nil {
+			if dir := shared.ResolveProjectDir(store.workspaceRoot, project.ProjectDir, project.RelativeDir); dir != "" {
+				return dir
+			}
 		}
 	}
 	return ""

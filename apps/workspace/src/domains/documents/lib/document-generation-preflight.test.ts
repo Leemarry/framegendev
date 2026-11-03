@@ -1,7 +1,10 @@
 import { expect, it } from "vitest";
 import type { MarkdownDocument } from "@/domains/documents/stores";
 import type { WorkspaceDocumentResource } from "@/domains/workspace/api/workspace";
-import { documentGenerationPreflight } from "./document-generation-preflight";
+import {
+	documentGenerationPreflight,
+	documentResourceDrift,
+} from "./document-generation-preflight";
 
 const resource: WorkspaceDocumentResource = {
 	id: "prop:d:section_a",
@@ -61,18 +64,18 @@ it.each([
 		).get("section_a"),
 	).toContain("补充");
 });
-it("detects image-only changes even when prompt cleanup hides them", () => {
+it("detects image-only drift even when prompt cleanup hides it", () => {
 	const documentMarkdown = `${resource.markdown}\n![参考图](image-a.png)`;
 	const resourceMarkdown = `${resource.markdown}\n![参考图](image-b.png)`;
 	expect(
-		documentGenerationPreflight(
+		documentResourceDrift(
 			{ ...document, content: `<!-- section-id: section_a -->\n${documentMarkdown}` },
 			[{ ...resource, markdown: resourceMarkdown }],
 		).get("section_a"),
 	).toContain("不一致");
 });
 
-it("allows an H2 entity with H3 variants, while still blocking dirty documents, conflicts and stale resource snapshots", () => {
+it("never surfaces snapshot drift on the card, only structural reasons", () => {
 	const markdown = `${resource.markdown}\n### 正面\n正面描述`;
 	expect(
 		documentGenerationPreflight(
@@ -80,17 +83,28 @@ it("allows an H2 entity with H3 variants, while still blocking dirty documents, 
 			[{ ...resource, markdown }],
 		).get("section_a"),
 	).toBe("");
+	// 资源列表是保存后才异步刷新的投影，正文比它新是常态。卡片上不能因此报警，
+	// 否则每敲一个字都会多出一行黄字再收回，右侧整列上下跳。
 	expect(
 		documentGenerationPreflight({ ...document, isDirty: true }, [resource]).get("section_a"),
-	).toContain("保存");
+	).toBe("");
+	expect(
+		documentGenerationPreflight(document, [{ ...resource, markdown: "## 钱袋\n别的材质" }]).get(
+			"section_a",
+		),
+	).toBe("");
 	expect(
 		documentGenerationPreflight({ ...document, saveConflict: { server: null } }, [resource]).get(
 			"section_a",
 		),
 	).toContain("冲突");
+});
+
+it("reports the drift where it is actionable: right before submitting", () => {
 	expect(
-		documentGenerationPreflight(document, [{ ...resource, markdown: "## 钱袋\n别的材质" }]).get(
+		documentResourceDrift(document, [{ ...resource, markdown: "## 钱袋\n别的材质" }]).get(
 			"section_a",
 		),
 	).toContain("不一致");
+	expect(documentResourceDrift(document, [resource]).size).toBe(0);
 });

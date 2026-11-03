@@ -89,10 +89,19 @@ func (store *WorkspaceStateService) AgentSessionRepository() *repository.AgentSe
 
 // Close releases buffered workspace resources.
 func (store *WorkspaceStateService) Close() error {
-	if store == nil || store.Chat == nil {
+	if store == nil {
 		return nil
 	}
-	return store.Chat.Close()
+	var closeErr error
+	if store.Chat != nil {
+		closeErr = store.Chat.Close()
+	}
+	// Document history commits run in the background; flush them before the
+	// process goes away so the last edits are not left as an uncommitted tree.
+	if store.Documents != nil {
+		store.Documents.CloseDocumentHistory()
+	}
+	return closeErr
 }
 
 func validateWorkspaceStateRepositories(repos WorkspaceStateRepositories) error {
