@@ -1,0 +1,75 @@
+{
+  "schemaVersion": 1,
+  "id": "local-comfyui-minimax-h3-ref2va",
+  "name": "本地 ComfyUI｜MiniMax H3 Ref2VA 多图参考",
+  "baseURL": "http://127.0.0.1:8188",
+  "enabled": true,
+  "mode": "custom",
+  "models": [
+    {
+      "kind": "video",
+      "protocol": "comfyui",
+      "streaming": false,
+      "tools": false,
+      "vision": false,
+      "generation": true,
+      "editing": false,
+      "durations": [
+        "4",
+        "5",
+        "6",
+        "7",
+        "8",
+        "9",
+        "10"
+      ],
+      "frameGrid": {
+        "fps": 24,
+        "step": 17,
+        "offset": 5
+      },
+      "resolutions": [
+        "768p",
+        "0.2MP"
+      ],
+      "pixels": {
+        "0.2MP": {
+          "16:9": [
+            608,
+            352
+          ],
+          "9:16": [
+            352,
+            608
+          ],
+          "1:1": [
+            448,
+            448
+          ]
+        },
+        "768p": {
+          "16:9": [
+            1344,
+            768
+          ],
+          "9:16": [
+            768,
+            1344
+          ],
+          "1:1": [
+            768,
+            768
+          ]
+        }
+      },
+      "id": "MiniMax-H3-Ref2VA-INT8-4step",
+      "name": "MiniMax H3 Ref2VA · 多图参考 · 4步",
+      "maxReferenceImages": 4,
+      "videoModes": [
+        "singleImage",
+        "mixed"
+      ],
+      "workflow": "{\n  \"1\": {\n    \"class_type\": \"UNETLoader\",\n    \"inputs\": {\n      \"unet_name\": \"minimax_h3_ref2va_pruned_int8_convrot.safetensors\",\n      \"weight_dtype\": \"default\"\n    }\n  },\n  \"2\": {\n    \"class_type\": \"LoraLoaderModelOnly\",\n    \"inputs\": {\n      \"model\": [\n        \"1\",\n        0\n      ],\n      \"lora_name\": \"minimax_h3_ref2v_turbo_4step_v0.1_comfyui_bf16.safetensors\",\n      \"strength_model\": 1.0\n    }\n  },\n  \"3\": {\n    \"class_type\": \"CLIPLoader\",\n    \"inputs\": {\n      \"clip_name\": \"qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors\",\n      \"type\": \"minimax\",\n      \"device\": \"default\"\n    }\n  },\n  \"4\": {\n    \"class_type\": \"VAELoader\",\n    \"inputs\": {\n      \"vae_name\": \"minimax_h3_video_vae_int8_convrot.safetensors\"\n    }\n  },\n  \"5\": {\n    \"class_type\": \"VAELoader\",\n    \"inputs\": {\n      \"vae_name\": \"minimax_h3_audio_vae_fp32.safetensors\"\n    }\n  },\n  \"7\": {\n    \"class_type\": \"MiniMaxH3ReferenceToVideo\",\n    \"inputs\": {\n      \"clip\": [\n        \"3\",\n        0\n      ],\n      \"vae\": [\n        \"4\",\n        0\n      ],\n      \"audio_vae\": [\n        \"5\",\n        0\n      ],\n      \"width\": {{width}},\n      \"height\": {{height}},\n      \"length\": {{length}},\n      \"ref_image_size\": \"match\",\n      \"prompt\": \"{{prompt}}\",\n      \"ref_images.ref_image_0\": [\n        \"30\",\n        0\n      ],\n      \"ref_images.ref_image_1\": [\n        \"31\",\n        0\n      ],\n      \"ref_images.ref_image_2\": [\n        \"32\",\n        0\n      ],\n      \"ref_images.ref_image_3\": [\n        \"33\",\n        0\n      ]\n    }\n  },\n  \"8\": {\n    \"class_type\": \"RandomNoise\",\n    \"inputs\": {\n      \"noise_seed\": {{seed}}\n    }\n  },\n  \"9\": {\n    \"class_type\": \"BasicGuider\",\n    \"inputs\": {\n      \"model\": [\n        \"2\",\n        0\n      ],\n      \"conditioning\": [\n        \"7\",\n        0\n      ]\n    }\n  },\n  \"10\": {\n    \"class_type\": \"KSamplerSelect\",\n    \"inputs\": {\n      \"sampler_name\": \"res_multistep\"\n    }\n  },\n  \"11\": {\n    \"class_type\": \"BasicScheduler\",\n    \"inputs\": {\n      \"model\": [\n        \"2\",\n        0\n      ],\n      \"scheduler\": \"simple\",\n      \"steps\": 4,\n      \"denoise\": 1.0\n    }\n  },\n  \"12\": {\n    \"class_type\": \"SamplerCustomAdvanced\",\n    \"inputs\": {\n      \"noise\": [\n        \"8\",\n        0\n      ],\n      \"guider\": [\n        \"9\",\n        0\n      ],\n      \"sampler\": [\n        \"10\",\n        0\n      ],\n      \"sigmas\": [\n        \"11\",\n        0\n      ],\n      \"latent_image\": [\n        \"7\",\n        1\n      ]\n    }\n  },\n  \"13\": {\n    \"class_type\": \"VAEDecode\",\n    \"inputs\": {\n      \"samples\": [\n        \"12\",\n        0\n      ],\n      \"vae\": [\n        \"4\",\n        0\n      ]\n    }\n  },\n  \"14\": {\n    \"class_type\": \"VAEDecodeAudio\",\n    \"inputs\": {\n      \"samples\": [\n        \"12\",\n        0\n      ],\n      \"vae\": [\n        \"5\",\n        0\n      ]\n    }\n  },\n  \"15\": {\n    \"class_type\": \"CreateVideo\",\n    \"inputs\": {\n      \"images\": [\n        \"13\",\n        0\n      ],\n      \"audio\": [\n        \"14\",\n        0\n      ],\n      \"fps\": {{fps}}\n    }\n  },\n  \"16\": {\n    \"class_type\": \"SaveVideo\",\n    \"inputs\": {\n      \"video\": [\n        \"15\",\n        0\n      ],\n      \"filename_prefix\": \"video/framegendev-ref2va\",\n      \"format\": \"auto\",\n      \"codec\": \"auto\"\n    }\n  },\n  \"30\": {\n    \"class_type\": \"LoadImage\",\n    \"inputs\": {\n      \"image\": \"{{image_1}}\"\n    }\n  },\n  \"31\": {\n    \"class_type\": \"LoadImage\",\n    \"inputs\": {\n      \"image\": \"{{image_2}}\"\n    }\n  },\n  \"32\": {\n    \"class_type\": \"LoadImage\",\n    \"inputs\": {\n      \"image\": \"{{image_3}}\"\n    }\n  },\n  \"33\": {\n    \"class_type\": \"LoadImage\",\n    \"inputs\": {\n      \"image\": \"{{image_4}}\"\n    }\n  }\n}"
+    }
+  ]
+}
