@@ -116,8 +116,8 @@ func validateCapabilities(m Model) error {
 		}
 	}
 	if m.Protocol == ComfyUI {
-		if len(m.Durations) > 0 && (!strings.Contains(m.Workflow, "{{length}}") || m.FrameGrid == nil) {
-			return fmt.Errorf("声明时长需同时绑定 {{length}} 和 frameGrid")
+		if len(m.Durations) > 0 && !strings.Contains(m.Workflow, "{{duration}}") && (!strings.Contains(m.Workflow, "{{length}}") || m.FrameGrid == nil) {
+			return fmt.Errorf("声明时长需绑定 {{duration}}，或同时绑定 {{length}} 和 frameGrid")
 		}
 		resolutions, ratios := modelPixelOptions(m)
 		if len(resolutions) > 0 || len(ratios) > 0 {

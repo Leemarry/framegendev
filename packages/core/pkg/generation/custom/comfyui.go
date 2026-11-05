@@ -3,10 +3,13 @@ package custom
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
-	"math/rand"
+	"math"
+	mathrand "math/rand"
 	"mime/multipart"
 	"net/http"
 	"net/url"
@@ -180,6 +183,9 @@ func (p *ComfyUIProvider) workflowText(request generation.Request, images []stri
 	}
 	if length, ok := p.resolveLength(request.Params); ok {
 		values["{{length}}"] = length
+	}
+	if seconds, err := strconv.ParseFloat(adapterutil.ParamString(request.Params, "duration"), 64); err == nil && seconds > 0 && !math.IsNaN(seconds) && !math.IsInf(seconds, 0) {
+		values["{{duration}}"] = strconv.FormatFloat(seconds, 'f', -1, 64)
 	}
 
 	text := comfySubstitute(comfyCleanWorkflow(p.Model.Workflow), values)
@@ -361,7 +367,7 @@ func comfySeed(params map[string]any) string {
 	if value := adapterutil.ParamIntPointer(params, "seed"); value != nil && *value >= 0 {
 		return strconv.Itoa(*value)
 	}
-	return strconv.Itoa(rand.Int())
+	return strconv.Itoa(mathrand.Int())
 }
 
 // comfyCleanWorkflow strips the UTF-8 BOM that Windows editors prepend, which would
@@ -389,6 +395,7 @@ func comfyProbeValues() map[string]string {
 		"{{width}}":           "1",
 		"{{height}}":          "1",
 		"{{length}}":          "1",
+		"{{duration}}":        "4",
 		"{{fps}}":             "24",
 		"{{image}}":           "reference.png",
 		"{{first_frame}}":     "reference.png",
@@ -413,14 +420,18 @@ func (p *ComfyUIProvider) upload(ctx context.Context, index int, reference strin
 
 	var body bytes.Buffer
 	writer := multipart.NewWriter(&body)
-	part, err := writer.CreateFormFile("image", fmt.Sprintf("framegendev-%d%s", index, adapterutil.ImageExtension(mimeType)))
+	var nonce [16]byte
+	if _, err := rand.Read(nonce[:]); err != nil {
+		return "", fmt.Errorf("生成参考素材文件名失败: %w", err)
+	}
+	part, err := writer.CreateFormFile("image", fmt.Sprintf("framegendev-%s-%d%s", hex.EncodeToString(nonce[:]), index, adapterutil.ImageExtension(mimeType)))
 	if err != nil {
 		return "", fmt.Errorf("构造参考素材上传失败: %w", err)
 	}
 	if _, err := part.Write(data); err != nil {
 		return "", fmt.Errorf("构造参考素材上传失败: %w", err)
 	}
-	if err := writer.WriteField("overwrite", "true"); err != nil {
+	if err := writer.WriteField("overwrite", "false"); err != nil {
 		return "", fmt.Errorf("构造参考素材上传失败: %w", err)
 	}
 	if err := writer.Close(); err != nil {

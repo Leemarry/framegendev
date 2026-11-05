@@ -1,0 +1,72 @@
+{
+  "schemaVersion": 1,
+  "id": "local-comfyui-freevideo-ref",
+  "name": "本地 ComfyUI｜FreeVideo 多图参考",
+  "baseURL": "http://127.0.0.1:8188",
+  "enabled": true,
+  "mode": "custom",
+  "models": [
+    {
+      "kind": "video",
+      "protocol": "comfyui",
+      "streaming": false,
+      "tools": false,
+      "vision": false,
+      "generation": true,
+      "editing": false,
+      "durations": [
+        "4",
+        "5",
+        "6",
+        "7",
+        "8",
+        "9",
+        "10",
+        "11",
+        "12"
+      ],
+      "resolutions": [
+        "768p",
+        "0.2MP"
+      ],
+      "pixels": {
+        "0.2MP": {
+          "16:9": [
+            608,
+            352
+          ],
+          "9:16": [
+            352,
+            608
+          ],
+          "1:1": [
+            448,
+            448
+          ]
+        },
+        "768p": {
+          "16:9": [
+            1344,
+            768
+          ],
+          "9:16": [
+            768,
+            1344
+          ],
+          "1:1": [
+            768,
+            768
+          ]
+        }
+      },
+      "videoModes": [
+        "singleImage",
+        "mixed"
+      ],
+      "maxReferenceImages": 4,
+      "id": "FreeVideo-VDN-Ref-2pass",
+      "name": "FreeVideo · 多图参考 · 两阶段",
+      "workflow": "{\n  \"1\": {\n    \"class_type\": \"FreeVideoGenerate\",\n    \"inputs\": {\n      \"text\": \"{{prompt}}\",\n      \"width\": {{width}},\n      \"height\": {{height}},\n      \"seconds\": {{duration}},\n      \"seed\": {{seed}},\n      \"media\": [\n        \"2\",\n        0\n      ],\n      \"two_pass\": true,\n      \"base_steps\": 8,\n      \"refine_steps\": 3,\n      \"force_regenerate\": true\n    }\n  },\n  \"2\": {\n    \"class_type\": \"FreeVideoMedia\",\n    \"inputs\": {\n      \"assets\": \"[]\",\n      \"reference\": [\n        \"30\",\n        0\n      ],\n      \"reference_2\": [\n        \"31\",\n        0\n      ],\n      \"reference_3\": [\n        \"32\",\n        0\n      ],\n      \"reference_4\": [\n        \"33\",\n        0\n      ]\n    }\n  },\n  \"3\": {\n    \"class_type\": \"SaveVideo\",\n    \"inputs\": {\n      \"video\": [\n        \"1\",\n        0\n      ],\n      \"filename_prefix\": \"video/framegendev-freevideo\",\n      \"format\": \"auto\",\n      \"codec\": \"auto\"\n    }\n  },\n  \"30\": {\n    \"class_type\": \"LoadImage\",\n    \"inputs\": {\n      \"image\": \"{{image_1}}\"\n    }\n  },\n  \"31\": {\n    \"class_type\": \"LoadImage\",\n    \"inputs\": {\n      \"image\": \"{{image_2}}\"\n    }\n  },\n  \"32\": {\n    \"class_type\": \"LoadImage\",\n    \"inputs\": {\n      \"image\": \"{{image_3}}\"\n    }\n  },\n  \"33\": {\n    \"class_type\": \"LoadImage\",\n    \"inputs\": {\n      \"image\": \"{{image_4}}\"\n    }\n  }\n}"
+    }
+  ]
+}

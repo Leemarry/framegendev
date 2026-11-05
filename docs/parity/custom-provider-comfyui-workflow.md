@@ -176,3 +176,9 @@
 边界：框架不会自动补全尚未声明的云端模型能力；内置模型继续使用 `packages/core/pkg/generation/catalog_*.go` 中的结构化定义。普通异步视频协议仍按既有 `image_urls` 提交普通图片引用，不因增加模式配置就获得新的供应商首尾帧协议。H3 实际配置和硬件范围见 [本地 H3 记录](local-minimax-h3-comfyui.md)。
 
 质量记录（2026-10-21）：前端 lint/format/build、核心 generation/custom 测试、服务端 settings/generation 测试及构建通过。完整 Go 质量门仍受已有 lint/格式问题及本机缺少 CGO 编译器影响；server Swagger 另有既存 `media.ProcessRequest` 类型解析问题。不得把针对性验证描述成完整质量门通过。
+
+## 2026-11-05：FreeVideo 参考图配置
+
+[FreeVideo 供应商定义](local-freevideo.provider.json) 使用 `FreeVideoMedia` 的四个可选参考图输入，保持输入顺序，供本机 8188 实例使用；图片是参考素材，不是首尾帧。用户界面可选择 4–12 秒、0.2MP/768p 和画幅，实际时长由 FreeVideo 按帧网格对齐。默认两阶段 8+3 步，参考能力为 FreeVideo 标记的实验性功能；此配置不支持参考音频。新占位符 `{{duration}}` 直接传秒数；需要帧数的工作流仍使用 `{{length}}` 和 `frameGrid`。
+
+ComfyUI 图片上传使用随机文件名并关闭覆盖，避免并发任务互相替换和覆盖先前的 `framegendev-1.png`。自动测试覆盖 1–4 张参考图、时长/像素绑定、不同上传文件名和禁止覆盖。本机已导入配置并能从模型目录读取；FreeVideo 的项目端真实出片和回收尚未验证。测试期间系统曾发生内存初始化失败，空闲后端已恢复；尚不能确定触发源。配置依赖本机 FreeVideo 安装和模型，导入其他设备不代表依赖自动可用。
