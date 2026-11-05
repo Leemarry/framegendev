@@ -367,7 +367,9 @@ func comfySeed(params map[string]any) string {
 	if value := adapterutil.ParamIntPointer(params, "seed"); value != nil && *value >= 0 {
 		return strconv.Itoa(*value)
 	}
-	return strconv.Itoa(mathrand.Int())
+	// Keep automatically generated seeds within the exact integer range shared by
+	// ComfyUI JavaScript clients and nodes that enforce a 53-bit maximum.
+	return strconv.FormatInt(mathrand.Int63n(1<<53), 10)
 }
 
 // comfyCleanWorkflow strips the UTF-8 BOM that Windows editors prepend, which would

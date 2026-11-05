@@ -7,11 +7,24 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/mediago-dev/mediago-drama/packages/core/pkg/generation"
 )
+
+func TestComfyRandomSeedFitsJavaScriptIntegerRange(t *testing.T) {
+	for i := 0; i < 1000; i++ {
+		seed, err := strconv.ParseInt(comfySeed(map[string]any{"seed": -1}), 10, 64)
+		if err != nil || seed < 0 || seed > (1<<53)-1 {
+			t.Fatalf("random seed %d: %v", seed, err)
+		}
+	}
+	if seed := comfySeed(map[string]any{"seed": 42}); seed != "42" {
+		t.Fatalf("explicit seed changed: %s", seed)
+	}
+}
 
 func TestFreeVideoReferenceBindingAndDuration(t *testing.T) {
 	raw, err := os.ReadFile("../../../../../docs/parity/local-freevideo.provider.json")
@@ -24,6 +37,9 @@ func TestFreeVideoReferenceBindingAndDuration(t *testing.T) {
 	}
 	if err := definition.Validate(); err != nil {
 		t.Fatal(err)
+	}
+	if len(definition.Models[0].VideoModes) == 0 || definition.Models[0].VideoModes[0] != "mixed" {
+		t.Fatal("multi-reference mode must be the default")
 	}
 	seen := map[string]bool{}
 	for count := 1; count <= 4; count++ {
@@ -70,6 +86,10 @@ func TestFreeVideoReferenceBindingAndDuration(t *testing.T) {
 			generate := comfyNodeInputs(graph["1"])
 			if generate["seconds"] != float64(5) || generate["width"] != float64(1344) || generate["height"] != float64(768) {
 				t.Fatalf("wrong generation params: %v", generate)
+			}
+			seed, ok := generate["seed"].(float64)
+			if !ok || seed < 0 || seed > (1<<53)-1 {
+				t.Fatalf("seed outside FreeVideo's supported range: %v", generate["seed"])
 			}
 			media := comfyNodeInputs(graph["2"])
 			for i := 0; i < 4; i++ {

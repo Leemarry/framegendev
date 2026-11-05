@@ -60,8 +60,8 @@
         }
       },
       "videoModes": [
-        "singleImage",
-        "mixed"
+        "mixed",
+        "singleImage"
       ],
       "maxReferenceImages": 4,
       "id": "FreeVideo-VDN-Ref-2pass",
